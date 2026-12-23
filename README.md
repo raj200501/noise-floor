@@ -125,7 +125,9 @@ A comparison leaves out tasks that only one of its two entries has (`cmp.unpaire
 `cmp.unpaired_tasks_b` count them), and the rank intervals leave out tasks that some entry lacks
 (`ranks.dropped_tasks`). If a crash left no rows for a task, add a row for it that scores zero,
 with status `infra_error`, as the Inspect and Harbor readers do, so that the crash counts against
-the entry.
+the entry. A score of an Inspect log can therefore differ from the accuracy in the log's own
+header, which leaves out samples without a score; from the shell, `--policy exclude` leaves out
+the runs whose status `--ambiguous` lists instead.
 
 `mde` gives the smallest gap a design detects at a chosen power (its minimum detectable effect,
 MDE), and `tasks_needed` the number of tasks a target gap requires. Both use the normal
@@ -248,7 +250,9 @@ Each safeguard below comes with the command or the record that shows it:
 
   > UnsupportedDesignWarning: paired_difference(method='bootstrap') under-covered in simulation with <!-- claim:report.e0.fail.tasks -->20 tasks (E0 cell P-small-boot: coverage <!-- claim:report.e0.fail.cov -->0.908 at nominal 0.95); prefer method='cluster_t'
 
-  The default method, `cluster_t`, passed at that design with coverage <!-- claim:report.e0.psmallt.cov -->0.944.
+  The default method, `cluster_t`, passed at that design with coverage <!-- claim:report.e0.psmallt.cov -->0.944. To make the
+  warning an error in a pipeline, import it from the package:
+  `warnings.filterwarnings("error", category=evalstats.UnsupportedDesignWarning)`.
 - *Results recomputed from pinned data.* `make reproduce` re-derives each board's E2 results, E3's
   bounds included, from hash-pinned snapshots and fails if any result, figure, or report differs.
 - *Unflattering findings published too.* Every failing coverage cell, every review finding and
