@@ -26,10 +26,10 @@ adjacent pairs are separated, among them the leader's margin over second (<!-- c
 That is a per-pair reading; the simultaneous rank intervals, which are built to hold for all
 entries at once, still leave <!-- claim:e2.epoch.first -->4 entries that could rank first.
 
-[![Terminal-Bench 2.0 adjacent-pair gaps with their paired intervals; the separated pairs are highlighted](docs/figures/e2-tb2-gaps-compact.svg)](docs/figures/e2-tb2-gaps.svg)
+[![Terminal-Bench 2.0 gaps between adjacent entries with their paired intervals; gray rows cross zero, orange rows are the separated pairs](docs/figures/e2-tb2-gaps-compact.svg)](docs/figures/e2-tb2-gaps.svg)
 
-Where an interval crosses zero, the data do not support that ordering; the
-[full figure](docs/figures/e2-tb2-gaps.svg) labels every pair.
+Gray rows cross zero, so the data do not support that ordering; orange rows are the separated
+pairs. The [full figure](docs/figures/e2-tb2-gaps.svg) labels every pair.
 
 | Leaderboard (confidence report) | Adjacent pairs separated | Could rank first | Median rank-interval width | Entries | Tasks |
 |---|---:|---:|---:|---:|---:|
@@ -173,12 +173,30 @@ evalstats report jobs/my-job --from harbor                          # or from a 
 ```
 
 In zsh, run `setopt interactivecomments` first, or paste the commands without their comments.
+
+<details>
+<summary>Reader options, pass@k, the rank method, GLMM backends, and compressed Inspect logs</summary>
+
 The readers' options are flags too (`--scorer` and `--run-key` for Inspect, `--reward-key` and
 `--model-label` for Harbor, `--instances` and `--label` for SWE-bench); `evalstats <command> --help`
 lists them all. `score` adds pass@k, the chance that at least one of k runs succeeds, and
 pass^k, the chance that all k succeed, with task-clustered intervals (exploratory). `rank` and
 `report` take `--method studentized`, an exploratory critical value for the rank intervals that
 no coverage cell has checked (`D-051`); the default, `fixed-se`, is the preregistered one.
+
+- `decompose` needs a GLMM backend. lme4 through rpy2, with R and lme4 installed
+  (`pip install "evalstats[r] @ git+https://github.com/raj200501/noise-floor"`), gives
+  profile-likelihood intervals. Without R, the statsmodels fallback
+  (`pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor"`) gives
+  approximate variational-Bayes intervals that have no coverage check and can be far narrower
+  than lme4's profile intervals, so use R with lme4 when the intervals matter.
+- Inspect AI 0.3.206 and later write zstd-compressed `.eval` logs, which need Python 3.14 or, on
+  Python 3.11 to 3.13, the zstandard package (`pip install zstandard`); or convert the logs first
+  with `inspect log convert --to json`.
+- `rank --marginal` gives marginal rank intervals, which with the default `fixed-se` method have
+  a known issue (N2, under [Limitations](#limitations-and-threats-to-validity)).
+
+</details>
 
 **In CI.** `evalstats gate` checks candidates against a baseline on the same tasks and, in a
 GitHub Actions step, writes a Markdown summary to the job page:
@@ -195,18 +213,6 @@ failure by default, so a crash cannot pass as a tie. A pass is not evidence of n
 gate prints the regression it detects at the power set by `--power`, and a smaller one can pass.
 The gate is exploratory; a draft workflow is in
 [docs/examples/ci-gate.yml](docs/examples/ci-gate.yml).
-
-- `decompose` needs a GLMM backend. lme4 through rpy2, with R and lme4 installed
-  (`pip install "evalstats[r] @ git+https://github.com/raj200501/noise-floor"`), gives
-  profile-likelihood intervals. Without R, the statsmodels fallback
-  (`pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor"`) gives
-  approximate variational-Bayes intervals that have no coverage check and can be far narrower
-  than lme4's profile intervals, so use R with lme4 when the intervals matter.
-- Inspect AI 0.3.206 and later write zstd-compressed `.eval` logs, which need Python 3.14 or, on
-  Python 3.11 to 3.13, the zstandard package (`pip install zstandard`); or convert the logs first
-  with `inspect log convert --to json`.
-- `rank --marginal` gives marginal rank intervals, which with the default `fixed-se` method have
-  a known issue (N2, under [Limitations](#limitations-and-threats-to-validity)).
 
 Runnable examples, all on synthetic or mock data, are in [docs/examples](docs/examples): comparing
 two models, power and MDE, rank confidence, variance decomposition, policy bounds from Inspect
@@ -519,6 +525,10 @@ Every reference below was opened and checked (title, authors, year, URL) and is 
 lists them with their retrieval dates.
 
 - [Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations](https://arxiv.org/abs/2411.00640) (Miller): treats eval questions as draws from a super-population and gives clustered standard errors, paired differences, and power analysis; evalstats makes this view the default and extends it to rank sets, partial identification, and variance partitions
+
+<details>
+<summary>More references: significance testing, power, benchmark noise, ranking, partial identification, pass@k, and the benchmarks</summary>
+
 - [The Hitchhiker’s Guide to Testing Statistical Significance in Natural Language Processing](https://aclanthology.org/P18-1128/) (Dror and others): a protocol for choosing a significance test in NLP, and a survey finding significance testing often ignored or misused
 - [With Little Power Comes Great Responsibility](https://aclanthology.org/2020.emnlp-main.745/) (Card and others): estimates the statistical power of typical NLP experiments and concludes that underpowered comparisons are common
 - [Position: Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints](https://arxiv.org/abs/2503.01747) (Bowyer and others): argues that error bars from the central limit theorem are usually too small on small, specialized benchmarks
@@ -534,6 +544,8 @@ lists them with their retrieval dates.
 - [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374) (Chen and others): an unbiased estimator of pass@k, the chance that at least one of k samples passes a problem's unit tests, from n samples per problem with n at least k (the paper credits the metric to earlier work by Kulal and others)
 - [τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains](https://arxiv.org/abs/2406.12045) (Yao and others): proposes pass^k, a measure of reliability over repeated trials of the same task, with a benchmark of tool-using agents in simulated user conversations
 - [Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces](https://arxiv.org/abs/2601.11868) and [SWE-bench](https://arxiv.org/abs/2310.06770), the benchmarks reanalyzed here
+
+</details>
 
 ## Citation and license
 
