@@ -5,6 +5,7 @@ them (rule 1; DECISIONS.md D-040).
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,3 +36,15 @@ def test_leaderboard_reports_render_from_their_artifacts() -> None:
         manifest = _load(f"artifacts/e2/{board}/manifest.json")
         banked = (REPO / "docs" / "leaderboards" / f"{board}.md").read_text()
         assert report.render(board, results, manifest) == banked
+
+
+def test_leaderboard_reports_are_current_and_link_banked_figures() -> None:
+    """Every report is current, and each figure it embeds or links is a banked figure."""
+    assert report.stale_reports() == []
+    figures = _load("docs/figures/manifest.json")["figures"]
+    for board in e2.BOARDS:
+        page = (REPO / "docs" / "leaderboards" / f"{board}.md").read_text()
+        linked = re.findall(r"\]\(\.\./figures/([^)\s]+\.svg)\)", page)
+        assert f"e2-{board}-gaps.svg" in linked and f"e2-{board}-scores.svg" in linked
+        for name in linked:
+            assert name in figures and (REPO / "docs" / "figures" / name).exists()
