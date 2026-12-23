@@ -7,7 +7,9 @@ Two stages, both deterministic:
   (source, revision or retrieval date, license, file hashes, raw-file hashes).
 * ``analyze``: from the committed snapshots only, compute every number the
   preregistration asks for and write ``artifacts/e2/<board>/results.json`` and
-  ``artifacts/e3/bounds.json``. ``verify`` recomputes and compares with the banked files.
+  ``artifacts/e3/bounds.json``. ``verify`` recomputes each board once and compares, byte for
+  byte, its results.json, its bounds.json entry, and (with every board) the whole bounds file;
+  a failure names each differing value by its JSON pointer.
 
 Boards: ``tb2`` (Terminal-Bench 2.0 submissions) and ``epoch-swebench`` (Epoch AI,
 SWE-bench Verified).
@@ -20,7 +22,8 @@ import hashlib
 import itertools
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +53,8 @@ AMBIGUOUS = ("infra_error", "timeout", "flagged")
 BOARDS = ("tb2", "epoch-swebench")
 TB2_SNAPSHOT = SNAPSHOTS / "tb2-572b2614"
 EPOCH_SNAPSHOT = SNAPSHOTS / "epoch-swebench"
+BOUNDS = "artifacts/e3/bounds.json"
+MAX_SHOWN = 20  # differing values a problem names; the rest are counted
 
 
 def sha256_file(path: Path) -> str:
@@ -448,6 +453,20 @@ def e3_summary(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     return {"prereg": PREREG, "confirmatory": True, "entries": entries}
 
 
+def merge_bounds(
+    banked: Mapping[str, Any], results: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The bounds file :func:`analyze` writes: other sources' entries first, then these boards."""
+    other = [
+        e
+        for e in banked.get("entries", [])
+        if not (isinstance(e, Mapping) and e.get("source") in results)
+    ]
+    summary = e3_summary(results)
+    summary["entries"] = other + summary["entries"]
+    return summary
+
+
 def analyze(boards: Sequence[str] = BOARDS, write: bool = True) -> dict[str, dict[str, Any]]:
     """Compute results for the boards; write the artifacts unless ``write`` is False."""
     results = {b: ANALYZERS[b]() for b in boards}
@@ -458,24 +477,219 @@ def analyze(boards: Sequence[str] = BOARDS, write: bool = True) -> dict[str, dic
             path.write_text(_canonical(res))
         bounds_path = ARTIFACTS / "e3" / "bounds.json"
         bounds = json.loads(bounds_path.read_text()) if bounds_path.exists() else {}
-        other = [e for e in bounds.get("entries", []) if e.get("source") not in results]
-        summary = e3_summary(results)
-        summary["entries"] = other + summary["entries"]
         bounds_path.parent.mkdir(parents=True, exist_ok=True)
-        bounds_path.write_text(_canonical(summary))
+        bounds_path.write_text(_canonical(merge_bounds(bounds, results)))
     return results
 
 
-def verify(boards: Sequence[str] = BOARDS) -> list[str]:
-    """Problems found when recomputing the banked results (empty if they reproduce)."""
+# --------------------------------------------------------------------------- verify
+
+
+class _Absent:
+    """The value at a JSON pointer that one of two trees does not have."""
+
+    def __repr__(self) -> str:
+        return "(absent)"
+
+
+ABSENT: Any = _Absent()
+
+
+def pointer_token(key: str) -> str:
+    """One reference token of an RFC 6901 JSON pointer (``~`` is ``~0``, ``/`` is ``~1``)."""
+    return key.replace("~", "~0").replace("/", "~1")
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True)
+
+
+def _shown(value: Any, width: int = 60) -> str:
+    text = repr(value) if value is ABSENT else _json(value)
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class Difference:
+    """One JSON pointer (RFC 6901) at which a banked and a recomputed tree differ."""
+
+    pointer: str
+    banked: Any
+    fresh: Any
+
+    def describe(self) -> str:
+        """``<pointer>: banked <value>, fresh <value>``, with the gap between two numbers."""
+        text = (
+            f"{self.pointer or '(whole file)'}: banked {_shown(self.banked)}, "
+            f"fresh {_shown(self.fresh)}"
+        )
+        if _is_number(self.banked) and _is_number(self.fresh):
+            gap = abs(self.fresh - self.banked)
+            rel = f"{gap / abs(self.banked):.2g}" if self.banked else "n/a"
+            text += f" (abs {gap:.2g}, rel {rel})"
+        return text
+
+
+def _leaves(tree: Any, pointer: str) -> Iterator[tuple[str, Any]]:
+    """Each leaf of a JSON tree with its pointer; an empty object or array is a leaf."""
+    if isinstance(tree, dict) and tree:
+        for key in sorted(tree):
+            yield from _leaves(tree[key], f"{pointer}/{pointer_token(key)}")
+    elif isinstance(tree, list) and tree:
+        for i, item in enumerate(tree):
+            yield from _leaves(item, f"{pointer}/{i}")
+    else:
+        yield pointer, tree
+
+
+def differences(banked: Any, fresh: Any, pointer: str = "") -> list[Difference]:
+    """Each JSON pointer at which two JSON trees differ, in the order of the canonical file.
+
+    Objects are compared over the union of their keys and arrays index by index. A subtree
+    that one side lacks counts once per leaf. Two values differ when their JSON text does
+    (``1`` and ``1.0``, ``true`` and ``1``, ``0.0`` and ``-0.0``), as in a byte comparison.
+    """
+    if isinstance(banked, dict) and isinstance(fresh, dict):
+        out: list[Difference] = []
+        for key in sorted(set(banked) | set(fresh)):
+            sub = f"{pointer}/{pointer_token(key)}"
+            out += differences(banked.get(key, ABSENT), fresh.get(key, ABSENT), sub)
+        return out
+    if isinstance(banked, list) and isinstance(fresh, list):
+        out = []
+        for i in range(max(len(banked), len(fresh))):
+            old = banked[i] if i < len(banked) else ABSENT
+            new = fresh[i] if i < len(fresh) else ABSENT
+            out += differences(old, new, f"{pointer}/{i}")
+        return out
+    if banked is ABSENT:
+        return [Difference(p, ABSENT, v) for p, v in _leaves(fresh, pointer)]
+    if fresh is ABSENT:
+        return [Difference(p, v, ABSENT) for p, v in _leaves(banked, pointer)]
+    return [] if _json(banked) == _json(fresh) else [Difference(pointer, banked, fresh)]
+
+
+def describe_differences(diffs: Sequence[Difference], limit: int = MAX_SHOWN) -> list[str]:
+    """One line per difference, at most ``limit`` of them, then how many more there are."""
+    lines = [d.describe() for d in diffs[:limit]]
+    if len(diffs) > limit:
+        lines.append(f"and {len(diffs) - limit} more")
+    return lines
+
+
+def _problem(headline: str, details: Sequence[str]) -> str:
+    return "\n".join([headline, *(f"    {line}" for line in details)])
+
+
+SAME_VALUES = "every value is equal; only the file's formatting differs"
+
+
+@dataclass(frozen=True)
+class Verification:
+    """What :func:`verify_artifacts` found.
+
+    ``problems`` is empty when every compared file reproduces byte for byte. A problem's first
+    line is its headline; later lines name the values that differ. ``differing`` maps the
+    repository path of each artifact whose values differ to its (banked, recomputed) trees.
+    """
+
+    problems: list[str]
+    differing: dict[str, tuple[Any, Any]]
+
+
+def _sources(entries: Sequence[Any]) -> list[str]:
+    return [str(e.get("source")) for e in entries if isinstance(e, Mapping)]
+
+
+def _verify_bounds(
+    boards: Sequence[str], fresh: Mapping[str, Mapping[str, Any]]
+) -> tuple[list[str], tuple[Any, Any] | None]:
+    """Problems with artifacts/e3/bounds.json, and its trees if its values differ."""
+    path = ARTIFACTS / "e3" / "bounds.json"
+    text = path.read_text() if path.exists() else ""
+    try:
+        banked = json.loads(text)
+    except ValueError:
+        return [f"{BOUNDS} is missing or not valid JSON"], None
+    entries = banked.get("entries") if isinstance(banked, dict) else None
+    if not isinstance(entries, list):
+        return [f"{BOUNDS} has no list of entries"], None
     problems = []
+    patched = {**banked, "entries": list(entries)}  # banked, with recomputed board entries
+    for board in boards:
+        expected = e3_summary({board: fresh[board]})["entries"][0]
+        found = [i for i, e in enumerate(entries) if _sources([e]) == [board]]
+        if len(found) != 1:
+            problems.append(f"{BOUNDS} has {len(found)} entries for {board}; expected one")
+            continue
+        diffs = differences(entries[found[0]], expected, f"/entries/{found[0]}")
+        if diffs:
+            headline = f"{BOUNDS} entry for {board} differs from its recomputed q3"
+            problems.append(_problem(headline, describe_differences(diffs)))
+            patched["entries"][found[0]] = expected
+    recomputed: dict[str, Any] = patched
+    if set(BOARDS) <= set(boards):
+        recomputed = merge_bounds(banked, {b: fresh[b] for b in BOARDS})
+        if text != _canonical(recomputed):
+            headline = (
+                f"{BOUNDS} differs from the file analyze() writes from the recomputed results"
+            )
+            details = []
+            order, want = _sources(entries), _sources(recomputed["entries"])
+            if order != want:
+                details.append(
+                    f"entries by source: banked {', '.join(order)}; recomputed {', '.join(want)}"
+                )
+            rest = differences(patched, recomputed)  # what the entry problems do not name
+            if rest or details:
+                problems.append(_problem(headline, details + describe_differences(rest)))
+            elif not problems:
+                problems.append(_problem(headline, [SAME_VALUES]))
+    return problems, ((banked, recomputed) if differences(banked, recomputed) else None)
+
+
+def verify_artifacts(boards: Sequence[str] = BOARDS) -> Verification:
+    """Recompute each board once and compare with its banked files, byte for byte.
+
+    For each board: the snapshot hashes, ``results.json``, and the board's entry in
+    ``artifacts/e3/bounds.json``. With every board verified, also the whole bounds file as
+    :func:`analyze` would merge it. There is no tolerance (rules 13 and 14): a value that
+    differs in its last digit fails, and the problem names it.
+    """
+    problems: list[str] = []
+    differing: dict[str, tuple[Any, Any]] = {}
+    fresh: dict[str, dict[str, Any]] = {}
     for board in boards:
         manifest = json.loads((ARTIFACTS / "e2" / board / "manifest.json").read_text())
         for path, digest in manifest["files"].items():
             if sha256_file(REPO / path) != digest:
                 problems.append(f"{board}: snapshot hash mismatch for {path}")
-        banked = (ARTIFACTS / "e2" / board / "results.json").read_text()
-        fresh = _canonical(ANALYZERS[board]())
-        if fresh != banked:
-            problems.append(f"{board}: recomputed results differ from the banked results.json")
-    return problems
+        text = _canonical(ANALYZERS[board]())
+        fresh[board] = json.loads(text)
+        banked_text = (ARTIFACTS / "e2" / board / "results.json").read_text()
+        if banked_text == text:
+            continue
+        headline = f"{board}: recomputed results differ from the banked results.json"
+        try:
+            banked = json.loads(banked_text)
+        except ValueError:
+            problems.append(_problem(headline, ["the banked file is not valid JSON"]))
+            continue
+        diffs = differences(banked, fresh[board])
+        problems.append(_problem(headline, describe_differences(diffs) or [SAME_VALUES]))
+        if diffs:
+            differing[f"artifacts/e2/{board}/results.json"] = (banked, fresh[board])
+    bounds_problems, bounds_trees = _verify_bounds(boards, fresh)
+    problems += bounds_problems
+    if bounds_trees is not None:
+        differing[BOUNDS] = bounds_trees
+    return Verification(problems, differing)
+
+
+def verify(boards: Sequence[str] = BOARDS) -> list[str]:
+    """Problems found when recomputing the banked results (empty if they reproduce)."""
+    return verify_artifacts(boards).problems

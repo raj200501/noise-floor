@@ -5,27 +5,30 @@ entry per check with evalstats' value, the reference value, the stated tolerance
 the reference implementation. Datasets: the committed demo fixture
 (``fixtures/demo/synthetic_results.csv``, synthetic) and synthetic planted data drawn
 here with fixed seeds. Gate G5 requires every check to agree within its tolerance.
+
+``python -m noisefloor.e0_crosscheck --check`` reruns every check and writes nothing. It
+fails if a check is outside its tolerance, or if the checks' names or tolerances differ from
+the banked file's. The GLMM fits move in about the seventh significant digit from run to run,
+so values are not compared byte for byte. Without statsmodels, R, or rpy2 with lme4 it prints
+``E0-CROSSCHECK: SKIPPED`` and exits 0.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import scipy
-import statsmodels
-import statsmodels.api as sm
 from scipy import stats
-from statsmodels.stats.power import NormalIndPower
-from statsmodels.stats.proportion import confint_proportions_2indep, proportion_confint
-from statsmodels.stats.weightstats import DescrStatsW
 
 from evalstats import (
     EvalResults,
@@ -43,6 +46,18 @@ from evalstats import (
 )
 from evalstats.glmm import decompose, lme4_available
 from noisefloor.synthetic import PlantedSpec, simulate
+
+# statsmodels comes with the dev group or the glmm extra. Without it the module still imports,
+# so that --check can say what is missing; writing the artifact raises this error.
+STATSMODELS_ERROR: ImportError | None = None
+try:
+    import statsmodels
+    import statsmodels.api as sm
+    from statsmodels.stats.power import NormalIndPower
+    from statsmodels.stats.proportion import confint_proportions_2indep, proportion_confint
+    from statsmodels.stats.weightstats import DescrStatsW
+except ImportError as exc:
+    STATSMODELS_ERROR = exc
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "fixtures" / "demo" / "synthetic_results.csv"
@@ -335,8 +350,90 @@ def glmm_checks() -> list[dict[str, Any]]:
     return out
 
 
-def main() -> int:
-    """Run every check and write the artifact; exit 1 if any check is outside tolerance."""
+def missing_backends() -> list[str]:
+    """What the full set of checks needs that this environment lacks (empty if nothing)."""
+    missing = []
+    if STATSMODELS_ERROR is not None:
+        missing.append("statsmodels")
+    if shutil.which("Rscript") is None:
+        missing.append("R (Rscript)")
+    if not lme4_available():
+        missing.append("rpy2 with R's lme4")
+    return missing
+
+
+def compare_with_banked(
+    checks: Sequence[Mapping[str, Any]], banked: Mapping[str, Any]
+) -> list[str]:
+    """Problems with fresh checks: outside tolerance, or names or tolerances unlike the bank's."""
+    problems = [
+        f"{c['name']}: difference {c['abs_diff']:.3g} is outside its tolerance {c['tolerance']:g}"
+        for c in checks
+        if not c["abs_diff"] <= c["tolerance"]
+    ]
+    rows = [c for c in banked.get("checks", []) if isinstance(c, Mapping)]
+    old, new = [str(c.get("name")) for c in rows], [str(c["name"]) for c in checks]
+    gone, added = sorted(set(old) - set(new)), sorted(set(new) - set(old))
+    if gone:
+        problems.append(f"banked checks that did not run: {'; '.join(gone)}")
+    if added:
+        problems.append(f"checks that are not in the banked file: {'; '.join(added)}")
+    if not gone and not added and old != new:
+        problems.append("the checks ran in another order than the banked file lists them")
+    tolerance = {str(c.get("name")): c.get("tolerance") for c in rows}
+    for c in checks:
+        if c["name"] in tolerance and tolerance[c["name"]] != c["tolerance"]:
+            problems.append(
+                f"{c['name']}: tolerance {c['tolerance']:g}, banked {tolerance[c['name']]}"
+            )
+    return problems
+
+
+def _show(checks: Sequence[Mapping[str, Any]]) -> None:
+    for c in checks:
+        flag = "ok" if c["abs_diff"] <= c["tolerance"] else "OUTSIDE TOLERANCE"
+        print(f"{flag:18s} {c['name']}: diff {c['abs_diff']:.3g} (tol {c['tolerance']:g})")
+
+
+def check_banked() -> int:
+    """Rerun every check and compare with the banked artifact, writing nothing (``--check``)."""
+    missing = missing_backends()
+    if missing:
+        print("the cross-checks compare with statsmodels and with lme4 called from R")
+        print(f"E0-CROSSCHECK: SKIPPED (not available here: {', '.join(missing)})")
+        return 0
+    shown = OUT.relative_to(REPO).as_posix() if OUT.is_relative_to(REPO) else str(OUT)
+    if not OUT.is_file():
+        print(f"problem: {shown} does not exist")
+        print("E0-CROSSCHECK: FAIL 1 problems")
+        return 1
+    checks = library_checks() + glmm_checks()
+    _show(checks)
+    problems = compare_with_banked(checks, json.loads(OUT.read_text()))
+    for problem in problems:
+        print(f"problem: {problem}")
+    if problems:
+        print(f"E0-CROSSCHECK: FAIL {len(problems)} problems")
+        return 1
+    print(f"E0-CROSSCHECK: PASS {len(checks)} checks within tolerance, as listed in {shown}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run every check and write the artifact (or, with --check, compare and write nothing).
+
+    Exit 1 if any check is outside tolerance (or, with --check, any other problem). ``argv``
+    defaults to no arguments, so ``main()`` writes the artifact as it always has.
+    """
+    parser = argparse.ArgumentParser(prog="python -m noisefloor.e0_crosscheck")
+    parser.add_argument(
+        "--check", action="store_true", help="compare with the banked artifact; write nothing"
+    )
+    args = parser.parse_args([] if argv is None else list(argv))
+    if args.check:
+        return check_banked()
+    if STATSMODELS_ERROR is not None:
+        raise STATSMODELS_ERROR
     checks = library_checks() + glmm_checks()
     artifact = {
         "generator": "python -m noisefloor.e0_crosscheck",
@@ -346,11 +443,9 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(artifact, indent=1, sort_keys=True) + "\n")
     bad = [c for c in checks if c["abs_diff"] > c["tolerance"]]
-    for c in checks:
-        flag = "ok" if c["abs_diff"] <= c["tolerance"] else "OUTSIDE TOLERANCE"
-        print(f"{flag:18s} {c['name']}: diff {c['abs_diff']:.3g} (tol {c['tolerance']:g})")
+    _show(checks)
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

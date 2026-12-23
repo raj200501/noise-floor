@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -146,8 +147,25 @@ def test_analyze_verify_and_report(sandbox_repo: Path, monkeypatch: pytest.Monke
     assert [x["source"] for x in bounds["entries"]] == ["tb2", "epoch-swebench"]
     assert e2.verify() == []
     path = sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json"
-    path.write_text(path.read_text().replace('"n_entries": 3', '"n_entries": 4'))
+    good = path.read_text()
+    # A last-digit change in one float is named with both values and the gap (REPRO-1).
+    tree = json.loads(good)
+    crit = tree["sets"]["primary"]["q2"]["critical_value"]
+    nudged = crit * (1 + 1e-15)
+    assert nudged != crit
+    tree["sets"]["primary"]["q2"]["critical_value"] = nudged
+    path.write_text(e2._canonical(tree))
+    [problem] = e2.verify(("tb2",))
+    gap = abs(crit - nudged)
+    assert problem.splitlines() == [
+        "tb2: recomputed results differ from the banked results.json",
+        f"    /sets/primary/q2/critical_value: banked {nudged!r}, fresh {crit!r} "
+        f"(abs {gap:.2g}, rel {gap / nudged:.2g})",
+    ]
+    path.write_text(good.replace('"n_entries": 3', '"n_entries": 4'))
     assert any("differ" in p for p in e2.verify(("tb2",)))
+    path.write_text(good)
+    assert e2.verify() == []
     snap = sandbox_repo / "data" / "tb2" / "jobs.csv.gz"
     snap.write_bytes(b"tampered")
     with pytest.raises(OSError):
@@ -171,6 +189,87 @@ def test_analyze_verify_and_report(sandbox_repo: Path, monkeypatch: pytest.Monke
     )
     paths = report.write_reports(("epoch-swebench",))
     assert paths[0].name == "epoch-swebench.md" and "Epoch" in paths[0].read_text()
+
+
+def test_verify_compares_the_e3_bounds(sandbox_repo: Path) -> None:
+    """Each verified board's bounds.json entry, and the whole file once every board is verified."""
+    e2.analyze()
+    path = sandbox_repo / "artifacts" / "e3" / "bounds.json"
+    good = path.read_text()
+    tree = json.loads(good)
+    n = tree["entries"][0]["n_identified"]
+    tree["entries"][0]["n_identified"] = n + 5
+    path.write_text(e2._canonical(tree))
+    # Named once, as its entry: the whole-file check does not repeat it.
+    assert e2.verify() == [
+        "artifacts/e3/bounds.json entry for tb2 differs from its recomputed q3\n"
+        f"    /entries/0/n_identified: banked {n + 5}, fresh {n} (abs 5, rel {5 / (n + 5):.2g})"
+    ]
+    assert e2.verify(("epoch-swebench",)) == []
+    assert e2.verify_artifacts(("tb2",)).differing == {
+        "artifacts/e3/bounds.json": (tree, json.loads(good))
+    }
+    # Outside the board entries, only the whole-file check (every board verified) can see it.
+    tree = json.loads(good)
+    tree["confirmatory"] = False
+    path.write_text(e2._canonical(tree))
+    assert e2.verify(("tb2",)) == []
+    [problem] = e2.verify()
+    assert problem.splitlines() == [
+        "artifacts/e3/bounds.json differs from the file analyze() writes from the recomputed "
+        "results",
+        "    /confirmatory: banked false, fresh true",
+    ]
+    # Entries in another order, an entry missing, other sources' entries, and formatting.
+    tree = json.loads(good)
+    path.write_text(e2._canonical({**tree, "entries": tree["entries"][::-1]}))
+    [problem] = e2.verify()
+    order = "    entries by source: banked epoch-swebench, tb2; recomputed tb2, epoch-swebench"
+    assert problem.splitlines()[1] == order
+    path.write_text(e2._canonical({**tree, "entries": tree["entries"][1:]}))
+    problems = e2.verify()
+    assert problems[0] == "artifacts/e3/bounds.json has 0 entries for tb2; expected one"
+    order = "    entries by source: banked epoch-swebench; recomputed tb2, epoch-swebench"
+    assert problems[1].splitlines()[1] == order and len(problems) == 2
+    e1_entry = {"source": "e1", "analysis_set": "primary", "n_pairs": 1}
+    path.write_text(e2._canonical({**tree, "entries": [e1_entry, *tree["entries"]]}))
+    assert e2.verify() == []
+    path.write_text(json.dumps(tree, indent=2, sort_keys=True))
+    assert e2.verify() == [
+        "artifacts/e3/bounds.json differs from the file analyze() writes from the recomputed "
+        "results\n    every value is equal; only the file's formatting differs"
+    ]
+    path.write_text("not json")
+    assert e2.verify(("tb2",)) == ["artifacts/e3/bounds.json is missing or not valid JSON"]
+    path.write_text('{"entries": 3}')
+    assert e2.verify(("tb2",)) == ["artifacts/e3/bounds.json has no list of entries"]
+
+
+def test_differences_name_each_json_pointer() -> None:
+    banked = {"a/b": 1, "m~n": [1.0, 2], "same": {"x": None}, "gone": {"p": [], "q": 1}, "t": 1}
+    fresh = {"a/b": 1.0, "m~n": [1.0, 2, 3], "same": {"x": None}, "new": True, "t": [1]}
+    shown = [d.describe() for d in e2.differences(banked, fresh)]
+    assert shown == [
+        "/a~1b: banked 1, fresh 1.0 (abs 0, rel 0)",
+        "/gone/p: banked [], fresh (absent)",
+        "/gone/q: banked 1, fresh (absent)",
+        "/m~0n/2: banked (absent), fresh 3",
+        "/new: banked (absent), fresh true",
+        "/t: banked 1, fresh [1]",
+    ]
+    assert (
+        e2.differences(0.0, -0.0)[0].describe()
+        == "(whole file): banked 0.0, fresh -0.0 (abs 0, rel n/a)"
+    )
+    long = e2.differences({"k": "x" * 200}, {})[0].describe()
+    assert long == '/k: banked "' + "x" * 56 + "..., fresh (absent)"
+    lines = e2.describe_differences(e2.differences(list(range(25)), []), limit=3)
+    assert lines == [
+        "/0: banked 0, fresh (absent)",
+        "/1: banked 1, fresh (absent)",
+        "/2: banked 2, fresh (absent)",
+        "and 22 more",
+    ]
 
 
 def test_board_analysis_with_nan_free_json(sandbox_repo: Path) -> None:
@@ -206,6 +305,90 @@ def test_cli(
     assert cli.main([]) == 2
     (sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json").write_text("{}")
     assert cli.main(["verify", "tb2"]) == 1
+    out = capsys.readouterr().out
+    named = [ln for ln in out.splitlines() if ln.startswith("    /")]
+    assert len(named) == e2.MAX_SHOWN and re.search(r"^    and \d+ more$", out, re.M)
+    assert out.splitlines()[-1] == "E2-VERIFY: FAIL 1 problems"
+    (sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json").write_text("[")
+    assert cli.main(["verify", "tb2"]) == 1
+    assert "the banked file is not valid JSON" in capsys.readouterr().out
+
+
+def test_verify_cli_rederives_the_claims_on_artifacts_that_differ(
+    sandbox_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    e2.analyze()
+    path = sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json"
+    tree = json.loads(path.read_text())
+    crit = tree["sets"]["primary"]["q2"]["critical_value"]
+
+    def claim(cid: str, artifact: str, pointer: str, fmt: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "id": cid,
+            "artifact": f"artifacts/e2/{artifact}/results.json",
+            "pointer": pointer,
+            "format": fmt,
+            "value": "0",
+            "artifact_sha256": "0" * 64,
+            **extra,
+        }
+
+    registry = {
+        "schema": "noise-floor/claims/1",
+        "generator": "tools/freshness.py",
+        "claims": [
+            claim("t.crit", "tb2", "/sets/primary/q2/critical_value", ".2f"),
+            claim("t.entries", "tb2", "/sets/primary/n_entries", "d"),
+            claim("t.pairs", "tb2", "/sets/primary/q1/pairs", "d", derive="len"),
+            claim("t.gone", "tb2", "/sets/primary/nothing", "d"),
+            claim("t.bad", "tb2", "/sets/primary/q1/pairs", "d", derive="count", where=[1]),
+            claim("e.entries", "epoch-swebench", "/sets/primary/n_entries", "d"),
+        ],
+    }
+    (sandbox_repo / "artifacts" / "claims.json").write_text(json.dumps(registry))
+    nudged = crit * (1 + 1e-15)
+    tree["sets"]["primary"]["q2"]["critical_value"] = nudged
+    tree["sets"]["primary"]["n_entries"] = 4
+    path.write_text(e2._canonical(tree))
+    assert cli.main(["verify", "tb2"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    gap = abs(crit - nudged)
+    assert out[:3] == [
+        "problem: tb2: recomputed results differ from the banked results.json",
+        "    /sets/primary/n_entries: banked 4, fresh 3 (abs 1, rel 0.25)",
+        f"    /sets/primary/q2/critical_value: banked {nudged!r}, fresh {crit!r} "
+        f"(abs {gap:.2g}, rel {gap / nudged:.2g})",
+    ]
+    assert out[3:] == [
+        f"claim t.crit: {crit:.2f} -> {crit:.2f} (unchanged)",
+        "claim t.entries: 4 -> 3 (CHANGED)",
+        "claim t.pairs: 2 -> 2 (unchanged)",
+        "claim t.gone: (error: pointer '/sets/primary/nothing': no key 'nothing') -> "
+        "(error: pointer '/sets/primary/nothing': no key 'nothing') (unchanged)",
+        "claim t.bad: (error: the claim's pointer, where, field, or format has the wrong type) "
+        "-> (error: the claim's pointer, where, field, or format has the wrong type) (unchanged)",
+        "claims on the artifacts that differ: 4 unchanged, 1 CHANGED",
+        "E2-VERIFY: FAIL 1 problems",
+    ]
+    # Without a usable registry or claimcheck the verdict is the same and says what it skipped.
+    (sandbox_repo / "artifacts" / "claims.json").write_text("[")
+    assert cli.main(["verify", "tb2"]) == 1
+    assert "claims not compared: artifacts/claims.json: not valid JSON" in capsys.readouterr().out
+    (sandbox_repo / "artifacts" / "claims.json").unlink()
+    assert cli.main(["verify", "tb2"]) == 1
+    assert "no claim reads the artifacts that differ" in capsys.readouterr().out
+
+
+def test_verify_cli_without_claimcheck(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    e2.analyze()
+    path = sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json"
+    path.write_text(path.read_text().replace('"n_entries": 3', '"n_entries": 4'))
+    monkeypatch.setattr(cli, "CLAIMCHECK", sandbox_repo / "tools" / "claimcheck.py")
+    assert cli.main(["verify", "tb2"]) == 1
+    out = capsys.readouterr().out
+    assert "claims not compared: tools/claimcheck.py is not in this copy" in out
 
 
 def test_builds_from_raw_fetches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
