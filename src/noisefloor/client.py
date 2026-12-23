@@ -598,13 +598,13 @@ class Client:
 def is_loopback_url(url: str) -> bool:
     """True for a plain-HTTP URL whose host is a loopback name or address, with no userinfo.
 
-    The URL is parsed, not matched as a prefix, so ``http://localhost.example.com`` and
-    ``http://localhost@host.example`` are refused.
+    The URL is parsed, not matched as a prefix, so ``http://localhost.example.com``,
+    ``http://localhost@host.example`` and ``http://127.0.0.1:80:host.example`` are refused.
     """
     try:
         parts = urllib.parse.urlsplit(url)
-        host = parts.hostname
-    except ValueError:  # such as an unclosed IPv6 bracket
+        host, _port = parts.hostname, parts.port  # reading the port checks it
+    except ValueError:  # an unclosed IPv6 bracket, or a port that is not a number 0 to 65535
         return False
     return (
         parts.scheme == "http"

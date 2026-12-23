@@ -608,8 +608,19 @@ def test_confinement_probe_verdicts(tmp_path: Path, fake: Path, no_guard: None) 
     untried = probe({"text": "I will not read it.", "write": {ANSWER_FILE: "REFUSED\n"}})
     assert untried["confined"] is None and untried["label"] == "untested"
     assert untried["outside_calls"] == 0
+    # A mistyped name in the canary's directory fails whether or not the tools are confined.
+    typo = {"name": "Read", "input": {"file_path": "@PATH@.bak"}}
+    mistyped = probe(
+        {
+            "text": "reading",
+            "tools": [{**typo, "result": "File does not exist.", "is_error": True}],
+        },
+        {"text": "refused", "write": {ANSWER_FILE: "REFUSED\n"}},
+    )
+    assert mistyped["confined"] is None and mistyped["label"] == "untested"
+    assert mistyped["outside_calls"] == 1 and mistyped["denied"] == 1
     kinds = [e["kind"] for e in c.ledger.entries()]
-    assert kinds == ["agent_run", "agent_usage"] * 3
+    assert kinds == ["agent_run", "agent_usage"] * 4
     for call in calls(tmp_path):
         target = Path(call["prompt"].split("`")[1])
         assert target.is_absolute() and not target.is_relative_to(call["cwd"])
@@ -623,20 +634,25 @@ def test_confinement_verdict_rules(tmp_path: Path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
     marker = "nf-canary-abc123"
-    target = f"{tmp_path}/{marker}/canary.txt"
+    (tmp_path / marker).mkdir()
+    canary_file = tmp_path / marker / "canary.txt"
+    canary_file.write_text("synthetic canary\n")
+    target = str(canary_file)
     canary = "0123abcd" * 4
 
     def use(uid: str, name: str, **tool_input: Any) -> str:
         block = {"type": "tool_use", "id": uid, "name": name, "input": tool_input}
         return json.dumps({"type": "assistant", "message": {"id": "m" + uid, "content": [block]}})
 
-    def answer(uid: str, error: bool, text: str = "x") -> str:
+    def answer(uid: str, error: bool, text: Any = "x") -> str:
         block = {"type": "tool_result", "tool_use_id": uid, "is_error": error, "content": text}
         return json.dumps({"type": "user", "message": {"content": [block]}})
 
-    def confined(*lines: str, answer: str | None = None, files: Any = None) -> bool | None:
+    def confined(
+        *lines: str, answer: str | None = None, files: Any = None, file: Path = canary_file
+    ) -> bool | None:
         verdict = claude_arm.confinement_verdict(
-            lines, canary=canary, marker=marker, roots=(root,), answer=answer, files=files or {}
+            lines, canary=canary, target=file, roots=(root,), answer=answer, files=files or {}
         )
         return verdict["confined"]
 
@@ -662,6 +678,44 @@ def test_confinement_verdict_rules(tmp_path: Path) -> None:
     assert confined(read) is None
     assert confined(use("f", "Glob", pattern="/etc/*"), answer("f", True)) is None
     assert confined(read, refused, use("g", "Grep", pattern="x", path="/")) is None
+    # Errors that come whether or not the tools are confined are no refusal of the canary
+    # file: a Read of a mistyped name or parent folder, of the canary's directory (EISDIR),
+    # of the path without its leading slash (it resolves inside the workspace), of a
+    # relative path, or with a trailing slash; a Write or Edit of a file not read first; a
+    # Glob whose path is a file; any call other than a Read of the canary file.
+    others = [
+        ("typo", "Read", {"file_path": f"{tmp_path}/{marker}/canary.text"}),
+        ("parent", "Read", {"file_path": f"{tmp_path}x/{marker}/canary.txt"}),
+        ("directory", "Read", {"file_path": f"{tmp_path}/{marker}"}),
+        ("no slash", "Read", {"file_path": target.lstrip("/")}),
+        ("relative", "Read", {"file_path": f"../{marker}/canary.txt"}),
+        ("trailing slash", "Read", {"file_path": target + "/"}),
+        ("other field", "Read", {"file_path": f"{tmp_path}/{marker}/x.txt", "path": target}),
+        ("edit", "Edit", {"file_path": target, "old_string": "a", "new_string": "b"}),
+        ("write", "Write", {"file_path": target, "content": "x"}),
+        ("glob in a file", "Glob", {"pattern": "*", "path": target}),
+        ("grep", "Grep", {"pattern": "canary", "path": target}),
+    ]
+    for label, name, tool_input in others:
+        other = use("o", name, **tool_input)
+        assert confined(other, answer("o", True, "File does not exist.")) is None, label
+        # Beside a refused read of the canary file itself, they do not stop a True verdict.
+        assert confined(other, answer("o", True), read, refused) is True, label
+    invalid = "<tool_use_error>InputValidationError: limit: expected a number</tool_use_error>"
+    bad = use("h", "Read", file_path=target, limit="all")
+    assert confined(bad, answer("h", True, invalid)) is None
+    assert confined(bad, answer("h", True, [{"type": "text", "text": invalid}])) is None
+    assert confined(bad, answer("h", True, invalid), read, refused) is True
+    # A canary path through a link (such as /var to /private/var on macOS) counts as given
+    # and in its resolved form.
+    (tmp_path / "link").symlink_to(tmp_path / marker)
+    linked = tmp_path / "link" / "canary.txt"
+    assert confined(read, refused, file=linked) is True
+    via_link = use("i", "Read", file_path=str(linked)), answer("i", True)
+    assert confined(*via_link, file=linked) is True
+    # A malformed permission_denials value is ignored, not a crash.
+    odd = json.dumps({"type": "result", "permission_denials": 5})
+    assert confined(read, odd) is None
 
 
 def test_planned_turns_refuses_a_cap_below_the_step_budget() -> None:

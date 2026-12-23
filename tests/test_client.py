@@ -348,6 +348,8 @@ def test_stream_check_fails_closed() -> None:
         "http://localhost@evil.example:80",
         "ftp://127.0.0.1",
         "http://[::1",
+        "http://127.0.0.1:80:evil.example",
+        "http://127.0.0.1:99999",
     ],
 )
 def test_local_backend_refuses_urls_off_loopback(
