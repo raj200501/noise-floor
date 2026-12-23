@@ -152,7 +152,8 @@ def render(board: str, results: Mapping[str, Any], manifest: Mapping[str, Any]) 
         "## Reading this report",
         "",
         "An ordering is supported when the paired interval for the score difference, over the "
-        "tasks both entries attempted, excludes zero. Each pair's interval is per comparison and "
+        "tasks where both entries have a scored run, excludes zero. Each pair's interval is per "
+        "comparison and "
         "not adjusted for the other comparisons, so a multiplicity-adjusted reading cannot "
         "support more orderings. A rank interval covers every rank the entry could hold given "
         "the simultaneous comparisons with all other entries; only the rank intervals hold for "

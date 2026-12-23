@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="1184" viewBox="0 0 760 1184" role="img" aria-labelledby="t d">
 <title id="t">Terminal-Bench 2.0: 2 of 65 adjacent pairs are statistically separated</title>
-<desc id="d">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval. Accent rows, drawn heavier: separated (the interval excludes zero); neutral gray rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Separated pairs: #63 vs #64, #65 vs #66. Drawn from artifacts/e2/tb2/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md.</desc>
+<desc id="d">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval. Accent rows, drawn heavier: separated (the interval excludes zero); neutral gray rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks where both entries have a scored run and clustered by task. Separated pairs: #63 vs #64, #65 vs #66. Drawn from artifacts/e2/tb2/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md.</desc>
 <style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {

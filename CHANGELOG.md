@@ -21,17 +21,19 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 ### Added
 
 - `python -m evalstats` runs the command line, as the `evalstats` script does.
+- Every command that reads rows labels synthetic input: when a `synthetic` column marks any
+  row, its text carries a synthetic-data note and its JSON sets `synthetic`.
 - `evalstats.gate`: a regression gate for CI. It compares candidates with a baseline on paired
-  tasks, counts a crashed or missing task as a failure by default, applies Holm's correction
-  across candidates, and maps the decision to an exit code. On a pass it states the largest
-  regression the candidate's interval allows and, as a power statement, the regression the run
-  would detect (a smaller one can pass). At designs where E0's paired bootstrap cell failed its
-  coverage check, the bootstrap is refused; other methods run with the library's warning
-  (DECISIONS.md D-055, D-059, D-060). Exported at top level: `GateResult`,
-  `GateRow`, `GateUsageError`, `MissingTasksWarning`, `exit_code_for`, `render_gate`, and
-  `holm` (Holm's step-down adjustment, from `evalstats.multiplicity`). The function itself is
-  `evalstats.gate.gate`: exporting it would rebind the name `evalstats.gate` from the module
-  to the function.
+  tasks, counts a missing task, and each run a candidate is short of the baseline's run count on a
+  task, as a failure by default (`GateRow.n_missing_runs`, D-065), applies Holm's correction across
+  candidates, and maps the decision to an exit code. On a pass it states the largest regression the
+  candidate's interval allows and, as a power statement, the regression the run would detect (a
+  smaller one can pass). At designs where E0's paired bootstrap cell failed its coverage check, the
+  bootstrap is refused; other methods run with the library's warning (DECISIONS.md D-055, D-059,
+  D-060). Exported at top level: `GateResult`, `GateRow`, `GateUsageError`, `MissingTasksWarning`,
+  `exit_code_for`, `render_gate`, and `holm` (Holm's step-down adjustment, from
+  `evalstats.multiplicity`). The function itself is `evalstats.gate.gate`: exporting it would rebind
+  the name `evalstats.gate` from the module to the function.
 - `evalstats.plan`: a run-budget planner. `allocate` splits a budget between tasks and runs
   per task to minimize the paired t test's exact detectable effect (noncentral t); `mde_t`,
   `power_t`, and `tasks_needed_t` give the exact values beside the normal approximations of

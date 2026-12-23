@@ -58,7 +58,9 @@ jobs:
       - name: Gate
         # To require non-inferiority within a margin M instead, add --margin M. Pick M no
         # smaller than the MDE that `evalstats power runs.csv --a main --b candidate` reports
-        # for this task sample: with a smaller margin, most candidates that change nothing fail.
+        # for this task sample. Even then a candidate that changes nothing fails as often as
+        # the power analysis would miss a real effect of size M; well below the MDE it
+        # usually fails.
         run: >-
           evalstats gate runs.csv --baseline main --candidate candidate
           --summary-md "$GITHUB_STEP_SUMMARY"

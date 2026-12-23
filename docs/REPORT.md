@@ -242,7 +242,7 @@ A cell that covered in every replicate shows a zero MCSE by the binomial formula
 
 ![SWE-bench Verified: each adjacent gap with its paired, task-clustered interval](figures/e2-epoch-swebench-gaps.svg)
 
-*SWE-bench Verified (Epoch AI): every adjacent gap with its 95% interval, paired on the tasks both entries attempted, drawn by `make report` from `artifacts/e2/epoch-swebench/results.json`.*
+*SWE-bench Verified (Epoch AI): every adjacent gap with its 95% interval, paired on the tasks where both entries have a scored sample, drawn by `make report` from `artifacts/e2/epoch-swebench/results.json`.*
 
 Neither board resolves most of its adjacent orderings. The supported orderings are among each board's largest adjacent gaps, but support depends on a pair's standard error as well as its gap: on TB2 the unsupported gap of <!-- claim:report.e2.tb2.pair44.diff -->+0.063 exceeds the supported gap of <!-- claim:report.e2.tb2.pair62.diff -->+0.049. The simultaneous critical values (<!-- claim:report.e2.tb2.crit -->4.05 and <!-- claim:report.e2.ep.crit -->3.75) are well above a single comparison's quantile, while the per-pair readings are unadjusted, and an adjustment could only lower their counts. These intervals describe sampling over tasks and runs, not why any entry scored as it did.
 

@@ -483,6 +483,15 @@ def test_every_command_that_reads_rows_says_when_they_are_synthetic(
             ["compare", str(path), *ab, "--metric", "pass@k", "--k", "2"],
             ["rank", str(path)],
             ["power", str(path), *ab],
+            [
+                "decompose",
+                str(path),
+                "--random",
+                "task",
+                "--backend",
+                "statsmodels",
+                "--no-intervals",
+            ],
         ):
             code, out, _ = _run(argv, capsys)
             assert code == 0 and out.startswith(cli.SYNTHETIC_LINE) is synthetic, argv

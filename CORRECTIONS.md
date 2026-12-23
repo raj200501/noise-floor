@@ -4,6 +4,15 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Corrected (B7 and N38, release review of 87ced15): README.md and docs/REPORT.md said that the
+  SWE-bench Verified rank intervals use the tasks every entry attempted, and docs/REPORT.md, both
+  leaderboard reports, and the gap figures' descriptions said that each pair's interval is paired
+  on the tasks both entries attempted. Every entry attempted every task. Under Epoch's rule
+  (`prereg/0002`) an errored sample leaves the denominator, so a task on which an entry has only
+  errored samples drops out of the rank intervals' task set and out of each pair that includes
+  that entry. The documents now say the tasks where every entry, or both entries, have a scored
+  run (README.md and docs/REPORT.md changed the rank wording in c41fca8, before this entry). No
+  task count or banked number changed.
 - Corrected (D-065, first-visit audit): README.md and docs/examples/ci-gate.yml said that the
   gate counts a baseline task with no rows for a candidate as a failure, "so a crash cannot pass
   as a tie". That held for whole tasks only: a crashed run that left no row inside a task the
@@ -14,10 +23,11 @@ Dated entries for every changed or withdrawn claim, newest first.
   changed.
 - Corrected (first-visit audit): README.md, docs/evalstats.md, CONTRIBUTING.md, CHANGELOG.md,
   docs/REPORT.md, an example, and the API reference called the PyPI project named evalstats
-  unrelated; it is a different project that also concerns comparing AI models, and the
-  documents now say only that the PyPI project of that name is a different one. docs/REPORT.md's abstract now says that the rank cells do not test the rank critical
-  value, as its validity section does, and README.md adds the tie caveat that docs/evalstats.md
-  and the leaderboard reports state. No banked number changed.
+  unrelated; it is a different project that also concerns comparing AI models, and the documents now
+  say only that the PyPI project of that name is a different one. docs/REPORT.md's abstract now says
+  that the rank cells do not test the rank critical value, as its validity section does, and
+  README.md adds the tie caveat that docs/evalstats.md and the leaderboard reports state. No banked
+  number changed.
 - Withdrawn (D-051, STATS-1, STATS-2): docs/REPORT.md said that at the E0 part 1 designs the
   rank intervals are conservative (they "over-covered"), so the reported rank widths are likely
   wider than an exact-coverage method would give. The rank cells used spread-out true scores, at

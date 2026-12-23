@@ -232,14 +232,15 @@ evalstats gate my_runs.csv --baseline agent-b --candidate agent-a \
   --summary-md "$GITHUB_STEP_SUMMARY"
 ```
 
-It exits nonzero, failing the step, when the data support a regression (or, with `--margin`, do
-not show non-inferiority within the margin), and on unreadable data or a usage error, each with
-its own code (`evalstats gate --help`). A baseline task with no rows for a candidate, and each
-run a candidate is short of the baseline's run count on a task, count as failures by default, so
-a crash cannot pass as a tie. A pass is not evidence of no regression: the gate prints the
-regression it detects at the power set by `--power`, and a smaller one can pass. With
-`--margin M`, pick M no smaller than the MDE that `evalstats power` reports for your task
-sample: with a smaller margin, most candidates that change nothing fail. `--from inspect` and
+It exits nonzero, failing the step, when the data support a regression (or, with `--margin`, do not
+show non-inferiority within the margin), and on unreadable data or a usage error, each with its own
+code (`evalstats gate --help`). A baseline task with no rows for a candidate, and each run a
+candidate is short of the baseline's run count on a task, count as failures by default, so a crash
+cannot pass as a tie. A pass is not evidence of no regression: the gate prints the regression it
+detects at the power set by `--power`, and a smaller one can pass. With `--margin M`, pick M no
+smaller than the MDE that `evalstats power` reports for your task sample. Even then, a candidate
+that changes nothing fails as often as that power analysis would miss a real effect of size M; with
+a smaller margin it fails more often, and well below the MDE it usually fails. `--from inspect` and
 `--from harbor` name entries by model, so to gate two versions of one model, write a table whose
 model column names each arm. The gate is exploratory; a draft workflow is in
 [docs/examples/ci-gate.yml](docs/examples/ci-gate.yml).
@@ -526,9 +527,10 @@ Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the
 - Known issue N2 ([docs/REVIEW_LOG.md](docs/REVIEW_LOG.md)): with the default `fixed-se` method,
   marginal rank intervals (`rank --marginal`, `simultaneous=False`) test an entry against another
   entry's critical value on the best-rank side. They back no reported number; the rank code is
-  pinned analysis code, so the fix waits until E1's analysis is banked. Its docstring's statement
-  that the simultaneous intervals hold at once with probability about the level is withdrawn
-  ([CORRECTIONS.md](CORRECTIONS.md)) and changes with that fix.
+  pinned analysis code, so the fix waits until E1's analysis is banked. The module docstring says
+  that every pairwise interval holds at once with probability about the level; that statement
+  was withdrawn from docs/REPORT.md and this README ([CORRECTIONS.md](CORRECTIONS.md)), and the
+  docstring keeps it until that fix.
 - The design and code were reviewed by adversarial reviewer agents
   ([docs/REVIEW_LOG.md](docs/REVIEW_LOG.md)), not yet by independent human statisticians.
 - E1 has no results yet. Its tasks are procedurally generated mock tasks, so its results, once

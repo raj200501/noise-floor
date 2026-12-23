@@ -28,6 +28,7 @@ frame = pd.DataFrame(rows, columns=["model", "task", "run", "outcome", "harness"
 results = EvalResults.from_frame(frame)
 
 decomp = decompose(results, random=("task", "model"), fixed=("harness",))
+print("Synthetic data drawn in this script (planted effects), not model results.")
 print(decomp.formula, "|", decomp.backend)
 for c in decomp.components:
     interval = "" if c.lo is None else f" [{c.lo:.3f}, {c.hi:.3f}]"

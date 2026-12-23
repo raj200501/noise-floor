@@ -698,7 +698,10 @@ class _Gaps:
 
 GAP_LEGEND = ("separated (the interval excludes zero)", "not separated")
 GAP_AXIS = "difference in success rate, higher-ranked minus lower-ranked entry"
-GAP_PAIRING = "Intervals are paired on the tasks both entries attempted and clustered by task."
+# Paired after the scoring rule, so a task where an entry has no scored run is left out.
+GAP_PAIRING = (
+    "Intervals are paired on the tasks where both entries have a scored run and clustered by task."
+)
 GAP_LABEL_WIDTH = 300  # the full gaps figure's label column, which names each row's pair
 
 # The compact gaps figure (README's first image) draws on the shared palette with type sizes and

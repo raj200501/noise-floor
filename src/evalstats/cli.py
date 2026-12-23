@@ -1172,7 +1172,7 @@ def cmd_decompose(args: argparse.Namespace) -> Result:
         "messages": list(d.messages),
         "input": _input(args, results),
     }
-    return payload, "\n".join(lines)
+    return _labeled(results, payload, "\n".join(lines))
 
 
 def _rank_payload(rc: RankConfidence, method: str = "fixed-se") -> dict[str, Any]:
