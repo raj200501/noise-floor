@@ -799,7 +799,7 @@
       "retrieved": "2026-12-23",
       "content_sha256": "4f458a9e882f2a76eb50dfb3f0410a385de550f475a90439cb42e6a67c891cf7",
       "verified": true,
-      "note": "Title, 11 authors, and year (submitted 2024-03-07) from the abs page citation_* tags; the id from memory was right. The candidate description 'bootstrap intervals on a public leaderboard' is only partly right: the full text computes intervals on Bradley-Terry coefficients with both a pivot bootstrap and sandwich standard errors, and deploys the sandwich intervals. The venue was not on the page and is not claimed.",
+      "note": "Title, 11 authors, and year (submitted 2024-03-07) from the abs page citation_* tags; the id from memory was right. The candidate description 'bootstrap intervals on a public leaderboard' is only partly right: the full text computes intervals on Bradley-Terry coefficients with both a pivot bootstrap and sandwich standard errors, and deploys the sandwich intervals. Section 5 also derives an approximate ranking from a simultaneous (multiplicity-corrected) confidence set. The venue was not on the page and is not claimed.",
       "also_read": [
         {
           "url": "https://arxiv.org/pdf/2403.04132",
@@ -808,8 +808,8 @@
         }
       ],
       "summary": {
-        "text": "Describes a crowdsourced pairwise-vote platform that ranks models with Bradley-Terry coefficients and reports confidence intervals on them, computed by a pivot bootstrap or sandwich robust standard errors (the sandwich intervals are the ones deployed, per the paper's simulation study).",
-        "based_on": "arXiv abstract page and PDF full text (sections on confidence intervals and Appendix A)",
+        "text": "Describes a crowdsourced pairwise-vote platform that ranks models with Bradley-Terry coefficients and reports confidence intervals on them, computed by a pivot bootstrap or sandwich robust standard errors (the sandwich intervals are the ones deployed, per the paper's simulation study). Section 5 also gives each model an approximate rank computed from a simultaneous confidence set (a chi-squared interval with the sandwich variance), so that with probability at least 1 - alpha no model's performance is understated; the paper notes that this multiplicity correction makes the intervals looser and shows intervals with and without it (Figure 5).",
+        "based_on": "arXiv abstract page and PDF full text (Section 5 on confidence intervals and approximate ranking, Figure 5, and Appendix A)",
         "unconfirmed": []
       }
     },
@@ -831,7 +831,7 @@
       "retrieved": "2026-12-23",
       "content_sha256": "3cef9074832e657df22d8437f635294018ae6e953da5ea467f353195206da2d0",
       "verified": true,
-      "note": "ACL Anthology page (official copy). Title, six authors, and year 2020 (Proceedings of EMNLP 2020) as shown; the Anthology id 2020.emnlp-main.745 from memory was right. The page shows no DOI link in the scraped HTML, none is claimed.",
+      "note": "ACL Anthology page (official copy). Title, six authors, and year 2020 (Proceedings of EMNLP 2020) as shown; the Anthology id 2020.emnlp-main.745 from memory was right. The page lists DOI 10.18653/v1/2020.emnlp-main.745 (linked to https://doi.org/10.18653/v1/2020.emnlp-main.745); the DOI link was not opened and no DOI URL is banked.",
       "summary": {
         "text": "Meta-analyzes existing NLP papers and datasets to characterize the statistical power of typical experiments, concludes that underpowered comparisons are common (small GLUE test sets, typical human-rating designs), and gives best practices and notebooks for power analysis.",
         "based_on": "ACL Anthology page and abstract",
@@ -845,7 +845,7 @@
       "url": "https://aclanthology.org/P18-1128/",
       "final_url": "https://aclanthology.org/P18-1128/",
       "http_status": 200,
-      "title": "The Hitchhiker's Guide to Testing Statistical Significance in Natural Language Processing",
+      "title": "The Hitchhiker’s Guide to Testing Statistical Significance in Natural Language Processing",
       "authors": [
         "Rotem Dror",
         "Gili Baumer",
@@ -856,7 +856,7 @@
       "retrieved": "2026-12-23",
       "content_sha256": "8aea981cca484c40dd0ac61ead4a30094a184af781c47c7b11f485a12b18889a",
       "verified": true,
-      "note": "ACL Anthology page (official copy). Page title uses a typographic apostrophe; four authors and year 2018 (56th Annual Meeting of the ACL, Volume 1: Long Papers) as shown; the Anthology id P18-1128 from memory was right.",
+      "note": "ACL Anthology page (official copy). Title as the citation_title tag and the page title show it, with a typographic apostrophe (U+2019); four authors and year 2018 (56th Annual Meeting of the ACL, Volume 1: Long Papers) as shown; the Anthology id P18-1128 from memory was right. The page lists DOI 10.18653/v1/P18-1128 (linked to https://doi.org/10.18653/v1/P18-1128); the DOI link was not opened and no DOI URL is banked.",
       "summary": {
         "text": "Reviews the concepts of significance testing for NLP, proposes a protocol for choosing a test given the task, setup, and evaluation measure, and surveys ACL and TACL 2017 papers to find that significance testing is often ignored or misused.",
         "based_on": "ACL Anthology page and abstract",
@@ -984,7 +984,7 @@
       "retrieved": "2026-12-23",
       "content_sha256": "a3c4f548b0712ae6efeb3a4af3ebce52a8296274c35cf293fef8ca28d04fbd15",
       "verified": true,
-      "note": "Title, 58 authors, and year (submitted 2021-07-07) from the abs page citation_* tags; the id from memory was right. The full text (PDF) was searched for the pass@k estimator: it states that the estimator is unbiased and gives a numerically stable script.",
+      "note": "Title, 58 authors, and year (submitted 2021-07-07) from the abs page citation_* tags; the id from memory was right. The full text (PDF) was searched for the pass@k estimator. Section 2.1 says Kulal et al. (2019) evaluate functional correctness using the pass@k metric and that computing it that way can have high variance; the paper instead computes an unbiased estimator from n >= k samples per task (equation 1) and gives a numerically stable script for it (Figure 3). Appendix A shows that plugging the empirical pass@1 into 1 - (1 - p)^k underestimates pass@k.",
       "also_read": [
         {
           "url": "https://arxiv.org/pdf/2107.03374",
@@ -993,8 +993,8 @@
         }
       ],
       "summary": {
-        "text": "Introduces Codex and the HumanEval set and the pass@k metric (the chance that at least one of k samples passes the unit tests), and in the full text gives an unbiased estimator of pass@k computed from n >= k samples per problem.",
-        "based_on": "arXiv abstract page and PDF full text (pass@k estimator passages)",
+        "text": "Introduces Codex and the HumanEval set and evaluates functional correctness with pass@k (a problem counts as solved if any of k samples passes its unit tests), a metric its Section 2.1 says Kulal et al. (2019) used. Because computing pass@k that way can have high variance, the paper estimates it from n >= k samples per problem with an unbiased estimator and gives a numerically stable script for it (Figure 3).",
+        "based_on": "arXiv abstract page and PDF full text (Section 2.1, Figure 3, Appendix A)",
         "unconfirmed": []
       }
     },
@@ -1119,7 +1119,7 @@
         "chen-codex-2021",
         "yao-tau-bench-2024"
       ],
-      "how": "one citation-checker agent; each page fetched with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)'; arXiv metadata from citation_* tags, ACL Anthology pages from the page title and author list; Arena and Codex PDFs also searched for the passages named in the notes. Candidate ids and titles came from memory and were corrected where they differed (Madaan et al. id found by an arXiv API title query)."
+      "how": "one citation-checker agent; each page fetched with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)'; arXiv metadata from citation_* tags, ACL Anthology pages from the page title and author list; Arena and Codex PDFs also searched for the passages named in the notes. Candidate ids and titles came from memory and were corrected where they differed (Madaan et al. id found by an arXiv API title query). Same-day corrections after an adversarial check, made by rereading the banked page bodies (the hashes recorded above): the dror-hitchhikers-guide-2018 title now keeps the page's typographic apostrophe; the card-little-power-2020 and dror-hitchhikers-guide-2018 notes record the DOI each page lists; the chen-codex-2021 summary credits the pass@k metric to Kulal et al. (2019), as its Section 2.1 does, and the unbiased estimator to the paper; the chiang-chatbot-arena-2024 summary adds the approximate ranking of its Section 5."
     }
   ]
 }
