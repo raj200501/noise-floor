@@ -1,6 +1,7 @@
 """The table readers and concat, on synthetic rows (labeled synthetic) and committed files."""
 
 import gzip
+import io
 import json
 import re
 import sys
@@ -78,6 +79,16 @@ def test_ids_that_look_missing_stay_text(tmp_path: Path, name: str) -> None:
     pd.testing.assert_frame_equal(res.frame, as_jsonl.frame)  # JSON Lines always kept them
 
 
+@pytest.mark.parametrize("name", ["runs.csv", "runs.tsv"])
+def test_run_labels_keep_their_text(tmp_path: Path, name: str) -> None:
+    runs = ["007", "7", "01", "1", "1.50"]  # read as numbers, 007 and 7 (01 and 1) would clash
+    rows = [{"model": "a", "task": "t1", "run": r, "outcome": 1.0} for r in runs]
+    res = read_results(write(tmp_path / name, text_for(name, rows)))
+    assert res.frame["run"].tolist() == runs
+    as_jsonl = read_jsonl(write(tmp_path / "runs.jsonl", jsonl_text(rows)))
+    pd.testing.assert_frame_equal(res.frame, as_jsonl.frame)
+
+
 def test_an_empty_id_cell_is_still_missing(tmp_path: Path) -> None:
     path = write(tmp_path / "runs.csv", "model,task,run,outcome\na,NA,0,1\na,,0,0\n")
     with pytest.raises(SchemaError, match=rf"^{re.escape(str(path))}: missing values in task"):
@@ -98,12 +109,19 @@ def test_missing_outcomes_fail_and_are_counted(tmp_path: Path) -> None:
         {"model": "a", "task": "t2", "run": 0, "outcome": None},
         {"model": "a", "task": "t3", "run": 0},
         {"model": "a", "task": "t4", "run": 0, "outcome": float("nan")},
+        {"model": "a", "task": "t5", "run": 0, "outcome": ""},  # the schema reads "" as missing
     ]
     jsonl = write(tmp_path / "runs.jsonl", jsonl_text(records))
     with pytest.raises(
-        SchemaError, match=r"3 of 4 rows .* \(first: model 'a', task 't2', run '0'\)"
+        SchemaError, match=r"4 of 5 rows .* \(first: model 'a', task 't2', run '0'\)"
     ):
         read_jsonl(jsonl)
+    write(jsonl, jsonl_text([records[0], records[4]]))  # an empty string alone
+    with pytest.raises(SchemaError, match=r"1 of 2 rows .* \(first: model 'a', task 't5'"):
+        read_jsonl(jsonl)
+    write(jsonl, jsonl_text([records[4], {**records[0], "task": "t6", "outcome": " "}]))
+    with pytest.raises(SchemaError, match=r"runs\.jsonl: non-numeric outcome"):
+        read_jsonl(jsonl)  # a value that is not a number keeps the schema's own message
 
 
 def test_other_columns_keep_pandas_missing_values(tmp_path: Path) -> None:
@@ -216,10 +234,27 @@ def test_paths_expand_the_home_directory_and_urls_are_refused(
     write(tmp_path / "runs.csv", "model,task,run,outcome\na,t1,0,1\n")
     write(tmp_path / "runs.jsonl", '{"model": "a", "task": "t1", "run": 0, "outcome": 1}\n')
     assert len(read_csv("~/runs.csv")) == len(read_results("~/runs.jsonl")) == 1
-    assert len(read_jsonl("~/runs.jsonl")) == 1
+    assert len(read_jsonl("~/runs.jsonl")) == len(read_csv(Path("~/runs.csv"))) == 1
     for url in ("https://example.com/runs.csv", "s3://bucket/runs.jsonl"):
         with pytest.raises(SchemaError, match="not a URL; download it first"):
             read_results(url)
+
+
+def test_a_name_that_starts_with_a_tilde_but_names_no_user_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # pandas leaves ~runs.csv as written, as no user has that name
+    write(tmp_path / "~runs.csv", "model,task,run,outcome\na,t1,0,1\n")
+    write(tmp_path / "~runs.jsonl", '{"model": "a", "task": "t1", "run": 0, "outcome": 1}\n')
+    assert len(read_csv("~runs.csv")) == len(read_results("~runs.csv")) == 1
+    assert len(read_jsonl("~runs.jsonl")) == len(read_results("~runs.jsonl")) == 1
+
+
+def test_buffers_are_refused_with_a_type_error_that_says_what_to_pass() -> None:
+    buffer = io.StringIO("model,task,run,outcome\na,t1,0,1\n")
+    for reader in (read_csv, read_jsonl, read_results):
+        with pytest.raises(TypeError, match=r"a file path \(str or pathlib\.Path\), not StringIO"):
+            reader(buffer)  # type: ignore[arg-type]  # a buffer on purpose, to test the error
 
 
 def test_unreadable_files_raise_schema_errors(tmp_path: Path) -> None:
@@ -298,7 +333,7 @@ def test_concat_refuses_duplicates_and_mismatched_inputs() -> None:
     with pytest.raises(SchemaError, match="at least one"):
         concat()
     with pytest.raises(TypeError, match=r"argument 1 is a list, not EvalResults"):
-        concat([res])  # type: ignore[arg-type]
+        concat([res])  # type: ignore[arg-type]  # a list on purpose: the TypeError is tested
 
 
 def test_concat_combines_swebench_submissions() -> None:

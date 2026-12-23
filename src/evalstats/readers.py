@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
 import zlib
 from collections.abc import Iterator
@@ -67,12 +68,14 @@ def read_csv(
     """Read a CSV file with one row per task run.
 
     The model, task, and run columns keep their text: ids such as ``NA``, ``None``, ``null``,
-    and ``nan`` stay strings, and only an empty cell counts as missing. The other columns, the
-    outcome included, use pandas' default missing-value strings, so a missing outcome still
-    fails validation. A ``.gz`` file is decompressed, and lines at the top of the file that
-    start with ``#`` are skipped. ``model``, ``task``, ``run``, and ``outcome`` name the
-    columns; ``run=None`` numbers runs in row order. Raises :class:`SchemaError` naming the
-    file if it cannot be parsed, lacks a column, or has missing outcomes.
+    and ``nan`` stay strings, a run label such as ``007`` keeps its zeros, and only an empty
+    cell counts as missing. The other columns, the outcome included, use pandas' default
+    missing-value strings, so a missing outcome still fails validation. A ``.gz`` file is
+    decompressed, and lines at the top of the file that start with ``#`` are skipped.
+    ``model``, ``task``, ``run``, and ``outcome`` name the columns; ``run=None`` numbers runs
+    in row order. ``path`` is a local file (a ``str`` or :class:`~pathlib.Path`), not a URL or
+    an open file. Raises :class:`SchemaError` naming the file if it cannot be parsed, lacks a
+    column, or has missing outcomes.
     """
     return _read_table(_local(path), ",", model=model, task=task, run=run, outcome=outcome)
 
@@ -209,7 +212,7 @@ def _read_table(
             source,
             sep=sep,
             skiprows=skip,
-            dtype={model: str, task: str},
+            dtype={c: str for c in ids},
             keep_default_na=False,
             na_values=na_values,
         )
@@ -217,10 +220,19 @@ def _read_table(
 
 
 def _local(path: str | Path) -> Path:
-    """The local file a reader opens, with ``~`` expanded as pandas expands it; no URLs."""
+    """The local file a reader opens, with ``~`` expanded as pandas expands it; no URLs.
+
+    ``os.path.expanduser`` is what pandas calls: it leaves ``~name`` as written when no user
+    has that name, so a file named ``~runs.csv`` reads (``Path.expanduser`` would raise).
+    """
+    if not isinstance(path, (str, os.PathLike)):
+        raise TypeError(
+            f"expected a file path (str or pathlib.Path), not {type(path).__name__}; for rows "
+            "already in memory, build a DataFrame and call EvalResults.from_frame"
+        )
     if isinstance(path, str) and _URL.match(path):
         raise SchemaError(f"{path}: the readers take a local file, not a URL; download it first")
-    return Path(path).expanduser()
+    return Path(os.path.expanduser(path))
 
 
 def _is_gzip(source: Path) -> bool:
@@ -295,10 +307,17 @@ def _check_columns(
 def _check_outcomes(
     frame: pd.DataFrame, source: Path, *, model: str, task: str, run: str | None, outcome: str
 ) -> None:
-    """Count missing and infinite outcomes, which the schema rejects without a count."""
-    values = frame[outcome]
-    numbers = pd.to_numeric(values, errors="coerce").to_numpy(dtype=np.float64, na_value=np.nan)
-    bad = values.isna().to_numpy() | np.isinf(numbers)
+    """Count the outcomes the schema rejects as missing or non-finite, which it does not count.
+
+    The conversion is the schema's own, so every value it would reject that way is counted,
+    such as ``None``, NaN, infinity, or an empty JSON string. A value that is not a number at
+    all is left to the schema's "non-numeric outcome" message.
+    """
+    try:
+        numbers = pd.to_numeric(frame[outcome], errors="raise").astype(np.float64).to_numpy()
+    except (TypeError, ValueError):
+        return
+    bad = ~np.isfinite(numbers)
     if not bad.any():
         return
     row = frame.iloc[int(np.flatnonzero(bad)[0])]
