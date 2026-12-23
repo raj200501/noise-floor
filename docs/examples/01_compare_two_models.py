@@ -11,6 +11,7 @@ from evalstats import paired_difference, read_csv
 DATA = Path(__file__).resolve().parents[2] / "fixtures" / "demo" / "synthetic_results.csv"
 
 results = read_csv(DATA)
+print("Synthetic data (planted effects), not model results.")
 a, b = results.models[0], results.models[1]
 cmp = paired_difference(results, a, b)
 d = cmp.difference

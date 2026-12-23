@@ -20,6 +20,7 @@ for model, effect in effects.items():
             rows.append((model, f"t{t}", run, float(rng.random() < p[t])))
 results = EvalResults.from_frame(pd.DataFrame(rows, columns=["model", "task", "run", "outcome"]))
 
+print("Synthetic data drawn in this script (planted effects), not model results.")
 ranks = rank_confidence(results, n_boot=2000, seed=1)
 for r in ranks.intervals:
     interval = f"[{r.best_rank}, {r.worst_rank}]"

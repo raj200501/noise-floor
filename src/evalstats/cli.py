@@ -107,6 +107,7 @@ GATE_SCHEMA_VERSION = 1
 EXACT_LABEL = "paired t (noncentral t)"
 NORMAL_LABEL = "normal approximation"
 SYNTHETIC_LINE = SYNTHETIC_NOTE.replace("**", "")  # as evalstats gate prints it
+
 EXACT_NOTE = (
     "--exact: mde_t, the paired t test's exact MDE from evalstats.plan, is exploratory "
     "(DECISIONS.md D-055); mde, the normal approximation, stays the default because prereg/0004 "
@@ -153,9 +154,9 @@ GATE_EPILOG = (
     "Exit codes: 0 pass; 3 fail (the data support a regression, or with --margin they do not "
     "show non-inferiority within it); 1 data error (an input that cannot be read or gated, or "
     "a --summary-md file that cannot be written); 2 usage error. A baseline task with no rows "
-    "for a candidate counts as a failure unless "
-    "--missing says otherwise. Exploratory (DECISIONS.md D-055). In Python the gate is "
-    "evalstats.gate.gate (the name evalstats.gate stays the module)."
+    "for a candidate, and each run it is short of the baseline's run count on a task, count as "
+    "failures unless --missing says otherwise. Exploratory (DECISIONS.md D-055). In Python the "
+    "gate is evalstats.gate.gate (the name evalstats.gate stays the module)."
 )
 SCORE_EPILOG = (
     "pass@k and pass^k need binary outcomes; a task with fewer than K runs is left out and "
@@ -425,7 +426,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 "--missing",
                 default="fail",
                 choices=MISSING_POLICIES,
-                help="a baseline task with no rows for a candidate (a crash, say) counts as a "
+                help="a baseline task with no rows for a candidate (a crash, say), and each run "
+                "a candidate is short of the baseline's run count on a task, counts as a "
                 "failure (fail, the default), is left out (drop), or stops the gate (error)",
             )
             p.add_argument(
@@ -790,6 +792,12 @@ def _emit(text: str) -> None:
 Result = tuple[dict[str, Any], str]
 
 
+def _labeled(results: EvalResults | None, payload: dict[str, Any], text: str) -> Result:
+    """Add the synthetic-data label (brief rule 4) to a command's text and its JSON."""
+    synthetic = results is not None and is_synthetic(results)
+    return payload | {"synthetic": synthetic}, (f"{SYNTHETIC_LINE}\n{text}" if synthetic else text)
+
+
 def _k_lines(res: KScore | KComparison) -> list[str]:
     """The flags of a pass@k or pass^k result, as the text shows them."""
     lines = []
@@ -845,7 +853,7 @@ def cmd_compare(args: argparse.Namespace) -> Result:
         | {"supported": res.supported, "metric": "score", "input": _input(args, results)}
         | status
     )
-    return payload, text
+    return _labeled(results, payload, text)
 
 
 def _compare_k(args: argparse.Namespace, results: EvalResults, status: dict[str, Any]) -> Result:
@@ -891,7 +899,7 @@ def _compare_k(args: argparse.Namespace, results: EvalResults, status: dict[str,
         }
         | status
     )
-    return payload, "\n".join(lines)
+    return _labeled(results, payload, "\n".join(lines))
 
 
 def _power_design(results: EvalResults, model_a: str, model_b: str) -> PairedDesign:
@@ -1037,7 +1045,7 @@ def cmd_power(args: argparse.Namespace) -> Result:
         payload["tasks_needed"] = {"effect": args.effect, "by_runs": needed}
         lines.append(
             f"tasks needed for effect {args.effect:g}: "
-            + ", ".join(f"{n} at {k} runs" for k, n in needed.items())
+            + ", ".join(f"{n} at {_count(int(k), 'run')}" for k, n in needed.items())
         )
         if args.exact:
             exact = {
@@ -1049,12 +1057,12 @@ def cmd_power(args: argparse.Namespace) -> Result:
             payload["tasks_needed"]["by_runs_t"] = exact
             lines.append(
                 f"tasks needed for effect {args.effect:g}, {EXACT_LABEL}: "
-                + ", ".join(f"{n} at {k} runs" for k, n in exact.items())
+                + ", ".join(f"{n} at {_count(int(k), 'run')}" for k, n in exact.items())
             )
     if args.exact:
         payload["notes"] = [EXACT_NOTE]
         lines.append(f"note: {EXACT_NOTE}")
-    return payload, "\n".join(lines)
+    return _labeled(results, payload, "\n".join(lines))
 
 
 def cmd_plan(args: argparse.Namespace) -> Result:
@@ -1224,7 +1232,7 @@ def cmd_rank(args: argparse.Namespace) -> Result:
         | {"cautions": cautions, "notes": notes, "input": _input(args, results)}
         | status
     )
-    return payload, "\n".join(lines)
+    return _labeled(results, payload, "\n".join(lines))
 
 
 def _score_payload(score: ScoreInterval | KScore) -> dict[str, Any]:

@@ -453,16 +453,23 @@ def test_library_advice_reaches_the_terminal_as_flags(
     assert "method='" not in err
 
 
-def test_score_and_plan_say_when_the_rows_are_synthetic(
+def test_every_command_that_reads_rows_says_when_they_are_synthetic(
     csv_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     frame = _results().frame
     frame["synthetic"] = True
     marked = tmp_path / "marked.csv"
     frame.to_csv(marked, index=False)
-    pair = ["--a", "a", "--b", "b", "--budget", "2400"]
+    ab = ["--a", "a", "--b", "b"]
     for path, synthetic in ((marked, True), (csv_path, False)):
-        for argv in (["score", str(path)], ["plan", str(path), *pair]):
+        for argv in (
+            ["score", str(path)],
+            ["plan", str(path), *ab, "--budget", "2400"],
+            ["compare", str(path), *ab],
+            ["compare", str(path), *ab, "--metric", "pass@k", "--k", "2"],
+            ["rank", str(path)],
+            ["power", str(path), *ab],
+        ):
             code, out, _ = _run(argv, capsys)
             assert code == 0 and out.startswith(cli.SYNTHETIC_LINE) is synthetic, argv
             assert ("Synthetic data" in out) is synthetic, argv

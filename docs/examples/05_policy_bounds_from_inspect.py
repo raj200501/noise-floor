@@ -13,6 +13,7 @@ from evalstats.adapters import read_inspect
 LOGS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "adapters" / "inspect" / "json"
 
 results = read_inspect(LOGS)
+print("Mock Inspect logs (Inspect's mock model), not model results.")
 print(f"{len(results)} runs, statuses: {results.frame['status'].value_counts().to_dict()}")
 report = policy_bounds(results)
 for m in report.models:

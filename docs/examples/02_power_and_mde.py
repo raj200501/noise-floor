@@ -12,6 +12,7 @@ from evalstats import design_from_results, mde, read_csv, tasks_needed
 DATA = Path(__file__).resolve().parents[2] / "fixtures" / "demo" / "synthetic_results.csv"
 
 results = read_csv(DATA)
+print("Synthetic data (planted effects), not model results.")
 design = design_from_results(results, results.models[0], results.models[1])
 for n_tasks in (100, 300, 1000):
     for runs in (1, 5):
