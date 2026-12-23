@@ -155,6 +155,28 @@ def test_end_adds_a_period_only_when_missing() -> None:
     assert refdoc.end("et al. (8 authors)") == "et al. (8 authors)."
 
 
+def test_end_ignores_trailing_space_and_keeps_an_ellipsis() -> None:
+    assert refdoc.end("A title. ") == "A title."
+    assert refdoc.end("Is it?\n") == "Is it?"
+    assert refdoc.end("To be continued\u2026") == "To be continued\u2026"
+    assert refdoc.end("plain ") == "plain."
+
+
+def test_banked_text_with_closing_punctuation_never_doubles_it() -> None:
+    ref = _ref(
+        "x",
+        authors=["Ivanova, Desi R. "],
+        title="Can it?  ",
+        summary={"text": "t", "based_on": "the abstract. ", "unconfirmed": []},
+        also_read=[{"url": "https://example.org/a."}],
+    )
+    drop = _ref("y", dropped="the page would not open. ")
+    text = refdoc.render({"references": [ref, drop]})
+    assert not re.search(r"\.\s*\.", text.replace("...", "")), text
+    assert not re.search(r"[?!]\s*\.", text), text
+    assert "Also read: https://example.org/a.\n" in text
+
+
 def test_block_start_word_stays_on_the_line_before() -> None:
     # "10. " plus 92 letters fills the first line to WIDTH, so the next word wraps.
     full = "a" * 92

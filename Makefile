@@ -22,7 +22,7 @@ help:
 	@echo "Use and verify:"
 	@echo "  setup          install the locked environment (with the r extra where R is present)"
 	@echo "  demo           offline demo on a synthetic fixture with planted effects"
-	@echo "  reproduce      recompute E2 from the pinned snapshots and check the derived files"
+	@echo "  reproduce      recompute E2 and E3 from the pinned snapshots and check the derived files"
 	@echo "  verify         reproduce, crosscheck, claimcheck, freshness, citecheck, prereg-verify,"
 	@echo "                 secrets-scan"
 	@echo "  crosscheck     the E0 cross-checks against R's lme4 and statsmodels (SKIPPED without"

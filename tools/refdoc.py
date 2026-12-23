@@ -86,8 +86,10 @@ def load(root: Path) -> dict[str, Any]:
 
 
 def end(text: str) -> str:
-    """`text` with a closing period, unless it already ends with one, a '?', or a '!'."""
-    return text if text.endswith((".", "?", "!")) else text + "."
+    """`text` with a closing period, unless it already ends with one, a '?', a '!', or an
+    ellipsis. Trailing whitespace is dropped first, so banked text never doubles its period."""
+    text = text.rstrip()
+    return text if text.endswith((".", "?", "!", "\u2026")) else text + "."
 
 
 def short_authors(authors: list[str]) -> str:
@@ -151,7 +153,7 @@ def render_entry(number: int, ref: dict[str, Any]) -> list[str]:
     lines += wrap_block(checked, pad, pad)
     also = ref.get("also_read") or []
     if also:
-        lines += wrap_block("Also read: " + ", ".join(str(a["url"]) for a in also) + ".", pad, pad)
+        lines += wrap_block("Also read: " + end(", ".join(str(a["url"]) for a in also)), pad, pad)
     lines.append("")
     return lines
 
