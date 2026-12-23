@@ -140,7 +140,8 @@ rendered); each must make its tool fail.
 
 `make verify` runs every offline check an outsider can run: `make reproduce`, `make crosscheck`,
 `make claimcheck`, `make freshness`, `make citecheck`, `make prereg-verify`, and
-`make secrets-scan`. It runs each step even after one fails, then ends with `VERIFY: PASS`, or
+`make secrets-scan`. It runs each step even after one fails, then ends with `VERIFY: PASS`;
+`VERIFY: PASS except the E0 cross-checks, skipped (<why>)` when a step was skipped; or
 `VERIFY: FAIL` followed by the name of each step that failed. After `make setup` it needs no
 network and calls no model.
 
@@ -153,8 +154,8 @@ network and calls no model.
 - `make crosscheck` reruns the E0 cross-checks, which compare evalstats with reference
   implementations (statsmodels, and lme4 called from R), and compares them with
   `artifacts/e0/crosscheck.json`, writing nothing. If statsmodels, R, or rpy2 with lme4 is
-  missing, it prints `E0-CROSSCHECK: SKIPPED` and exits 0, so `VERIFY: PASS` then does not cover
-  the cross-checks; read its line in the output.
+  missing, it prints `E0-CROSSCHECK: SKIPPED` and exits 0, and verify's last line names the
+  skip instead of a bare `VERIFY: PASS`.
 - `make prereg-verify` and `make secrets-scan` read git history, so they need a clone with full
   history. In a shallow clone (`git clone --depth 1`, or a CI checkout without `fetch-depth: 0`)
   both fail and name the remedy, `git fetch --unshallow`: prereg-verify reports check (d) as one

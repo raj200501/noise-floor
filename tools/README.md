@@ -29,7 +29,8 @@ the figures, the leaderboard reports, and the derived summaries, writing nothing
 - `noise_floor.py` and `validity_summary.py`: build derived artifacts from banked ones (an
   exploratory noise-floor table for each reanalyzed leaderboard, and the pass or fail of each
   banked E0 part 2 cell and G6 component); with `--check`, which `make reproduce` runs, each
-  fails if a fresh build differs from the banked file.
+  fails if a fresh build differs from the banked file. `validity_summary.py --check` also fails
+  on a summary whose source is not banked, and writing refuses while one exists.
 - `refdoc.py` (`make refdoc`): writes docs/REFERENCES.md from the banked citation record; with
   `--check`, which `make reproduce` runs, it fails if the file is not current.
 

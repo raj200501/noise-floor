@@ -1679,14 +1679,24 @@ are the contract readings behind the fixes:
    raw rows, or (c) a primary record listed with its reason in `PRIMARY_RECORDS` in
    tools/ship_check.py and pinned by every claim's `artifact_sha256` (the two E2 fetch
    manifests). Anything else fails G10, naming the file and the claim. The registry is static:
-   each check declares the files it covers, and tests stand in for proof at run time.
+   each check declares the files it covers, and tests stand in for proof at run time. Each
+   primary record's sha256 is also pinned in `PRIMARY_RECORDS`, which no tool rewrites, so a
+   later edit or re-fetch of either manifest must change that pin in the same commit. A file
+   that a derived check compares only in part (`PARTLY_COMPARED`) is held to a rule that names
+   what the check copies from the bank: every entry of `artifacts/e3/bounds.json` must come
+   from a board whose results the same run verified, and `artifacts/e0/crosscheck.json` may
+   hold no top-level key but `checks`, `generator` (the tool's command) and `python` (a
+   version). So D-040 item 1's tie of every E3 number to a recompute holds for the boards'
+   entries, and G10 fails on any other entry.
 3. G10 runs its derived checks in both modes, now including `noisefloor.e0_crosscheck --check`
    and `noisefloor.reanalysis --verify`. A derived check that prints SKIPPED fails G10, as
    skipped R tests fail G1 (D-039), so G10 needs statsmodels, R with lme4, and rpy2.
 4. `tools/validity_summary.py --check` fails on a summary whose source is not banked (an
    orphan), and its write mode refuses while one exists. `tools/e0_coverage_check.py` stays out
    of the gates: it reports four provenance fields that the part 1 artifact predates (REPRO-4,
-   D-052 item 3), while every cell value equals what the pinned bank writes.
+   D-052 item 3), while every cell value equals what the pinned bank writes. The G6 summary
+   recounts its failed fits from the datasets instead of copying the source's count, and G6
+   requires the banked count to equal the number of datasets with an error.
 5. `make verify` ends with `VERIFY: PASS except the E0 cross-checks, skipped (<why>)` when a
    step was skipped, instead of a bare PASS (N26). `make reproduce` names the validation
    summaries as re-derived only when one is banked.

@@ -217,11 +217,12 @@ block in README.md or docs/REPORT.md, is accounted for in one of three ways:
   `tools/validity_summary.py` must name the file (a check that printed "nothing banked yet"
   compared nothing), and a file it compares only in part held nothing else;
 - it is the coverage artifact of a frozen E0 grid (`e0_grids`), which G5 checks against raw
-  data: it recounts each cell's covered count from its raw lines, holds its method, interval
-  type, and nominal level to the frozen grid, and requires at least the frozen grid's replicates
-  (and the 500/2000 floor), with a raw line for each counted index (SHIP-CHECK passes only if G5
-  does). A claim on another field of it, such as a cell's params, is held only as far as G5
-  holds that field;
+  data: it recounts each cell's covered count from its raw lines, re-derives its coverage and
+  MCSE from its counts exactly, holds its method, interval type, nominal level, params, and
+  position to the frozen grid, and requires at least the frozen grid's replicates (and the
+  500/2000 floor), with a raw line for each counted index (SHIP-CHECK passes only if G5 does).
+  A claim on another field of it is held only as far as G5 holds that field (`mean_width` is
+  not re-derived and backs no claim);
 - it is a primary record that nothing can re-derive, listed in `PRIMARY_RECORDS` with its reason
   and its sha256 (the two E2 fetch manifests, written once from raw fetches that are not
   committed). The file's sha256 must equal that pin, which no tool rewrites (the claims' hashes

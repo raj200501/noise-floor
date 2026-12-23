@@ -1713,10 +1713,11 @@ def claim_sources(ctx: Ctx, compared: dict[str, str]) -> tuple[list[str], dict[s
     Each must be (a) compared in this run by a derived check (``compared`` maps a file to the
     check that compared it; g10 has held a file of :data:`PARTLY_COMPARED` to its rule); (b) the
     coverage artifact of a frozen E0 grid (:func:`e0_grids`), which G5 checks against raw data:
-    it recounts each cell's covered count from artifacts/e0/raw/<cell>.jsonl, holds its method,
-    interval type, and nominal level to the frozen grid, and requires at least the frozen grid's
-    replicates (and the 500/2000 floor), with a raw line for each counted index (a claim on
-    another field, such as a cell's params, is held only as far as G5 holds that field); or (c)
+    it recounts each cell's covered count from artifacts/e0/raw/<cell>.jsonl, re-derives its
+    coverage and MCSE from its counts, holds its method, interval type, nominal level, params,
+    and position to the frozen grid, and requires at least the frozen grid's replicates (and the
+    500/2000 floor), with a raw line for each counted index (a claim on another field is held
+    only as far as G5 holds that field); or (c)
     a primary record of :data:`PRIMARY_RECORDS` whose sha256 is the one pinned there and that
     every claim on it pins with the same sha256. Returns the problems, one per artifact that is
     none of these (review B4), and how each other one is accounted for.
