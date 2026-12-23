@@ -1643,3 +1643,14 @@ recorded before the merge.
    - Citations: five banked reference records (summaries, notes, one title) were corrected
      before any of that text appeared in README.md or docs/REPORT.md, so no CORRECTIONS entry is
      needed for them.
+
+## D-061 2026-12-23 Every commit on main passes CI
+
+1. The only failed CI run on main in this round was 312e56f (D-060 item 1). So that no commit
+   reaches main without passing both of CI's Pythons, `tools/prepush.py` now runs CI's whole
+   job a second time under Python 3.11, in its own environment: `uv sync --locked`, which is
+   `make setup` without R, as on CI's runners, then `make ci` (lint, typecheck, tests, demo,
+   secrets scan). This replaces the 3.11 type check alone (D-060 item 1).
+2. `.github/workflows/ci.yml` gives every push and manual run its own concurrency group, so a
+   later push no longer cancels the run of an earlier commit on main, and every commit on main
+   gets a result. A newer push to a pull request still cancels that pull request's older run.

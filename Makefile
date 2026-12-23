@@ -43,7 +43,8 @@ help:
 	@echo "  review         validate and print the independent review"
 	@echo "  secrets-scan   credential patterns in tracked files and all of git history"
 	@echo "  ship-check     the ship gates on a fresh clone"
-	@echo "  prepush        make setup and make ci on a fresh clone of HEAD, before a push"
+	@echo "  prepush        make setup and make ci on a fresh clone of HEAD, under Python 3.12"
+	@echo "                 and 3.11 as CI runs them, before a push"
 	@echo "  apidoc         regenerate docs/api/evalstats.md from docstrings"
 	@echo "  refdoc         regenerate docs/REFERENCES.md from artifacts/citecheck.json"
 
