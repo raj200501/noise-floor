@@ -17,7 +17,9 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/raj200501/noise-floor"
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+# A backtick fence's info string has no backtick (CommonMark), so a line that opens with an
+# inline span such as ```json x``` is prose, not a fence.
+FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 LINK = re.compile(
@@ -45,8 +47,8 @@ def _tracked() -> set[str]:
 def _prose_lines(text: str) -> list[str]:
     """The lines outside fenced code, with HTML comments blanked (line numbers kept).
 
-    As in CommonMark, a fence closes only on a line of the same character, at least as long as
-    the opening fence, with nothing after it.
+    As in CommonMark, a backtick fence's info string holds no backtick, and a fence closes only on
+    a line of the same character, at least as long as the opening fence, with nothing after it.
     """
     text = COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
     lines, fence = [], ""
@@ -125,6 +127,20 @@ def test_the_slugs_follow_github() -> None:
     assert _slug("`make verify`: *one* command") == "make-verify-one-command"
     assert _slug("[Data](docs/DATA.md) and **snapshots**") == "data-and-snapshots"
     assert _slug("A, B & C") == "a-b--c"
+
+
+def test_a_line_that_opens_with_an_inline_span_is_not_a_fence() -> None:
+    text = "```json x``` names the digest.\n\n## After the span\n\n```bash\nmake ci\n```\n## Last"
+    assert _prose_lines(text) == [
+        "```json x``` names the digest.",
+        "",
+        "## After the span",
+        "",
+        "",
+        "",
+        "",
+        "## Last",
+    ]
 
 
 def test_relative_links_and_anchors_resolve() -> None:

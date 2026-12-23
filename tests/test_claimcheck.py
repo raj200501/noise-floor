@@ -348,6 +348,11 @@ def number_in_untagged_code_block(s: Site) -> None:
     s.append("README.md", "\n```\nfinal_score = 0.777\n```\n")
 
 
+def number_in_a_mermaid_diagram(s: Site) -> None:
+    """N43: GitHub draws a mermaid block's text, so readers see a number written there."""
+    s.append("README.md", '\n```mermaid\nflowchart TD\n  a["E0 cells"] --> b["rate 0.612"]\n```\n')
+
+
 def numeric_inline_code(s: Site) -> None:
     s.append("README.md", "\nThe score was `0.77`.\n")
 
@@ -489,6 +494,7 @@ MUTATIONS: list[tuple[str, Callable[[Site], None], str]] = [
     ("malformed-marker", malformed_marker, "malformed claim marker"),
     ("ignore-line-escape-hatch", ignore_line_escape_hatch, "number 0.981"),
     ("number-in-untagged-code-block", number_in_untagged_code_block, "0.777 in a code block"),
+    ("number-in-a-mermaid-diagram", number_in_a_mermaid_diagram, "0.612 in a code block"),
     ("numeric-inline-code", numeric_inline_code, "number 0.77"),
     ("number-next-to-url", number_next_to_url, "number 0.633"),
     ("number-in-link-text", number_in_link_text, "number 0.66"),

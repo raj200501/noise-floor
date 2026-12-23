@@ -30,11 +30,16 @@ file-level `# type: ignore` in `src`; every `type: ignore` in src, tests, and to
 a `#` reason; no inline `mypy:` setting comment anywhere in them (D-039).
 
 ## G3 CI parity
-`.github/workflows/ci.yml` runs `make ci` with a matrix naming 3.11 and 3.12; the Makefile `ci`
-target covers lint, typecheck, test, demo, and secrets-scan, so the scan runs in CI and in
-prepush (brief rule 6; D-053; CI checks out full history because the scan fails on a shallow
-clone); `make ci` passes in the clone (fast mode infers it from the component results, and G14
-runs the scan).
+`.github/workflows/ci.yml`, read as YAML structure with its comments removed, runs on pushes to
+main and has a job whose `steps` include a plain `run: make ci` step (no condition,
+`continue-on-error`, other shell, or other working directory), in a job with no condition whose
+matrix names 3.11 and 3.12, excludes no combination, and passes its version to uv (`UV_PYTHON` in
+the job's or the step's env, or setup-uv's `python-version`); an unusual layout fails closed
+(B10). The Makefile `ci` target's prerequisites, comments removed, cover lint, typecheck, test,
+demo, secrets-scan, claimcheck, freshness, and prereg-verify, so the scan and the integrity
+checks run in CI and in prepush (brief rule 6; D-053; D-064; CI checks out full history because
+the scan fails on a shallow clone); `make ci` passes in the clone (fast mode infers it from the
+component results, and G14 runs the scan).
 
 ## G4 Offline demo
 `make -s demo` under a network namespace (`unshare -rn`) when the OS allows it, otherwise with
@@ -244,19 +249,22 @@ At least one `prereg/NNNN-*.md`; each touched by exactly one commit; every artif
 `make prereg-verify` passes (hash chain in `prereg/CHAIN.jsonl`; docs/INTEGRITY.md).
 
 ## G12 Independent review
-`artifacts/review/latest.json`: verdict SHIP, no blocking issues, reviewed commit equal to HEAD or
-an ancestor differing only in `artifacts/review/`, `STATUS.md`, `docs/LOG.md`; non-blocking ids
-in docs/REVIEW_LOG.md, each as a whole id; the stdout of `tools/review.py --validate` ends with
+`artifacts/review/latest.json`: verdict SHIP, no blocking issues, reviewed commit a full
+40-character commit id (not HEAD, a branch, or a prefix, which would follow the code; B8) equal
+to HEAD or an ancestor differing only in `artifacts/review/`, `STATUS.md`, `docs/LOG.md`; every
+non-blocking issue has an id such as N12 or REPRO-4 (an item with none does not pass as the word
+"None", N42), listed in docs/REVIEW_LOG.md as a whole id; the stdout of `tools/review.py --validate` ends with
 `REVIEW: SHIP` (D-039). The drift is computed without rename detection, so a moved file counts at
 both of its paths (D-041).
 
 ## G13 Documentation
 README.md is not the brief and follows section 11 (name first, headline SVG, table, interval and
 quickstart on the first screen; the required sections); README.md and docs/REPORT.md have no em
-dashes or hype words; REPORT.md has 4,000 to 8,000 words outside code blocks and the required
-sections, and its figures exist; every external URL in either file (other than this repository)
-is in `artifacts/citecheck.json` with `verified: true`; `make citecheck` passes; full mode runs
-`make report` and requires the headline SVG to be reproduced byte for byte.
+dashes or hype words; REPORT.md has 4,000 to 8,000 words outside code blocks and HTML comments
+(claim markers do not render; N47) and the required sections, and its figures exist; every external
+URL in either file (other than this repository) is in `artifacts/citecheck.json` with
+`verified: true`; `make citecheck` passes; full mode runs `make report` and requires the headline
+SVG to be reproduced byte for byte.
 
 ## G14 Hygiene
 Original checkout clean and `private/` untracked (see above); LICENSE, CITATION.cff, SECURITY.md,

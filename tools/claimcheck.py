@@ -122,9 +122,10 @@ CODE_LANGS = frozenset(
     {
         "python", "py", "bash", "sh", "shell", "zsh", "toml", "json", "jsonc", "yaml", "yml",
         "ini", "cfg", "make", "makefile", "dockerfile", "diff", "sql", "r", "js", "javascript",
-        "ts", "typescript", "html", "xml", "css", "mermaid", "c", "cpp", "go", "rust", "java",
+        "ts", "typescript", "html", "xml", "css", "c", "cpp", "go", "rust", "java",
     }
 )  # fmt: skip
+# Not in CODE_LANGS: mermaid, because GitHub renders a diagram's text for readers (N43).
 DERIVATIONS = ("len", "count", "sum", "mean", "min", "max")
 CLAIM_KEYS = frozenset(
     {"id", "value", "artifact", "artifact_sha256", "pointer", "derive", "where", "field"}

@@ -251,6 +251,28 @@ def tail(text: str, n: int = 1) -> str:
     return " | ".join(lines[-n:])[:120] if lines else "no output"
 
 
+ISSUE_ID = re.compile(r"[A-Z][A-Z-]*[0-9]+")
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def full_commit_id(cwd: Path, ref: str) -> bool:
+    """True if ``ref`` is a full commit id naming a commit in ``cwd``.
+
+    A symbolic name such as HEAD, a branch, or a short prefix is refused: HEAD is its own
+    ancestor and its diff with HEAD is empty, so a review naming it would cover any code (B8).
+    """
+    if not COMMIT_SHA.fullmatch(ref):
+        return False
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and proc.stdout.strip() == ref
+
+
 def id_listed(issue_id: str, text: str) -> bool:
     """True if ``issue_id`` appears in ``text`` as a whole id (N1 is not listed by N10)."""
     return (
@@ -727,18 +749,197 @@ def comments(path: Path) -> list[tuple[int, str, bool]]:
     ]
 
 
+CI_VERSIONS = ("3.11", "3.12")
+# Every prerequisite make ci must have: the secrets scan (D-053) and the claim, freshness, and
+# preregistration checks the README's badges state (D-064).
+CI_TARGETS = (
+    "lint", "typecheck", "test", "demo", "secrets-scan", "claimcheck", "freshness",
+    "prereg-verify",
+)  # fmt: skip
+MATRIX_VERSION = re.compile(r"\$\{\{\s*matrix\.python-version\s*\}\}")
+
+
+def _yaml_code(line: str) -> str:
+    """``line`` without its YAML comment: a ``#`` at the start or after a blank, outside quotes."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i].rstrip()
+    return line.rstrip()
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _yaml_key(line: str) -> str:
+    """The mapping key a YAML line opens, after any sequence dash ('' if it opens none)."""
+    body = line.strip()
+    if body.startswith("- "):
+        body = body[2:].lstrip()
+    m = re.match(r"""(['"]?)([^'":]+)\1\s*:(?:\s|$)""", body)
+    return m.group(2).strip() if m else ""
+
+
+def _yaml_value(line: str) -> str:
+    """The scalar after a line's key, unquoted ('' for a key that opens a block)."""
+    return line.split(":", 1)[1].strip().strip("'\"") if ":" in line else ""
+
+
+def _block_end(lines: list[str], start: int) -> int:
+    """Index just past the lines nested under ``lines[start]`` (deeper indent)."""
+    end = start + 1
+    while end < len(lines) and _indent(lines[end]) > _indent(lines[start]):
+        end += 1
+    return end
+
+
+def _yaml_list(lines: list[str], i: int) -> list[str]:
+    """The items of the list a ``key: [a, b]`` line, or a ``key:`` line and its dashes, holds."""
+    value = lines[i].split(":", 1)[1].strip()
+    if value.startswith("[") and value.endswith("]"):
+        items = value[1:-1].split(",")
+    elif value:
+        items = [value]
+    else:
+        items = [
+            ln.strip()[2:] for ln in lines[i + 1 : _block_end(lines, i)] if ln.strip()[:2] == "- "
+        ]
+    return [item.strip().strip("'\"") for item in items if item.strip()]
+
+
+def ci_workflow_problems(text: str) -> list[str]:
+    """What keeps ci.yml from running ``make ci`` on each Python in CI_VERSIONS on pushes to main.
+
+    The file is read as YAML structure with its comments removed, so a commented-out line
+    counts for nothing (B10). A valid but unusual layout fails closed: the gate then asks for
+    the plain form. The step must be a direct ``run: make ci`` step of the job's ``steps``, in a
+    job whose matrix names every version, excludes none, and passes the version to uv, with no
+    condition, ``continue-on-error``, other shell, or other working directory in the way.
+    """
+    lines = [code for code in map(_yaml_code, text.splitlines()) if code.strip()]
+    top = {_yaml_key(ln): i for i, ln in enumerate(lines) if _indent(ln) == 0 and _yaml_key(ln)}
+    problems = []
+    on = top.get("on")
+    pushes_main = False
+    if on is not None:
+        for i in range(on + 1, _block_end(lines, on)):
+            if _yaml_key(lines[i]) == "push":
+                for j in range(i + 1, _block_end(lines, i)):
+                    if _yaml_key(lines[j]) == "branches" and "main" in _yaml_list(lines, j):
+                        pushes_main = True
+    if not pushes_main:
+        problems.append("ci.yml does not run on pushes to main")
+    if "defaults" in top:
+        problems.append("ci.yml sets top-level defaults")
+    steps = [
+        i
+        for i, ln in enumerate(lines)
+        if _yaml_key(ln) == "run" and _yaml_value(ln) == "make ci" and _indent(ln) > 0
+    ]
+    if "jobs" not in top or not steps:
+        return [*problems, "ci.yml has no step that runs `make ci`"]
+    run = steps[0]
+    # The step is the sequence item that holds the run line as one of its own keys.
+    dash = run
+    while dash >= 0 and not lines[dash].strip().startswith("- "):
+        dash -= 1
+    item = _indent(lines[dash]) if dash >= 0 else -1
+    direct = dash == run or _indent(lines[run]) == item + 2
+    parent = dash - 1
+    while parent >= 0 and _indent(lines[parent]) >= item:
+        parent -= 1
+    if dash < 0 or not direct or parent < 0 or _yaml_key(lines[parent]) != "steps":
+        return [*problems, "`make ci` is not the run command of a step in a job's steps"]
+    job = parent - 1
+    while job >= 0 and _indent(lines[job]) >= _indent(lines[parent]):
+        job -= 1
+    jobs = top["jobs"]
+    if job <= jobs or _indent(lines[job]) != _indent(lines[jobs + 1]):
+        return [*problems, "the `make ci` step is not in a job under jobs:"]
+
+    def own_keys(start: int) -> dict[str, int]:
+        """The keys of the sequence item that starts at ``start``, with their line indexes."""
+        end, inner = _block_end(lines, start), _indent(lines[start]) + 2
+        keys = {_yaml_key(lines[start]): start}
+        keys.update(
+            {_yaml_key(lines[i]): i for i in range(start + 1, end) if _indent(lines[i]) == inner}
+        )
+        return keys
+
+    def sets_version(key_line: int | None, name: str) -> bool | None:
+        """Whether ``key_line``'s block sets ``name`` to the matrix version (None if unset)."""
+        if key_line is None:
+            return None
+        for i in range(key_line + 1, _block_end(lines, key_line)):
+            if _yaml_key(lines[i]) == name:
+                return MATRIX_VERSION.fullmatch(lines[i].split(":", 1)[1].strip()) is not None
+        return None
+
+    step = own_keys(dash)
+    for key in ("if", "continue-on-error", "shell", "working-directory", "uses"):
+        if key in step:
+            problems.append(f"the `make ci` step sets {key}")
+    job_end = _block_end(lines, job)
+    child = _indent(lines[job + 1])
+    job_keys = {
+        _yaml_key(lines[i]): i for i in range(job + 1, job_end) if _indent(lines[i]) == child
+    }
+    for key in ("if", "continue-on-error", "defaults"):
+        if key in job_keys:
+            problems.append(f"the `make ci` job sets {key}")
+    versions: list[str] = []
+    for i in range(job + 1, job_end):
+        if _yaml_key(lines[i]) != "matrix":
+            continue
+        for j in range(i + 1, _block_end(lines, i)):
+            if _yaml_key(lines[j]) == "python-version":
+                versions = _yaml_list(lines, j)
+            if _yaml_key(lines[j]) == "exclude":
+                problems.append("the `make ci` job's matrix excludes a combination")
+    for ver in CI_VERSIONS:
+        if ver not in versions:
+            problems.append(f"the `make ci` job's matrix does not name Python {ver}")
+    # uv takes the version from UV_PYTHON: set by the job's env, by the step's own env (which
+    # must not set another), or by an earlier setup-uv step given the matrix version.
+    step_env = sets_version(step.get("env"), "UV_PYTHON")
+    if step_env is False:
+        problems.append("the `make ci` step sets UV_PYTHON to something else")
+    earlier = [
+        own_keys(i)
+        for i in range(parent + 1, dash)
+        if _indent(lines[i]) == item and lines[i].strip().startswith("- ")
+    ]
+    via_setup_uv = any(
+        _yaml_value(lines[keys["uses"]]).startswith("astral-sh/setup-uv@")
+        and sets_version(keys.get("with"), "python-version")
+        for keys in earlier
+        if "uses" in keys
+    )
+    if not (step_env or sets_version(job_keys.get("env"), "UV_PYTHON") or via_setup_uv):
+        problems.append("the `make ci` job does not pass matrix.python-version to uv")
+    return problems
+
+
+def makefile_ci_targets(makefile: str) -> list[str]:
+    """The prerequisites of the Makefile's ``ci`` target, with any comment removed."""
+    m = re.search(r"^ci:([^\n]*)$", makefile, re.M)
+    return m.group(1).split("#", 1)[0].split() if m else []
+
+
 def g3(ctx: Ctx) -> str:
     ci = ctx.clone / ".github" / "workflows" / "ci.yml"
     need(ci.exists(), "missing .github/workflows/ci.yml")
-    text = ci.read_text()
-    need(re.search(r"run:\s*make\s+ci\b", text) is not None, "ci.yml does not run `make ci`")
-    for ver in ("3.11", "3.12"):
-        need(re.search(rf"['\"]?{re.escape(ver)}['\"]?", text) is not None, f"ci.yml lacks {ver}")
-    need("matrix" in text, "ci.yml has no Python version matrix")
-    rule = makefile_rule(ctx, "ci")
-    # The secrets scan runs in CI through make ci (brief rule 6; D-053).
-    for target in ("lint", "typecheck", "test", "demo", "secrets-scan"):
-        need(re.search(rf"\b{target}\b", rule) is not None, f"make ci does not run {target}")
+    problems = ci_workflow_problems(ci.read_text())
+    need(not problems, "; ".join(problems))
+    prereqs = makefile_ci_targets(rel(ctx, "Makefile").read_text())
+    missing = [target for target in CI_TARGETS if target not in prereqs]
+    need(not missing, f"make ci does not run {', '.join(missing)}")
     if ctx.fast:
         keys = ("make-test", "ruff-check", "ruff-format", "mypy", "make-demo")
         parts = [ctx.results.get(k) for k in keys]
@@ -1863,6 +2064,10 @@ def g12(ctx: Ctx) -> str:
     head = git(ctx.clone, "rev-parse", "HEAD")
     if reviewed != head:
         need_full_history(ctx)
+        need(
+            full_commit_id(ctx.clone, reviewed),
+            f"reviewed_commit {reviewed[:40]!r} is not a full commit id here",
+        )
         need(strictly_before(ctx.clone, reviewed, head), "reviewed commit is not an ancestor")
         changed = review_drift(ctx.clone, reviewed, head)
         allowed = ("artifacts/review/", "STATUS.md", "docs/LOG.md")
@@ -1871,10 +2076,16 @@ def g12(ctx: Ctx) -> str:
     log = rel(ctx, "docs/REVIEW_LOG.md")
     need(log.exists(), "missing docs/REVIEW_LOG.md")
     log_text = log.read_text()
-    for issue in data.get("non_blocking", []):
+    non_blocking = data.get("non_blocking", [])
+    need(isinstance(non_blocking, list), "latest review's non_blocking is not a list")
+    for issue in non_blocking:
+        # An item with no id must not pass as the word "None" in the log (N42).
+        issue_id = issue.get("id") if isinstance(issue, dict) else None
         need(
-            id_listed(str(issue.get("id")), log_text), f"non-blocking {issue.get('id')} not in log"
+            isinstance(issue_id, str) and ISSUE_ID.fullmatch(issue_id) is not None,
+            f"non-blocking issue id {issue_id!r} is not an issue id",
         )
+        need(id_listed(str(issue_id), log_text), f"non-blocking {issue_id} not in log")
     need_setup(ctx)
     res = run(
         ctx,
@@ -1892,6 +2103,11 @@ def _headings(text: str) -> list[str]:
 
 def _strip_code(text: str) -> str:
     return re.sub(r"```.*?```", "", text, flags=re.S)
+
+
+def report_words(text: str) -> int:
+    """The words a reader sees: HTML comments (the claim markers) and code blocks left out (N47)."""
+    return len(_strip_code(re.sub(r"<!--.*?-->", "", text, flags=re.S)).split())
 
 
 def first_screen_interval(text: str) -> bool:
@@ -1943,7 +2159,7 @@ def g13(ctx: Ctx) -> str:
         need(re.search(pattern, heads) is not None, f"README lacks a '{label}' section")
     report = _read(rel(ctx, "docs/REPORT.md"))
     need(bool(report), "missing docs/REPORT.md")
-    words = len(_strip_code(report).split())
+    words = report_words(report)
     need(4000 <= words <= 8000, f"REPORT.md has {words} words, not 4000 to 8000")
     rheads = " | ".join(_headings(report))
     for sec in REPORT_SECTIONS:

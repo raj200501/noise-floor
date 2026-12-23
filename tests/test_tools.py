@@ -1,7 +1,12 @@
 """Unit tests for the stdlib-only tools that guard the ship gates."""
 
 import importlib.util
+import json
+import shutil
+import subprocess
 import sys
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -1075,6 +1080,217 @@ def test_review_drift_shows_a_moved_files_old_path(tmp_path: Path) -> None:
     review = load("review")
     review.REPO = tmp_path
     assert "src/rank.py" in review.drift(reviewed, head)
+
+
+CI_YML = (TOOLS.parent / ".github" / "workflows" / "ci.yml").read_text()
+RUN_CI = "        run: make ci\n"
+
+
+def _ci(*edits: tuple[str, str]) -> list[str]:
+    """ci_workflow_problems for the real ci.yml after the given (old, new) replacements."""
+    text = CI_YML
+    for old, new in edits:
+        assert old in text, old
+        text = text.replace(old, new)
+    return list(ship_check.ci_workflow_problems(text))
+
+
+def test_g3_passes_the_real_ci_yml_and_its_plain_variants() -> None:
+    assert _ci() == []
+    block = 'python-version:\n          - "3.11"\n          - "3.12"\n'
+    assert _ci(('python-version: ["3.11", "3.12"]\n', block)) == []
+    assert _ci((RUN_CI, '        run: "make ci"\n')) == []
+    assert ship_check._yaml_code('run: echo "a # b"  # note') == 'run: echo "a # b"'
+
+
+def test_g3_counts_nothing_a_comment_says() -> None:
+    """B10: a commented-out `run: make ci` and a version named only in a comment do not count."""
+    problems = _ci(
+        ('["3.11", "3.12"]', '["3.12"]  # "3.11" left to prepush'),
+        (RUN_CI, "        # run: make ci (too slow for now)\n        run: make lint\n"),
+    )
+    assert "ci.yml has no step that runs `make ci`" in problems
+    problems = _ci(('["3.11", "3.12"]', '["3.12"]  # "3.11" left to prepush'))
+    assert problems == ["the `make ci` job's matrix does not name Python 3.11"]
+
+
+MATRIX = '["3.11", "3.12"]\n'
+TIMEOUT = "    timeout-minutes: 10\n"
+SETUP = "        run: make setup\n"
+UV_ENV = "      UV_PYTHON: ${{ matrix.python-version }}\n"
+UV_WITH = "          python-version: ${{ matrix.python-version }}\n"
+NO_UV_ENV = (UV_ENV, "      OTHER: x\n")
+NO_UV_WITH = (UV_WITH, "          enable-cache: false\n")
+STEP_UV_ENV = "        env:\n          UV_PYTHON: ${{ matrix.python-version }}\n"
+STEP_OTHER_UV = '        env:\n          UV_PYTHON: "3.12"\n'
+EXCLUDE = '        exclude:\n          - python-version: "3.11"\n'
+DECOY = (
+    "        run: make lint\n      - uses: some/action@v1\n        with:\n          run: make ci\n"
+)
+NO_PUSH = ("  push:\n    branches: [main]\n", "")
+NO_PR = ("  pull_request:\n    branches: [main]\n", "")
+
+
+@pytest.mark.parametrize(
+    ("edits", "problem"),
+    [
+        ([(RUN_CI, RUN_CI + "        if: false\n")], "step sets if"),
+        ([(RUN_CI, RUN_CI + "        continue-on-error: true\n")], "step sets continue-on-error"),
+        ([(RUN_CI, RUN_CI + "        working-directory: other\n")], "step sets working-directory"),
+        ([(TIMEOUT, TIMEOUT + "    if: false\n")], "job sets if"),
+        ([(MATRIX, MATRIX + EXCLUDE)], "matrix excludes"),
+        ([NO_UV_ENV, NO_UV_WITH], "does not pass matrix.python-version"),
+        ([NO_UV_ENV, NO_UV_WITH, (SETUP, SETUP + STEP_UV_ENV)], "does not pass"),
+        ([(RUN_CI, RUN_CI + STEP_OTHER_UV)], "UV_PYTHON to something else"),
+        ([(RUN_CI, DECOY)], "is not the run command of a step"),
+        ([NO_PUSH, NO_PR], "does not run on pushes to main"),
+    ],
+)
+def test_g3_refuses_a_workflow_that_skips_or_weakens_make_ci(
+    edits: list[tuple[str, str]], problem: str
+) -> None:
+    problems = _ci(*edits)
+    assert any(problem in p for p in problems), problems
+
+
+def test_g3_reads_the_makefile_ci_prerequisites_without_comments(tmp_path: Path) -> None:
+    full = "ci: lint typecheck test demo secrets-scan claimcheck freshness prereg-verify\n"
+    assert ship_check.makefile_ci_targets(full) == list(ship_check.CI_TARGETS)
+    commented = "ci: lint typecheck test demo secrets-scan # claimcheck freshness prereg-verify\n"
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(CI_YML)
+    (tmp_path / "Makefile").write_text(commented)
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    with pytest.raises(ship_check.GateError, match="claimcheck, freshness, prereg-verify"):
+        ship_check.g3(ctx)
+
+
+def test_g13_counts_the_words_a_reader_sees() -> None:
+    """N47: claim markers are HTML comments, which do not render, so they are not words."""
+    text = "a <!-- claim:e2.tb2.top.diff -->1 b\n```bash\nmake demo now\n```\nc <!-- note\nhere -->"
+    assert ship_check.report_words(text) == 4
+
+
+def test_the_api_reference_is_what_apidoc_generates() -> None:
+    """N44: docs/api/evalstats.md is generated, so a stale copy fails here (run `make apidoc`)."""
+    apidoc = load("apidoc")
+    assert (TOOLS.parent / "docs" / "api" / "evalstats.md").read_text() == apidoc.render()
+
+
+def _scratch_repo(root: Path) -> Callable[..., str]:
+    """A git repository in ``root`` with no user or system config, and a runner for it."""
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "PATH": "/usr/bin:/bin",
+    }
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, text=True, env=env
+        ).stdout.strip()
+
+    git("init", "-q")
+    return git
+
+
+def test_a_review_run_is_logged_or_refused_by_the_days_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-068: one reviewer run per UTC day at cap_share 0.2, counted in both ledgers."""
+    monkeypatch.delenv("CAP_SHARE", raising=False)
+    shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
+    review = load("review")
+    review.REPO = tmp_path
+    morning = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
+    ok, line = review.log_run("release review of abc", now=morning)
+    assert ok and line == "REVIEW-RUN: LOGGED (1 of 1 on 2026-12-24)"
+    ok, line = review.log_run("second review", now=morning + timedelta(hours=14, minutes=59))
+    assert not ok and line == "REVIEW-RUN: REFUSED (1 of 1 review runs logged on 2026-12-24)"
+    assert review.log_run("   ", now=morning + timedelta(days=1)) == (
+        False,
+        "REVIEW-RUN: REFUSED (no label)",
+    )
+    usage = tmp_path / "artifacts" / "usage"
+    (usage / "ledger-claude.jsonl").write_text(
+        json.dumps({"kind": "review_run", "ts": "2026-12-25T01:00:00+00:00"}) + "\n"
+    )
+    ok, _ = review.log_run("next day", now=morning + timedelta(days=1))
+    assert not ok  # the Claude slice's ledger counts too
+    ok, _ = review.log_run("the day after", now=morning + timedelta(days=2))
+    assert ok
+    logged = [json.loads(ln) for ln in (usage / "ledger.jsonl").read_text().splitlines()]
+    assert [e["label"] for e in logged] == ["release review of abc", "the day after"]
+    assert logged[0]["ts"] == "2026-12-24T09:00:00+00:00" and logged[0]["kind"] == "review_run"
+    budget = load("budget")
+    caps = budget.load_caps(tmp_path / "budget.toml")
+    lines, within = budget.check(budget.effective_caps(caps, budget.cap_share(caps, None)), logged)
+    assert within, lines
+
+
+def test_a_review_must_name_a_full_commit_id(tmp_path: Path) -> None:
+    """B8: HEAD is its own ancestor and its diff with HEAD is empty, so it would cover any code."""
+    git = _scratch_repo(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "gate.py").write_text("x = 1\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "reviewed")
+    reviewed = git("rev-parse", "HEAD")
+    (tmp_path / "src" / "gate.py").write_text("x = 2\n")
+    git("commit", "-q", "-am", "changed after the review")
+    head = git("rev-parse", "HEAD")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": []}
+    symbolic = ("HEAD", "HEAD~0", git("branch", "--show-current"), reviewed[:12])
+    for ref in (*symbolic, reviewed.upper(), "0" * 40, f" {reviewed}"):
+        verdict, problems = review.validate(ship | {"reviewed_commit": ref})
+        assert verdict == "REVIEW: STALE" and "not a full commit id" in problems[0], ref
+        assert not ship_check.full_commit_id(tmp_path, ref), ref
+    verdict, problems = review.validate(ship | {"reviewed_commit": reviewed})
+    assert verdict == "REVIEW: STALE" and "src/gate.py" in problems[0]
+    assert ship_check.full_commit_id(tmp_path, reviewed)
+    assert review.validate(ship | {"reviewed_commit": head}) == ("REVIEW: SHIP", [])
+    (tmp_path / "artifacts" / "review").mkdir(parents=True)
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    for ref in symbolic:
+        latest.write_text(json.dumps(ship | {"reviewed_commit": ref}))
+        with pytest.raises(ship_check.GateError, match="not a full commit id"):
+            ship_check.g12(ctx)
+
+
+def test_a_review_item_without_an_id_is_not_listed_as_the_word_none(tmp_path: Path) -> None:
+    """N42: str(None) is "None", which a review log can contain as an ordinary word."""
+    git = _scratch_repo(tmp_path)
+    (tmp_path / "docs").mkdir()
+    log = tmp_path / "docs" / "REVIEW_LOG.md"
+    log.write_text("# Review log\n\nNone found anything broken. N1: listed.\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "log")
+    head = git("rev-parse", "HEAD")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = log
+    base = {"reviewed_commit": head, "verdict": "SHIP", "blocking": []}
+    listed = base | {"non_blocking": [{"id": "N1", "title": "listed"}]}
+    assert review.validate(listed) == ("REVIEW: SHIP", [])
+    unnamed = ({"title": "no id"}, {"id": None, "title": "x"}, {"id": "", "title": "x"}, "N1")
+    for item in (*unnamed, {"id": "None", "title": "x"}):
+        verdict, problems = review.validate(base | {"non_blocking": [item]})
+        assert verdict == "REVIEW: STALE" and "is not an issue id" in problems[0], item
+    (tmp_path / "artifacts" / "review").mkdir(parents=True)
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    for item in unnamed:
+        latest.write_text(json.dumps(base | {"non_blocking": [item]}))
+        with pytest.raises(ship_check.GateError, match="not an issue id"):
+            ship_check.g12(ctx)
 
 
 def test_stamped_rows_must_postdate_their_plan(tmp_path: Path) -> None:

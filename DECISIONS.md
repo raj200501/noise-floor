@@ -1761,12 +1761,51 @@ are the contract readings behind the fixes:
    trip on, and nothing broken. The README now says which data each board is (snapshots
    retrieved 2026-11-04, Epoch AI's runs for SWE-bench Verified), that both separated
    Terminal-Bench pairs are at the bottom of the board (as REPORT says), that rank intervals use
-   the tasks where every entry has a scored run (on SWE-bench Verified an errored sample drops
-   its task for all entries under Epoch's rule), the status section's date and the Claude
+   the tasks where every entry has a scored run (on SWE-bench Verified a task on which one entry
+   has only errored samples drops out for all entries under Epoch's rule), the status section's
+   date and the Claude
    slice's preregistered end, and that the independent review is repeated on the finished work
    (so G12 is not listed among the gates that fail until E1 is done).
 2. The license line names the Apache-2.0 integrity tools; CONTRIBUTING says the pin lasts until
    the E1 analysis is banked; CITATION.cff takes a title that matches the README and REPORT
    rather than the brief's working title, and says to cite the commit while the version stays
    0.0.1. No number changes.
+
+## D-068 2026-12-23 Release review of 87ced15, its fixes, and the review cap
+1. The release review of 87ced15 (artifacts/review/latest.json) returned BLOCK on four issues,
+   each fixed with a test. B7: a changed description of the SWE-bench Verified rank task set had
+   no CORRECTIONS.md entry; the entry now covers it and N38's like correction of the pair task
+   set in docs/REPORT.md, both leaderboard reports, and the gap figures' descriptions. B8: G12
+   and `tools/review.py` accepted a symbolic `reviewed_commit` such as HEAD, whose drift is
+   always empty; both now require a full commit id that git resolves to itself, and with N42
+   every non-blocking issue needs an id such as N12 or REPRO-4, so an item with none no longer
+   passes as the word "None" in the log. B9: a test still pinned the CI step name from before
+   D-064; it is updated, and the doc-link checker's fence rule now follows CommonMark (a
+   backtick fence's info string holds no backtick), which a link that a README reflow exposed
+   needed. B10: G3 read ci.yml as raw text, so a comment satisfied it; G3 now reads the YAML
+   structure with comments removed and fails closed on an unusual layout. It requires a plain
+   `run: make ci` step in a job's steps, no condition or `continue-on-error` in its way, a matrix
+   naming 3.11 and 3.12 with no exclude, the matrix version passed to uv, and triggers on pushes
+   to main, and it reads the Makefile `ci` prerequisites without comments, D-064's checks
+   included.
+2. Non-blocking items fixed in the same round: N39 (`decompose` and example 04 label synthetic
+   rows), N40 (the README and ci-gate.yml say how often a candidate that changes nothing fails
+   at a given margin), N41 (the README says where the rank docstring's statement was withdrawn
+   and that the pinned docstring keeps it), N43 (claimcheck scans mermaid blocks, which GitHub
+   renders as text), N44 (a test compares docs/api/evalstats.md with `tools/apidoc.py`'s
+   output), N46 (item 3), N47 (G13 counts REPORT's visible words, without HTML comments such as
+   the claim markers, as the gate's first-screen check already reads the text; the brief's range
+   is unchanged), and N48 (CHANGELOG). N45 stays open as logged: D-047 records the departure from
+   prereg 0005's rule against commits to `src/` while E0 part 2 runs, docs/REPORT.md reports it
+   as a deviation, and an amendment written now would postdate it.
+3. The review cap. D-007 allows one reviewer run per UTC day (`claude_review_runs_per_day` times
+   cap_share, rounded down), and runs of the reviewer subagent count. Two ran on 2026-12-23: the
+   preliminary review of eb85572 at 11:18 UTC and the release review of 87ced15 at 15:15 UTC.
+   Nothing in code stopped the second, and neither was in artifacts/usage/ledger.jsonl until N46
+   pointed it out. Both are now logged, so `make budget` reports the day as exceeded and G14
+   fails; the check is left as it is, and Needs Raj asks how to treat the overrun. From now on
+   the reviewer subagent's first step is `tools/review.py --log-run`, which logs the run or
+   refuses it when the day's run is used, so the cap holds in code. The second pass on this
+   round's fixes waits for a UTC day with no logged review run; until then G12 reports the BLOCK
+   of 87ced15, whose four issues are fixed.
 

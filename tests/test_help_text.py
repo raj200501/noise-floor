@@ -28,9 +28,22 @@ def test_ci_step_name_lists_what_make_ci_runs() -> None:
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     names = re.findall(r"^\s*- name:\s*(.+?)\s*$", text, re.M)
     step = [n for n in names if n.startswith("ci (")]
-    assert step == ["ci (lint, typecheck, test, offline demo, secrets scan)"]
+    assert step == [
+        "ci (lint, typecheck, test, offline demo, secrets scan, claim, freshness, and"
+        " preregistration checks)"
+    ]
     make = (REPO / "Makefile").read_text()
     prereqs = re.search(r"^ci:(.*)$", make, re.M)
     assert prereqs is not None
-    # Every prerequisite of make ci is named in the step, in order (D-053 added the scan).
-    assert prereqs.group(1).split() == ["lint", "typecheck", "test", "demo", "secrets-scan"]
+    # Every prerequisite of make ci is named in the step, in order (D-053 added the scan, D-064
+    # the claim, freshness, and preregistration checks).
+    assert prereqs.group(1).split() == [
+        "lint",
+        "typecheck",
+        "test",
+        "demo",
+        "secrets-scan",
+        "claimcheck",
+        "freshness",
+        "prereg-verify",
+    ]
