@@ -250,3 +250,16 @@ text = "at most 6 runs a day"
 docs = ["docs/REPORT.md"]
 category = "cap"
 reason = "daily cap on Claude agent runs at the frozen cap share (budget.toml)"
+
+# REPORT, audit round wave 2
+[[exempt]]
+text = "Inspect AI 0.3.206 and later"
+docs = ["docs/REPORT.md"]
+category = "version"
+reason = "Inspect AI releases that write zstd-compressed .eval logs (src/evalstats/adapters/inspect.py)"
+
+[[exempt]]
+text = "Python 3.11 to 3.13"
+docs = ["docs/REPORT.md"]
+category = "version"
+reason = "Python versions whose standard library cannot read zstd members (src/evalstats/adapters/inspect.py)"

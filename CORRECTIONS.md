@@ -2,6 +2,46 @@
 
 Dated entries for every changed or withdrawn claim, newest first.
 
+## 2026-12-23
+
+- Withdrawn (D-051, STATS-2): docs/REPORT.md said that at the E0 part 1 designs the rank
+  intervals are conservative (they "over-covered"), so the reported rank widths are likely wider
+  than an exact-coverage method would give. The rank cells used spread-out true scores, at which
+  a rank interval misses only through a sign error, so they check rank coverage there but do not
+  test the critical value, and no preregistered cell checks the joint coverage of the pairwise
+  intervals. The critical value treats each pairwise standard error as known; an exploratory
+  studentized method and a calibration script now exist, and the calibration is not banked yet.
+  E2's rank results stay as preregistered, and no banked number changed.
+- Withdrawn (D-057, DOCS-01): README.md said that reaching G7's Claude-tier run count needs Raj
+  to raise the slice's usage cap or move its end date, and docs/REPORT.md gave the slice's
+  planned size as the G7 floor with a margin without saying it cannot be reached in time. No cap
+  the brief allows reaches 150 Claude-tier runs before the slice's preregistered end; only a
+  dated amendment of prereg/0004 that moves the end date can, reported as a deviation, and
+  otherwise G7 is reported as failing. No banked number changed.
+- Corrected (D-010, D-019, D-049, D-059 item 4): SECURITY.md said that agents run in Docker with
+  `--network none` when available, otherwise in an OS sandbox that blocks network access and
+  confines writes to the workspace. There is no Docker path (D-010), and Claude Code subject runs
+  are host processes with network access in a disposable workspace (D-019). Before D-049 the OS
+  sandbox did not confine writes as stated: the sandboxed command kept its namespace
+  capabilities, so it could remount the read-only binds, and it could signal host processes.
+  `noisefloor/sandbox.py` now drops every capability, runs the command in its own PID and IPC
+  namespaces, and makes the binds read-only recursively, and SECURITY.md describes what the
+  sandbox does and does not confine. No banked number changed.
+- Corrected (DOCS-04): artifacts/README.md said that banked results carry provenance including a
+  git SHA, config hash, environment, and exact command lines. The E2, E3, and E0 part 1 files
+  record no git SHA, code hash, or environment, and the file now says what each kind of artifact
+  records.
+- Changed (D-052, REPRO-1, REPRO-3, REPRO-5): docs/REPORT.md's reproducibility section said that
+  the listed checks run on a fresh clone and that `make reproduce` requires byte-identical JSON,
+  redraws the figures, and checks the noise-floor file. It now says that reproduce re-derives each
+  board's E2 results with their E3 bounds and checks the figures, reports, summary files, and
+  reference list without rewriting them; that it does not rerun the E0 coverage simulations or
+  E1; that byte-identical results were checked on x86 Linux with NumPy's bundled OpenBLAS on
+  more than one thread, while with one BLAS thread the last digits of one SWE-bench Verified
+  critical value differ and no reported number changes; and that `make prereg-verify` and
+  `make secrets-scan`, and so `make verify`, need a git clone with full history, while the other
+  checks also work from a source archive. No banked number changed.
+
 ## 2026-11-25
 
 - Changed (D-045 item 8): docs/REPORT.md's limitations said that the `evalstats report`
