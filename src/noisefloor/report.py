@@ -38,10 +38,10 @@ BOARDS = {"tb2": "Terminal-Bench 2.0", "epoch-swebench": "SWE-bench Verified (Ep
 LEFT = 16  # x of left-aligned text
 RIGHT_MARGIN = 10  # no text comes closer than this to a figure's right edge (pixels)
 COMPACT_HEIGHT = 540  # height limit of the compact gaps figure for README's first screen
-# Width of the compact gaps figure. On a 390 px phone, GitHub's README column is 358 px (the
-# viewport less 16 px on each side), so the figure shows at 358 / 464 of its size and its
-# smallest text (13 px) at 10 px.
-COMPACT_WIDTH = 464
+# Width of the compact gaps figure. On a 390 px phone, GitHub draws the README column 324 px
+# wide (the page and the file box leave 33 px on each side, measured in a first-visit audit),
+# so the figure shows at 324 / 420 of its size and its smallest text (13 px) at 10 px.
+COMPACT_WIDTH = 420
 
 # Reference palette roles (light, dark): chart surface, inks, hairlines, and series slots. The
 # rest of this comment describes STYLE, the style every figure but the compact gaps figure

@@ -693,12 +693,12 @@ def test_banked_compact_figure_is_short_reads_on_a_phone_and_labels_few_rows() -
     width = int(root.get("width"))
     assert report.svg_height(svg) <= report.COMPACT_HEIGHT < 1144
     # Narrow enough to read on a phone (the limit was GitHub's 830 px README column until the
-    # figure was narrowed for phones): in a 390 px viewport the README column is 358 px wide,
-    # so the figure shows at 358 / width of its size and its smallest text at 10 px or more.
+    # figure was narrowed for phones): in a 390 px viewport GitHub draws the README column 324 px
+    # wide, so the figure shows at 324 / width of its size and its smallest text at 10 px or more.
     assert width <= 560
     font = style_fonts(style_of(svg))
     smallest = min(font(e.get("class") or "")[0] for e in root.iter(f"{{{NS['s']}}}text"))
-    assert smallest * 358 / width >= 10
+    assert smallest * 324 / width >= 10
     q1 = results_of("tb2")["sets"]["primary"]["q1"]
     expected = [
         f"#{i + 1} vs #{i + 2}" + (" separated" if p["supported"] else "")

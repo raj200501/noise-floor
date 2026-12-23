@@ -47,6 +47,12 @@ category = "threshold"
 reason = "the preregistered confidence level"
 
 [[exempt]]
+text = ", 95% paired"
+docs = ["README.md"]
+category = "threshold"
+reason = "the preregistered confidence level"
+
+[[exempt]]
 text = "its own paired 95% interval excludes zero"
 docs = ["README.md"]
 category = "threshold"

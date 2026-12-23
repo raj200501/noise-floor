@@ -23,24 +23,24 @@ entry could rank first when its simultaneous 95% rank interval, built to hold fo
 once, includes first place. The top two differ by <!-- claim:e2.tb2.top.diff -->+0.018 in task success rate (95% paired CI
 [<!-- claim:e2.tb2.top.lo -->-0.041, <!-- claim:e2.tb2.top.hi -->+0.077]), so their order is not statistically supported.
 
-Where a pair's own interval excludes zero, the analysis says so: on SWE-bench Verified, <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31
-adjacent pairs are separated, among them the leader's margin over second (<!-- claim:e2.epoch.top.diff -->+0.041, CI <!-- claim:e2.epoch.top.lo -->+0.010 to <!-- claim:e2.epoch.top.hi -->+0.073).
-That is a per-pair reading; the simultaneous rank intervals still leave <!-- claim:e2.epoch.first -->4 entries that could
-rank first.
-
 [![Terminal-Bench 2.0 gaps between adjacent entries with their paired intervals; gray rows cross zero, orange rows are the separated pairs](docs/figures/e2-tb2-gaps-compact.svg)](docs/figures/e2-tb2-gaps.svg)
 
 Gray rows cross zero, so the data do not support that ordering; orange rows are the separated
 pairs. The [full figure](docs/figures/e2-tb2-gaps.svg) labels every pair.
 
-| Leaderboard (confidence report) | Adjacent pairs separated | Could rank first | Median rank-interval width | Entries | Tasks |
-|---|---:|---:|---:|---:|---:|
-| [Terminal-Bench 2.0](docs/leaderboards/tb2.md) | <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65 | <!-- claim:e2.tb2.first -->15 | <!-- claim:e2.tb2.rankwidth -->35 ranks | <!-- claim:e2.tb2.entries -->66 | <!-- claim:e2.tb2.tasks -->89 |
-| [SWE-bench Verified (Epoch AI)](docs/leaderboards/epoch-swebench.md) | <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31 | <!-- claim:e2.epoch.first -->4 | <!-- claim:e2.epoch.rankwidth -->21 ranks | <!-- claim:e2.epoch.entries -->32 | <!-- claim:e2.epoch.tasks -->454 |
+Where a pair's own interval excludes zero, the analysis says so: on SWE-bench Verified, <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31
+adjacent pairs are separated, among them the leader's margin over second (<!-- claim:e2.epoch.top.diff -->+0.041, 95% paired
+CI [<!-- claim:e2.epoch.top.lo -->+0.010, <!-- claim:e2.epoch.top.hi -->+0.073]). That is a per-pair reading; the simultaneous rank intervals still
+leave <!-- claim:e2.epoch.first -->4 entries that could rank first.
+
+| Board (confidence report) | Separated pairs | Could rank first | Median rank width |
+|---|---:|---:|---:|
+| [Terminal-Bench 2.0](docs/leaderboards/tb2.md): <!-- claim:e2.tb2.entries -->66 entries, <!-- claim:e2.tb2.tasks -->89 tasks | <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65 | <!-- claim:e2.tb2.first -->15 | <!-- claim:e2.tb2.rankwidth -->35 ranks |
+| [SWE-bench Verified (Epoch AI)](docs/leaderboards/epoch-swebench.md): <!-- claim:e2.epoch.entries -->32 entries, <!-- claim:e2.epoch.tasks -->454 tasks | <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31 | <!-- claim:e2.epoch.first -->4 | <!-- claim:e2.epoch.rankwidth -->21 ranks |
 
 Pairs are separated when their paired, task-clustered 95% interval excludes zero; rank intervals
-are simultaneous 95% intervals from a task bootstrap on the tasks every entry attempted (the Tasks
-column). Every column follows a plan frozen before any interval, ordering test, or rank set was
+are simultaneous 95% intervals from a task bootstrap on the tasks every entry attempted (the task
+counts above). Every column follows a plan frozen before any interval, ordering test, or rank set was
 computed ([`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), amended for SWE-bench
 Verified by [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md)); [Key
 results](#key-results) adds exploratory columns, among them the smallest gap each board's design
@@ -124,6 +124,9 @@ design = design_from_results(results, "agent-a", "agent-b")  # needs tasks with 
 print("tasks for a 0.03 gap at 3 runs each:", tasks_needed(0.03, design, runs_per_task=3))
 ```
 
+<details>
+<summary>Missing tasks, crashed runs, and power at small task counts</summary>
+
 A comparison leaves out tasks that only one of its two entries has (`cmp.unpaired_tasks_a` and
 `cmp.unpaired_tasks_b` count them), and the rank intervals leave out tasks that some entry lacks
 (`ranks.dropped_tasks`). If a crash left no rows for a task, add a row for it that scores zero,
@@ -140,6 +143,8 @@ shell), and `evalstats.plan.allocate` splits a budget between tasks and runs.
 `design_from_results` needs shared tasks on which both models have two or more runs. From the
 shell, `power` and `plan` fall back when no task has them, and with mixed run counts they note
 that their MDEs err on the large side.
+
+</details>
 
 evalstats also reads a harness's own output files, without importing the harness's package:
 
@@ -166,19 +171,27 @@ The same analyses run from the shell (in the Quickstart's activated venv as they
 instead, prefix `uv run`):
 
 ```bash
-evalstats compare my_runs.csv --a agent-a --b agent-b               # paired difference and CI
-evalstats rank my_runs.csv                                          # simultaneous rank intervals
-evalstats power my_runs.csv --a agent-a --b agent-b --effect 0.03   # MDE and tasks needed
-evalstats decompose my_runs.csv                                     # GLMM variance components
-evalstats score my_runs.csv --pass-at 3 --pass-hat 3                # scores, pass@k, and pass^k
-evalstats gate my_runs.csv --baseline agent-b --candidate agent-a   # regression gate for CI
-evalstats plan my_runs.csv --a agent-a --b agent-b --budget 2000    # tasks and runs for a budget
-evalstats report my_runs.csv > report.md                            # Markdown confidence report
-evalstats report logs/ --from inspect                               # straight from Inspect AI logs
-evalstats report jobs/my-job --from harbor                          # or from a Harbor job directory
+# paired difference and CI
+evalstats compare my_runs.csv --a agent-a --b agent-b
+# simultaneous rank intervals
+evalstats rank my_runs.csv
+# MDE and tasks needed
+evalstats power my_runs.csv --a agent-a --b agent-b --effect 0.03
+# GLMM variance components (needs a GLMM backend; can take a minute)
+evalstats decompose my_runs.csv
+# scores, pass@k, and pass^k
+evalstats score my_runs.csv --pass-at 3 --pass-hat 3
+# regression gate for CI
+evalstats gate my_runs.csv --baseline agent-b --candidate agent-a
+# tasks and runs for a budget
+evalstats plan my_runs.csv --a agent-a --b agent-b --budget 2000
+# Markdown confidence report, from a table, Inspect AI logs, or a Harbor job directory
+evalstats report my_runs.csv > report.md
+evalstats report logs/ --from inspect
+evalstats report jobs/my-job --from harbor
 ```
 
-In zsh, run `setopt interactivecomments` first, or paste the commands without their comments.
+In zsh, run `setopt interactivecomments` first, or paste the commands without the comment lines.
 
 <details>
 <summary>Reader options, pass@k, the rank method, GLMM backends, and compressed Inspect logs</summary>
@@ -328,7 +341,7 @@ rules the repository enforces on itself: no hand-typed result numbers, preregist
 confirmatory data, failures published beside successes, and no paid compute. Some of its
 integrity tooling is adapted from the author's earlier raise-v1 repository
 ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The agent's working files are public on
-purpose; the [Repository map](#repository-map) says what each holds, and [STATUS.md](STATUS.md)
+purpose; the [Repository map](#repository-map) says what each holds, and [STATUS.md](STATUS.md#gates)
 has progress and open items.
 
 ## Key results
@@ -362,11 +375,11 @@ gap is small.
 
 ```mermaid
 flowchart TD
-  logs["Per-task run logs<br/>(a leaderboard snapshot, or your own runs)"] --> lib["evalstats<br/>paired, task-clustered intervals<br/>rank sets, variance components, bounds"]
-  sim["E0: coverage simulations<br/>frozen grid, many replicates per cell"] -->|"failing designs warn"| lib
-  lib --> rep["Confidence reports<br/>docs/leaderboards"]
-  pre["Frozen preregistrations<br/>hash chain in prereg/"] --> rep
-  rep --> gate["claimcheck and freshness:<br/>every number traced to an artifact"]
+  logs["Per-task run logs"] --> lib["evalstats: paired intervals,<br/>rank sets, bounds"]
+  sim["E0 coverage simulations"] -->|"failing designs warn"| lib
+  lib --> rep["Confidence reports"]
+  pre["Frozen preregistrations"] --> rep
+  rep --> gate["claimcheck: every number<br/>traced to an artifact"]
 ```
 
 The unit of inference is the task. Two agents scored on the same tasks are compared task by
@@ -407,9 +420,9 @@ confirmatory data existed, it fixed:
 and Wilson intervals at E1's design, gate G5) and G6 (recovery of planted variance components)
 both pass; [Status and roadmap](#status-and-roadmap) says where they stand.
 
-**The Claude slice depends on Raj.** It runs on Raj's machine following the [runbook in
-docs/PLAN.md](docs/PLAN.md#claude-arm-on-rajs-machine-g7), because the hosted environment where
-this repository is built has a no-paid-compute guard that blocks Claude runs by design. The slice
+**The Claude slice has not run.** Its runs happen only on the author's own machine, following
+the [runbook in docs/PLAN.md](docs/PLAN.md#claude-arm-on-rajs-machine-g7), because the hosted
+environment where this repository is built blocks paid model calls by design. The slice
 starts no run after its preregistered end date, and no cap the brief allows can reach the
 Claude-tier run count that G7, the factorial-study gate, requires before then (`D-057`). Only a
 dated amendment of `prereg/0004` that moves the end date could, and it would be reported as a
@@ -424,7 +437,7 @@ no results, and nothing here presents any.
 and a CLI that reads results tables and all three; confidence reports for both reanalyzed
 leaderboards ([docs/leaderboards](docs/leaderboards)); and the first part of the E0 coverage
 study, whose failing cell (the small-sample paired-difference bootstrap) makes the library warn.
-In the latest full ship-check recorded in [STATUS.md](STATUS.md), run on 2026-11-12 and so
+In the latest full ship-check recorded in [STATUS.md](STATUS.md#gates), run on 2026-11-12 and so
 before several newer parts of the library (among them the `gate` and `plan` commands and
 pass@k), the gates for build and tests, static quality, CI parity, the offline demo, the wheel,
 claim and preregistration integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo,
@@ -446,7 +459,7 @@ the secrets scan, and the claim, freshness, and preregistration checks) on every
 
 The gates that depend on this work (G5 and G6 for the validity of E1's analysis, G7 for the
 factorial study, G8 for the E3 bounds on it, and G12 for the review of the finished study) fail
-until it is done. [STATUS.md](STATUS.md) has the live table of the fourteen gates that
+until it is done. [STATUS.md](STATUS.md#gates) has the live table of the fourteen gates that
 `make ship-check` checks on a fresh clone, and [docs/GATES.md](docs/GATES.md) defines them.
 
 ## Reproduce
@@ -526,7 +539,7 @@ Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the
 | [tests](tests) | the test suite, with mutation cases for the integrity tools |
 | [fixtures](fixtures) | the synthetic demo fixture |
 | [outbound](outbound) | drafts for Raj to review and send; nothing is sent from here |
-| [STATUS.md](STATUS.md) | the live gate table, open items, and next actions |
+| [STATUS.md](STATUS.md#gates) | the live gate table, open items, and next actions |
 | [DECISIONS.md](DECISIONS.md) | every assumption and interpretation, recorded before acting on it |
 | [CORRECTIONS.md](CORRECTIONS.md) | a dated entry for every changed or withdrawn claim |
 | [CLAUDE.md](CLAUDE.md) | the working rules for the agent that builds this repository |
