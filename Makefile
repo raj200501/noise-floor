@@ -37,7 +37,8 @@ help:
 	@echo "  test           pytest with coverage"
 	@echo "  lint           ruff check and ruff format --check"
 	@echo "  typecheck      mypy --strict on both packages"
-	@echo "  ci             lint, typecheck, test, demo, secrets-scan (what CI runs)"
+	@echo "  ci             lint, typecheck, test, demo, secrets-scan, claimcheck, freshness,"
+	@echo "                 prereg-verify (what CI runs)"
 	@echo "  doctor         this machine's environment and usable backends"
 	@echo "  budget         usage ledgers against budget.toml: no cash, caps respected"
 	@echo "  review         validate and print the independent review"
@@ -66,8 +67,9 @@ typecheck:
 
 # CI runs `make setup` and `make ci` only (D-015), so the secrets scan runs in CI, and in
 # prepush, through this rule (brief rule 6; D-053). It reads all of git history, so CI checks
-# out full history; a shallow clone fails the scan.
-ci: lint typecheck test demo secrets-scan
+# out full history; a shallow clone fails the scan. The claim, freshness, and preregistration
+# checks run here too, so every push checks what the README's badges state (D-064).
+ci: lint typecheck test demo secrets-scan claimcheck freshness prereg-verify
 
 demo:
 	$(RUN_MIN) python -m noisefloor.demo

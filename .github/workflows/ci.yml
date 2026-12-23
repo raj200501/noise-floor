@@ -39,5 +39,5 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: setup
         run: make setup
-      - name: ci (lint, typecheck, test, offline demo, secrets scan)
+      - name: ci (lint, typecheck, test, offline demo, secrets scan, claim and plan checks)
         run: make ci

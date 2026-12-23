@@ -1716,3 +1716,14 @@ are the contract readings behind the fixes:
    `STYLE`.
 3. Both change src/noisefloor/report.py, which is outside the analysis-code pin, while E0 part 2
    runs; they are among this round's `src/` changes outside the pin (D-047 item 3).
+
+## D-064 2026-12-23 CI runs the claim, freshness, and preregistration checks
+1. The README's badges say that result numbers are traced to artifacts and that analysis plans
+   are preregistered, but CI ran only lint, the type check, the tests, the demo, and the secrets
+   scan, so a push could break either property with CI green (first-visit audit, investor lens).
+2. `make ci` now also runs `claimcheck`, `freshness`, and `prereg-verify`. They need only the
+   standard library and the repository, take about two seconds together, and `prereg-verify`
+   reads the full history that CI already checks out for the secrets scan. As in D-053, ci.yml
+   keeps D-015's shape (setup, `make ci`); only the step's name changes, and `make prepush` runs
+   the same target on a fresh clone under Python 3.12 and 3.11 before every push (D-061).
+

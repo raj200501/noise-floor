@@ -415,8 +415,8 @@ study, whose failing cell (the small-sample paired-difference bootstrap) makes t
 In the latest full ship-check recorded in [STATUS.md](STATUS.md), which predates several newer
 parts of the library (among them the `gate` and `plan` commands and pass@k), the gates for build
 and tests, static quality, CI parity, the offline demo, the wheel, claim and preregistration
-integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo, and the
-secrets scan) on every push to main.
+integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo,
+the secrets scan, and the claim, freshness, and preregistration checks) on every push to main.
 
 **Next.**
 

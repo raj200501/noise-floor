@@ -26,7 +26,7 @@ make ci
 
 `make setup` runs `uv sync --locked` (with the `r` extra where `Rscript` is on the path),
 `make doctor` reports what this machine can run, and `make ci` runs lint, the type check, the
-tests, the offline demo, and the secrets scan.
+tests, the offline demo, the secrets scan, and the claim, freshness, and preregistration checks.
 
 While you work, run the checks for what you touched:
 

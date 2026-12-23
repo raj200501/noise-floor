@@ -101,6 +101,13 @@ def test_make_ci_runs_the_secrets_scan() -> None:
     assert "tools/secrets_scan.py" in proc.stdout
 
 
+def test_make_ci_runs_the_checks_the_readme_badges_state() -> None:
+    proc = make("-n", "ci")
+    assert proc.returncode == 0, proc.stderr
+    for command in ("tools/claimcheck.py", "tools/freshness.py", "tools/prereg.py verify"):
+        assert command in proc.stdout, command
+
+
 def test_ci_checkout_has_full_history_and_no_persisted_credentials() -> None:
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     step = re.search(r"- uses: actions/checkout@\S+\n((?:[ \t]+[^-\s].*\n|[ \t]*#.*\n)*)", text)
