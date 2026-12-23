@@ -38,19 +38,28 @@ BOARDS = {"tb2": "Terminal-Bench 2.0", "epoch-swebench": "SWE-bench Verified (Ep
 LEFT = 16  # x of left-aligned text
 RIGHT_MARGIN = 10  # no text comes closer than this to a figure's right edge (pixels)
 COMPACT_HEIGHT = 540  # height limit of the compact gaps figure for README's first screen
+# Width of the compact gaps figure. On a 390 px phone, GitHub's README column is 358 px (the
+# viewport less 16 px on each side), so the figure shows at 358 / 464 of its size and its
+# smallest text (13 px) at 10 px.
+COMPACT_WIDTH = 464
 
 # Reference palette roles (light, dark): chart surface, inks, hairlines, and series slots. The
 # accent (slot 2) marks emphasized rows and every other row keeps slot 1 at full strength, so
 # that all intervals and dots clear 3:1 against the surface (and against GitHub's light and
 # dark pages) in both schemes; nothing is drawn faded. Text wears the inks, each at least 4.5:1;
 # ticks and axis titles take the reference secondary inks. The zero line wears ink2, 1.5 px.
-STYLE = """
+PALETTE = """
 svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
   svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #9c9c9c;
     --grid: #2c2c2a; --axis: #383835; --s1: #3987e5; --s2: #d95926; --s3: #199e70; }
 }
+""".strip()
+STYLE = (
+    PALETTE
+    + "\n"
+    + """
 text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .bg { fill: var(--surface); }
 .title { fill: var(--ink); font-size: 15px; font-weight: 600; }
@@ -71,6 +80,7 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .f1 { fill: var(--s1); } .f2 { fill: var(--s2); } .f3 { fill: var(--s3); }
 .ring { stroke: var(--surface); stroke-width: 2; }
 """.strip()
+)
 
 # Size in pixels and boldness of each text class in STYLE, for the width estimate.
 FONTS: dict[str, tuple[float, bool]] = {
@@ -668,8 +678,62 @@ GAP_LEGEND = ("separated (the interval excludes zero)", "not separated")
 GAP_AXIS = "difference in success rate, higher-ranked minus lower-ranked entry"
 GAP_PAIRING = "Intervals are paired on the tasks both entries attempted and clustered by task."
 GAP_LABEL_WIDTH = 300  # the full gaps figure's label column, which names each row's pair
-LABEL_PITCH = 15.0  # least distance between two label baselines in the compact figure (pixels)
-LABEL_SHIFT = 3.0  # how far a compact label may move off its row to keep that distance
+
+# The compact gaps figure (README's first image) draws on the shared palette with type sizes and
+# marks of its own, so that it reads on a phone (COMPACT_WIDTH). Rows that are not separated take
+# a neutral ink, --quiet, and separated rows keep the accent with heavier lines and larger dots,
+# so that the separated pairs are what the eye finds first. --quiet clears 3:1 against the
+# figure's surface and GitHub's page in both schemes, as every mark does, and is weaker than the
+# accent. The zero line (2 px of ink2) is drawn over the neutral rows, every one of which crosses
+# it, and under the separated ones, so it stays whole. Leader lines are 1 px of the muted ink.
+COMPACT_STYLE = (
+    PALETTE
+    + "\n"
+    + """
+svg { --quiet: #8f8d87; }
+@media (prefers-color-scheme: dark) {
+  svg { --quiet: #6c6b67; }
+}
+text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.bg { fill: var(--surface); }
+.title { fill: var(--ink); font-size: 16px; font-weight: 600; }
+.sub { fill: var(--ink2); font-size: 13px; }
+.key { fill: var(--ink2); font-size: 13px; }
+.label { fill: var(--ink); font-size: 13px; }
+.label.em { font-weight: 600; }
+.note { fill: var(--ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tick { fill: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.foot { fill: var(--ink2); font-size: 13px; }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.axis { stroke: var(--axis); stroke-width: 1; }
+.zero { stroke: var(--ink2); stroke-width: 2; }
+.ci { stroke: var(--quiet); stroke-width: 1.5; stroke-linecap: round; }
+.dot { fill: var(--quiet); }
+.ci.em { stroke: var(--s2); stroke-width: 3; }
+.dot.em { fill: var(--s2); stroke: var(--surface); stroke-width: 1.5; }
+.leader { fill: none; stroke: var(--muted); stroke-width: 1; }
+""".strip()
+)
+# Size in pixels and boldness of each text class in COMPACT_STYLE, for the width estimate
+# (``label em`` labels a separated pair).
+COMPACT_FONTS: dict[str, tuple[float, bool]] = {
+    "title": (16.0, True),
+    "sub": (13.0, False),
+    "key": (13.0, False),
+    "label": (13.0, False),
+    "label em": (13.0, True),
+    "note": (13.0, False),
+    "tick": (13.0, False),
+    "foot": (13.0, False),
+}
+COMPACT_ROW = 6.0  # row height of the compact figure unless its labels or height limit decide
+COMPACT_LINE = 17.0  # baseline distance of wrapped 13 px text in the compact figure
+TEXT_MID = 4.5  # a 13 px line's baseline lies this far under the middle of its digits
+BLOCK_LINE = 15.0  # baseline distance of a compact label's two lines (ranks, then numbers)
+BLOCK_PITCH = 36.0  # least distance between the first baselines of two compact labels
+BLOCK_SHIFT = 72.0  # how far a compact label may move off its row (a leader line joins them)
+ROW_GAP = 4.0  # least distance between two labeled rows, so that their leader lines stay apart
+DOT_REST, DOT_SEP = 2.0, 4.0  # dot radius of a row that is not separated, and of one that is
 
 
 def _rank_pair(i: int) -> str:
@@ -692,13 +756,20 @@ def _pair_label(i: int, higher: str, room: float) -> str:
     return f"{head}{_fit(name, room - text_px(head + tail, size) - 0.01, size)}{tail}"
 
 
-def spread(ys: Sequence[float], pitch: float) -> list[float]:
-    """The positions nearest to ``ys`` (sorted) that keep their order and ``pitch`` apart.
+def spread(
+    ys: Sequence[float], pitch: float, lo: float = -math.inf, hi: float = math.inf
+) -> list[float]:
+    """The positions nearest to ``ys`` (sorted) that keep their order, ``pitch`` apart, in bounds.
 
     Nearest in the least-squares sense: with ``z[k] = y[k] - k * pitch``, the spacing rule is
     that ``z`` never decreases, so pool adjacent violators on ``ys[k] - k * pitch`` gives the
     answer. Labels closer than ``pitch`` move apart as one block centered where their rows are.
+    The bounds keep the first position at or above ``lo`` and the last at or below ``hi``, which
+    holds every ``z`` inside one interval; the pooled ``z`` cut to that interval is the nearest
+    answer that obeys them. ``ValueError`` when the positions do not fit between the bounds.
     """
+    if ys and lo + (len(ys) - 1) * pitch > hi:
+        raise ValueError(f"{len(ys)} positions {pitch:g} apart do not fit in [{lo:g}, {hi:g}]")
     blocks: list[list[float]] = []  # [sum, count] of each pooled run of targets
     for k, y in enumerate(ys):
         blocks.append([y - k * pitch, 1.0])
@@ -707,25 +778,35 @@ def spread(ys: Sequence[float], pitch: float) -> list[float]:
             blocks[-1][0] += total
             blocks[-1][1] += count
     pooled = [total / count for total, count in blocks for _ in range(int(count))]
-    return [z + k * pitch for k, z in enumerate(pooled)]
+    last = hi - (len(ys) - 1) * pitch  # the largest z that keeps the last position in bounds
+    return [min(max(z, lo), last) + k * pitch for k, z in enumerate(pooled)]
 
 
-def _place_labels(candidates: Sequence[int], row_height: float) -> dict[int, float]:
-    """The rows to label, from ``candidates`` in order, with each label's shift in pixels.
+def _place_blocks(
+    candidates: Sequence[tuple[int, float]], lo: float, hi: float
+) -> dict[int, float]:
+    """The candidate rows that get a compact label, each with its label's first baseline.
 
-    A candidate gets a label when it and every label placed before it can keep
-    ``LABEL_PITCH`` between baselines with none moved more than ``LABEL_SHIFT`` off its row;
-    otherwise it is left out (its row keeps its color, and the full figure labels it).
+    ``candidates`` are (row, row middle) pairs from the top down, and a label would have its
+    first line centered on its row. A candidate gets a label when its row lies at least
+    ``ROW_GAP`` from every labeled row, and it and every label placed before it can keep
+    ``BLOCK_PITCH`` between first baselines inside ``[lo, hi]`` (``spread``) with none moved
+    more than ``BLOCK_SHIFT`` off its row; otherwise it is left out (its row keeps its color, and
+    the full figure labels it).
     """
-    chosen: list[int] = []
-    shifts: list[float] = []
-    for i in candidates:
-        trial = [*chosen, i]
-        rows = [row_height * j for j in trial]
-        moved = [p - y for p, y in zip(spread(rows, LABEL_PITCH), rows, strict=True)]
-        if max(abs(m) for m in moved) <= LABEL_SHIFT + 1e-9:
-            chosen, shifts = trial, moved
-    return dict(zip(chosen, shifts, strict=True))
+    chosen: list[tuple[int, float]] = []
+    firsts: list[float] = []
+    for row, middle in candidates:
+        if any(abs(middle - m) < ROW_GAP for _, m in chosen):
+            continue
+        trial = [*chosen, (row, middle)]
+        if lo + (len(trial) - 1) * BLOCK_PITCH > hi:
+            break  # the column is full, for this candidate and every later one
+        wants = [m + TEXT_MID for _, m in trial]
+        placed = spread(wants, BLOCK_PITCH, lo, hi)
+        if max(abs(p - w) for p, w in zip(placed, wants, strict=True)) <= BLOCK_SHIFT + 1e-9:
+            chosen, firsts = trial, placed
+    return {row: first for (row, _), first in zip(chosen, firsts, strict=True)}
 
 
 def _gaps(board: str) -> _Gaps | None:
@@ -788,66 +869,198 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
     return svg, [g.path]
 
 
-def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
-    """The gaps figure at a fixed height (``COMPACT_HEIGHT``) for README's first screen.
+def _compact_header(title: str, subtitle: str, legend: bool) -> tuple[list[str], float]:
+    """The compact figure's title, subtitle, and legend as SVG, and the top of its plot.
 
-    Every adjacent pair is a thin row; only the top pair and the separated pairs are labeled,
-    by rank. Labels of nearby rows move apart to ``LABEL_PITCH``, each by at most
-    ``LABEL_SHIFT``; a label that cannot is left out, and the full figure labels every row.
+    The legend is drawn when ``legend`` is true (some row is separated; with one group of rows
+    there is nothing to tell apart). Each legend key wears the marks of the rows it names, and an
+    entry that would cross the right margin starts a new line.
+    """
+    room = COMPACT_WIDTH - LEFT - RIGHT_MARGIN
+    size, bold = COMPACT_FONTS["title"]
+    out: list[str] = []
+    y = 24.0
+    for i, line in enumerate(wrap(title, room, size, bold=bold)):
+        y += 20 if i else 0
+        out.append(f'<text class="title" x="{LEFT}" y="{y:g}">{_esc(line)}</text>')
+    for i, line in enumerate(wrap(subtitle, room, COMPACT_FONTS["sub"][0])):
+        y += COMPACT_LINE if i else 20
+        out.append(f'<text class="sub" x="{LEFT}" y="{y:g}">{_esc(line)}</text>')
+    if not legend:
+        return out, y + 18
+    y += 22
+    x = float(LEFT)
+    for role, radius, text in ((" em", DOT_SEP, GAP_LEGEND[0]), ("", DOT_REST, GAP_LEGEND[1])):
+        needed = 24 + text_px(text, COMPACT_FONTS["key"][0])
+        if x > LEFT and x + needed > COMPACT_WIDTH - RIGHT_MARGIN:
+            x, y = float(LEFT), y + COMPACT_LINE
+        mid = y - TEXT_MID
+        out += [
+            f'<line class="ci{role}" x1="{x:.1f}" y1="{mid:g}" x2="{x + 18:.1f}" y2="{mid:g}"/>',
+            f'<circle class="dot{role}" cx="{x + 9:.1f}" cy="{mid:g}" r="{radius:g}"/>',
+            f'<text class="key" x="{x + 24:.1f}" y="{y:g}">{_esc(text)}</text>',
+        ]
+        x += needed + 16
+    return out, y + 15
+
+
+def _compact_label(i: int, pair: Mapping[str, Any]) -> tuple[str, str, bool]:
+    """Pair ``i``'s compact label (its ranks, then gap and interval) and whether it separates."""
+    separated = bool(pair["supported"])
+    numbers = (
+        f"{_signed(float(pair['difference']))} "
+        f"[{_signed(float(pair['lo']))}, {_signed(float(pair['hi']))}]"
+    )
+    return _rank_pair(i) + (" separated" if separated else ""), numbers, separated
+
+
+def _compact_rows(
+    pairs: Sequence[Mapping[str, Any]],
+    x: Callable[[float], float],
+    middle: Callable[[int], float],
+    top: float,
+    bottom: float,
+) -> list[str]:
+    """The compact figure's rows as SVG: the neutral rows, the zero line, the separated rows."""
+
+    def marks(i: int, role: str, radius: float) -> list[str]:
+        p, y = pairs[i], middle(i)
+        return [
+            f'<line class="ci{role}" x1="{x(float(p["lo"])):.1f}" y1="{y:.1f}" '
+            f'x2="{x(float(p["hi"])):.1f}" y2="{y:.1f}"/>',
+            f'<circle class="dot{role}" cx="{x(float(p["difference"])):.1f}" cy="{y:.1f}" '
+            f'r="{radius:g}"/>',
+        ]
+
+    out = [m for i, p in enumerate(pairs) if not p["supported"] for m in marks(i, "", DOT_REST)]
+    zx = x(0.0)
+    out.append(
+        f'<line class="zero" x1="{zx:.1f}" y1="{top - 4:g}" x2="{zx:.1f}" y2="{bottom:.1f}"/>'
+    )
+    return out + [
+        m for i, p in enumerate(pairs) if p["supported"] for m in marks(i, " em", DOT_SEP)
+    ]
+
+
+def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
+    """The gaps figure narrow and short enough to lead README.md on a phone.
+
+    It is ``COMPACT_WIDTH`` wide with text of 13 px or more, and at most ``COMPACT_HEIGHT`` tall.
+    Each adjacent pair is a row ``COMPACT_ROW`` high, taller when the labels need the room and
+    thinner when the height limit does. Rows that are not separated take a neutral ink and
+    separated rows the accent (``COMPACT_STYLE``). The top pair and the separated pairs are
+    labeled at the right in two lines (the ranks, then the gap and its interval), each label
+    joined to its row by a leader line; a label that ``_place_blocks`` cannot place is left out,
+    its row keeps its color, and the full figure labels every row.
     """
     g = _gaps(board)
     if g is None:
         return None
-    footer, desc = _provenance(g.path, g.data)
+    width, size = COMPACT_WIDTH, COMPACT_FONTS["label"][0]
+    room = width - LEFT - RIGHT_MARGIN
+    title = g.title(board)
+    subtitle = (
+        "Each row is the gap between neighboring entries, top of the board first, "
+        f"with its {g.level}% paired interval."
+    )
+    footer, provenance = _provenance(g.path, g.data)
+    separated = any(p["supported"] for p in g.pairs)
+    header, top = _compact_header(title, subtitle, separated)
+    axis_lines = wrap(GAP_AXIS, room, COMPACT_FONTS["tick"][0])
+    foot_lines = wrap(footer, room, COMPACT_FONTS["foot"][0])
+    axis_at = 38.0  # the axis title's first baseline, under the plot
+    foot_at = axis_at + COMPACT_LINE * (len(axis_lines) - 1) + 22  # the source's first baseline
+    under = foot_at + COMPACT_LINE * (len(foot_lines) - 1) + 12  # from the plot to the edge
     candidates = [i for i, p in enumerate(g.pairs) if i == 0 or p["supported"]]
-
-    def rows_at(row_height: float) -> list[Row]:
-        labeled = _place_labels(candidates, row_height)
-        return [
-            Row(
-                label=_rank_pair(i) if i in labeled else "",
-                estimate=float(p["difference"]),
-                lo=float(p["lo"]),
-                hi=float(p["hi"]),
-                note=(
-                    f"{_signed(float(p['difference']))} [{_signed(float(p['lo']))}, "
-                    f"{_signed(float(p['hi']))}]" + (" separated" if p["supported"] else "")
-                )
-                if i in labeled
-                else "",
-                emphasis=bool(p["supported"]),
-                label_shift=labeled.get(i, 0.0),
-            )
-            for i, p in enumerate(g.pairs)
-        ]
-
-    def draw(row_height: float) -> str:
-        rows = rows_at(row_height)
-        widest = max(text_px(r.label, FONTS["label"][0]) for r in rows)
-        return interval_chart(
-            rows,
-            title=g.title(board),
-            subtitle=(
-                "Each row is the gap between neighboring entries, top of the board first, "
-                f"with its {g.level}% paired interval."
-            ),
-            axis_label=GAP_AXIS,
-            domain=(-g.bound, g.bound),
-            tick_format=_gap_ticks,
-            row_height=row_height,
-            label_width=LEFT + math.ceil(widest),
-            legend=GAP_LEGEND,
-            footer=footer,
-            desc=f"{GAP_PAIRING} {g.where()} {desc} The full figure labels every row.",
-            dot_radius=3.0,
-        )
-
     n = len(g.pairs)
-    svg = draw(6.0)
-    if svg_height(svg) > COMPACT_HEIGHT:  # many pairs: thinner rows keep the figure inside
-        chrome = svg_height(svg) - 6.0 * n
-        svg = draw((COMPACT_HEIGHT - chrome - 1) / n)
-    return svg, [g.path]
+    # Labels stay beside the plot, clear of the tick labels: a first line at most centered on
+    # the plot's top edge, a last baseline at most on its bottom edge. Rows are tall enough for
+    # a label per candidate (or COMPACT_ROW), inside the height limit.
+    needed = (len(candidates) - 1) * BLOCK_PITCH + TEXT_MID + BLOCK_LINE
+    row = min(max(COMPACT_ROW, needed / n), (COMPACT_HEIGHT - 1 - top - under) / n)
+    bottom = top + row * n
+
+    def middle(i: int) -> float:
+        return top + row * (i + 0.5)
+
+    firsts = _place_blocks(
+        [(i, middle(i)) for i in candidates], top + TEXT_MID, bottom - BLOCK_LINE
+    )
+    labels = {i: _compact_label(i, g.pairs[i]) for i in firsts}
+    label_px = max(
+        max(text_px(ranks, size, bold=em), text_px(numbers, size))
+        for ranks, numbers, em in labels.values()
+    )
+    ticks = nice_ticks(-g.bound, g.bound)
+    tick_text = [_gap_ticks(t) for t in ticks]
+    tick_half = max(text_px(t, size) for t in tick_text) / 2
+    lx = width - RIGHT_MARGIN - label_px  # the labels' left edge
+    x0, x1 = LEFT + tick_half, lx - 24  # the leader lines bend in the gap between them
+
+    def x(v: float) -> float:
+        return x0 + (min(max(v, -g.bound), g.bound) + g.bound) / (2 * g.bound) * (x1 - x0)
+
+    height = math.ceil(bottom + under)
+    groups = (
+        f" Accent rows, drawn heavier: {GAP_LEGEND[0]}; neutral gray rows: {GAP_LEGEND[1]}."
+        if separated
+        else ""
+    )
+    description = (
+        f"{subtitle}{groups} One row per item; the dot is the estimate and the line its interval. "
+        f"{GAP_PAIRING} {g.where()} {provenance} The full figure labels every row."
+    )
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="t d">',
+        f'<title id="t">{_esc(title)}</title>',
+        f'<desc id="d">{_esc(description)}</desc>',
+        f"<style>{COMPACT_STYLE}</style>",
+        f'<rect class="bg" x="0" y="0" width="{width}" height="{height}"/>',
+        *header,
+    ]
+    for tick, text in zip(ticks, tick_text, strict=True):
+        tx = x(tick)
+        if tick:  # zero has its own line
+            out.append(
+                f'<line class="grid" x1="{tx:.1f}" y1="{top - 4:g}" x2="{tx:.1f}" '
+                f'y2="{bottom:.1f}"/>'
+            )
+        out.append(
+            f'<text class="tick" x="{tx:.1f}" y="{bottom + 18:.1f}" text-anchor="middle">'
+            f"{_esc(text)}</text>"
+        )
+    out.append(
+        f'<line class="axis" x1="{x0:.1f}" y1="{bottom:.1f}" x2="{x1:.1f}" y2="{bottom:.1f}"/>'
+    )
+    out += _compact_rows(g.pairs, x, middle, top, bottom)
+    for i, first in firsts.items():  # leader lines, from the end of each interval to its label
+        y, start = middle(i), min(x(float(g.pairs[i]["hi"])) + 4, x1 + 6)
+        out.append(
+            f'<polyline class="leader" points="{start:.1f},{y:.1f} {x1 + 6:.1f},{y:.1f} '
+            f'{lx - 5:.1f},{first - TEXT_MID:.1f}"/>'
+        )
+    for i, first in firsts.items():
+        ranks, numbers, em = labels[i]
+        out += [
+            f'<text class="label{" em" if em else ""}" x="{lx:.1f}" y="{first:.1f}">'
+            f"{_esc(ranks)}</text>",
+            f'<text class="note" x="{lx:.1f}" y="{first + BLOCK_LINE:.1f}">{_esc(numbers)}</text>',
+        ]
+    widest = max(text_px(t, size) for t in axis_lines)
+    center = min(max((x0 + x1) / 2, LEFT + widest / 2), width - RIGHT_MARGIN - widest / 2)
+    out += [
+        f'<text class="tick" x="{center:.1f}" y="{bottom + axis_at + COMPACT_LINE * k:.1f}" '
+        f'text-anchor="middle">{_esc(text)}</text>'
+        for k, text in enumerate(axis_lines)
+    ]
+    out += [
+        f'<text class="foot" x="{LEFT}" y="{bottom + foot_at + COMPACT_LINE * k:.1f}">'
+        f"{_esc(text)}</text>"
+        for k, text in enumerate(foot_lines)
+    ]
+    out.append("</svg>")
+    return "\n".join(out) + "\n", [g.path]
 
 
 FIGURES_BUILDERS: dict[str, Callable[[], tuple[str, list[Path]] | None]] = {

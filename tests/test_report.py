@@ -8,9 +8,12 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pytest
+from scipy.optimize import minimize
 
 from noisefloor import report
 
@@ -385,6 +388,9 @@ def test_gap_figure_marks_the_separated_pairs(tmp_path, monkeypatch) -> None:
     assert title.endswith("0 of 2 adjacent pairs are statistically separated")
     assert "ci em" not in report.e2_gaps("y")[0]  # nothing to accent
     assert "No adjacent pair is separated." in report.e2_gaps("y")[0]
+    compact = report.e2_gaps_compact("y")[0]
+    assert "ci em" not in compact and "Accent rows" not in compact  # no accent, so no legend
+    assert compact_labels(compact) == ["#1 vs #2"]
     write_board(tmp_path, "z", gap_results([]))
     assert report.e2_gaps("z") is None and report.e2_gaps_compact("z") is None
     assert report.e2_gaps("missing") is None and report.e2_gaps_compact("missing") is None
@@ -410,18 +416,46 @@ def test_gap_rows_name_the_higher_entry_and_both_ranks(tmp_path, monkeypatch) ->
     assert all(report.text_px(t, report.FONTS["label"][0]) <= room for t in labels)
 
 
-def label_rows(svg: str) -> list[tuple[str, float, float]]:
-    """(text, baseline, row center) of each rank label, the center from its row's dot."""
-    placed: list[tuple[str, float, float]] = []
-    pending: tuple[str, float] | None = None
-    for e in ET.fromstring(svg):
-        tag = e.tag.split("}")[-1]
-        if tag == "text" and e.get("class") == "label" and (e.text or "").startswith("#"):
-            pending = (e.text or "", float(e.get("y")))
-        elif tag == "circle" and pending is not None:
-            placed.append((pending[0], pending[1], float(e.get("cy"))))
-            pending = None
-    return placed
+ROUNDING = 0.11  # positions in the SVG are written to 0.1 px
+
+
+def compact_labels(svg: str) -> list[str]:
+    """The first lines of a compact figure's labels, top down, after checking how each sits.
+
+    Labels keep BLOCK_PITCH between first baselines and stay beside the plot (a first line at
+    most centered on its top edge, a last baseline at most on its bottom edge). Each label's
+    numbers sit BLOCK_LINE under its first line, and its leader line runs from just past the end
+    of its row's interval along the row, then to the middle of the label's first line, which
+    lies at most BLOCK_SHIFT off the row.
+    """
+    root = list(ET.fromstring(svg))
+
+    def of(tag: str, *names: str) -> list[ET.Element]:
+        return [e for e in root if e.tag == f"{{{NS['s']}}}{tag}" and e.get("class") in names]
+
+    grid_top = min(float(e.get("y1")) for e in of("line", "grid"))
+    top, bottom = grid_top + 4, float(of("line", "axis")[0].get("y1"))
+    middles = sorted(float(e.get("cy")) for e in of("circle", "dot", "dot em"))
+    middles = [m for m in middles if m > grid_top]  # the legend keys sit above the plot
+    ends = {e.get("y1"): float(e.get("x2")) for e in of("line", "ci", "ci em")}
+    firsts, notes = of("text", "label", "label em"), of("text", "note")
+    leaders = of("polyline", "leader")
+    baselines = []
+    for first, note, leader in zip(firsts, notes, leaders, strict=True):
+        row = int((first.text or "").split()[0][1:]) - 1  # "#63 vs #64 ..." labels row 62
+        b, x = float(first.get("y")), float(first.get("x"))
+        assert float(note.get("x")) == x
+        assert abs(float(note.get("y")) - (b + report.BLOCK_LINE)) <= ROUNDING
+        points = [p.split(",") for p in leader.get("points").split()]
+        (sx, sy), (_, ey), (tx, ty) = ([float(v) for v in p] for p in points)
+        assert sy == ey == middles[row] and sx > ends[points[0][1]]  # along its row, past its end
+        assert abs(tx - (x - 5)) <= ROUNDING and abs(ty - (b - report.TEXT_MID)) <= ROUNDING
+        assert abs(b - (middles[row] + report.TEXT_MID)) <= report.BLOCK_SHIFT + ROUNDING
+        assert b >= top + report.TEXT_MID - ROUNDING
+        assert float(note.get("y")) <= bottom + ROUNDING
+        baselines.append(b)
+    assert all(b - a >= report.BLOCK_PITCH - ROUNDING for a, b in itertools.pairwise(baselines))
+    return [e.text or "" for e in firsts]
 
 
 def test_spread_keeps_order_and_spacing() -> None:
@@ -429,31 +463,93 @@ def test_spread_keeps_order_and_spacing() -> None:
     assert report.spread([0.0, 30.0], 15.0) == [0.0, 30.0]  # far enough apart: unchanged
     assert report.spread([0.0, 12.0], 15.0) == [-1.5, 13.5]  # both move, by the same amount
     assert report.spread([0.0, 12.0, 24.0, 48.0], 15.0) == [-3.0, 12.0, 27.0, 48.0]
+    # Bounds hold the first position at or above lo and the last at or below hi.
+    assert report.spread([0.0, 12.0], 15.0, lo=0.0) == [0.0, 15.0]
+    assert report.spread([0.0, 12.0], 15.0, hi=12.0) == [-3.0, 12.0]
+    assert report.spread([5.0], 15.0, lo=0.0, hi=4.0) == [4.0]
+    with pytest.raises(ValueError, match="do not fit"):
+        report.spread([0.0, 1.0, 2.0], 15.0, lo=0.0, hi=29.0)
 
 
-def test_compact_labels_move_apart_but_stay_by_their_rows(tmp_path, monkeypatch) -> None:
+def nearest(ys: np.ndarray, pitch: float, lo: float, hi: float) -> float:
+    """The least squared distance from ``ys`` to positions ``pitch`` apart in [lo, hi] (SLSQP)."""
+    cons = [{"type": "ineq", "fun": lambda p: np.array([p[0] - lo, hi - p[-1]])}]
+    if len(ys) > 1:
+        cons.append({"type": "ineq", "fun": lambda p: np.diff(p) - pitch})
+    start = lo + pitch * np.arange(len(ys))
+    found = minimize(
+        lambda p: float(np.sum((p - ys) ** 2)), start, method="SLSQP", constraints=cons
+    )
+    assert found.success
+    return float(found.fun)
+
+
+def test_bounded_spread_is_nearest() -> None:
+    rng = np.random.default_rng(20261223)
+    for _ in range(25):
+        n = int(rng.integers(1, 6))
+        ys = np.sort(rng.uniform(0.0, 100.0, n))
+        pitch, lo = float(rng.uniform(5.0, 30.0)), float(rng.uniform(-20.0, 60.0))
+        hi = lo + (n - 1) * pitch + float(rng.uniform(0.0, 60.0))
+        got = np.array(report.spread(list(ys), pitch, lo, hi))
+        assert np.all(np.diff(got) >= pitch - 1e-9) and lo - 1e-9 <= got[0] and got[-1] <= hi + 1e-9
+        assert float(np.sum((got - ys) ** 2)) <= nearest(ys, pitch, lo, hi) + 1e-6
+
+
+def test_place_blocks_rules() -> None:
+    mid = report.TEXT_MID
+    # Rows far apart: each label's first line is centered on its row.
+    assert report._place_blocks([(0, 10.0), (9, 100.0)], 0.0, 200.0) == {0: 10 + mid, 9: 100 + mid}
+    # A row closer than ROW_GAP to a labeled row is left out.
+    assert report._place_blocks([(0, 10.0), (1, 13.0)], 0.0, 200.0) == {0: 10 + mid}
+    # Labels move apart to BLOCK_PITCH inside the bounds; a full column takes no more.
+    placed = report._place_blocks([(0, 10.0), (5, 30.0), (9, 45.0)], 0.0, 50.0)
+    assert placed == {0: 6.5, 5: 6.5 + report.BLOCK_PITCH}
+    # Rows 5 px apart: a sixth label would move the first more than BLOCK_SHIFT off its row.
+    crowded = report._place_blocks([(k, 10.0 + 5 * k) for k in range(8)], -1e3, 1e3)
+    assert list(crowded) == [0, 1, 2, 3, 4]
+
+
+def test_compact_labels_join_their_rows_and_never_collide(tmp_path, monkeypatch) -> None:
     pairs = [pair(0.01, -0.03, 0.05) for _ in range(12)]
     for i in (2, 4, 6, 8):
-        pairs[i] = pair(0.05, 0.01, 0.09)  # separated rows two rows (12 px) apart
+        pairs[i] = pair(0.05, 0.01, 0.09)  # separated rows, two rows apart
     write_board(tmp_path, "close", gap_results(pairs))
     monkeypatch.setattr(report, "REPO", tmp_path)
     svg, _ = report.e2_gaps_compact("close")
-    placed = label_rows(svg)
-    # Each label keeps LABEL_PITCH to the next and stays within LABEL_SHIFT of its row; the
-    # pair at rank 7 cannot, so it is left unlabeled (its row keeps the accent color).
-    assert [text for text, _, _ in placed] == ["#1 vs #2", "#3 vs #4", "#5 vs #6", "#9 vs #10"]
-    ys = [y for _, y, _ in placed]
-    assert all(b - a >= report.LABEL_PITCH - 1e-6 for a, b in itertools.pairwise(ys))
-    assert all(abs(y - (cy + 4)) <= report.LABEL_SHIFT + 1e-6 for _, y, cy in placed)
-    assert classes(svg, "circle").count("dot em sm") == 4 + 1  # every separated row, and the key
-    notes = [e for e in ET.fromstring(svg).iter(f"{{{NS['s']}}}text") if e.get("class") == "note"]
-    assert [float(e.get("y")) for e in notes] == ys  # each note moves with its label
+    # Rows grow until the column beside the plot holds a label for the top pair and for every
+    # separated pair; each label joins its row by a leader line, and none collide.
+    assert compact_labels(svg) == [
+        "#1 vs #2",
+        "#3 vs #4 separated",
+        "#5 vs #6 separated",
+        "#7 vs #8 separated",
+        "#9 vs #10 separated",
+    ]
+    assert classes(svg, "circle").count("dot em") == 4 + 1  # every separated row, and the key
 
 
-def palette(mode: str) -> dict[str, str]:
-    """The colors report.STYLE gives its custom properties in one color scheme."""
-    light, _, dark = report.STYLE.partition("@media (prefers-color-scheme: dark)")
-    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", light if mode == "light" else dark))
+def test_compact_labels_that_do_not_fit_are_left_out(tmp_path, monkeypatch) -> None:
+    pairs = [pair(0.01, -0.03, 0.05) for _ in range(60)]
+    for i in range(40, 52):
+        pairs[i] = pair(0.05, 0.01, 0.09)  # twelve separated rows in a run
+    write_board(tmp_path, "run", gap_results(pairs))
+    monkeypatch.setattr(report, "REPO", tmp_path)
+    svg, _ = report.e2_gaps_compact("run")
+    # Five labels of the run fit within BLOCK_SHIFT of their rows; the other seven are left out,
+    # and every separated row keeps the accent color.
+    run = [f"#{k} vs #{k + 1} separated" for k in range(41, 46)]
+    assert compact_labels(svg) == ["#1 vs #2", *run]
+    assert classes(svg, "circle").count("dot em") == 12 + 1
+
+
+DARK = re.compile(r"@media \(prefers-color-scheme: dark\) \{(.*?)\n\}", re.S)
+
+
+def palette(mode: str, style: str = report.STYLE) -> dict[str, str]:
+    """The colors a figure style gives its custom properties in one color scheme."""
+    text = DARK.sub("", style) if mode == "light" else "".join(DARK.findall(style))
+    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", text))
 
 
 def contrast(a: str, b: str) -> float:
@@ -486,6 +582,25 @@ def test_marks_and_text_clear_contrast_in_both_modes(mode: str, page: str) -> No
     assert "opacity" not in report.STYLE  # no mark is drawn faded
 
 
+@pytest.mark.parametrize(("mode", "page"), [("light", "#ffffff"), ("dark", "#0d1117")])
+def test_compact_marks_and_text_clear_contrast_in_both_modes(mode: str, page: str) -> None:
+    colors = palette(mode, report.COMPACT_STYLE)
+    assert {k: v for k, v in colors.items() if k != "quiet"} == palette(mode)  # shared palette
+    # Rows that are not separated wear a neutral (a gray: red, green, and blue within 10 of each
+    # other), not a categorical hue; separated rows wear the accent. Both, and the muted ink of
+    # the leader lines, clear 3:1 against the figure's surface and GitHub's page.
+    red, green, blue = (int(colors["quiet"][i : i + 2], 16) for i in (1, 3, 5))
+    assert max(red, green, blue) - min(red, green, blue) <= 10
+    assert re.search(r"\.ci \{ stroke: var\(--quiet\);", report.COMPACT_STYLE)
+    assert re.search(r"\.ci\.em \{ stroke: var\(--s2\);", report.COMPACT_STYLE)
+    for mark in ("quiet", "s2", "muted"):
+        for background in (colors["surface"], page):
+            assert contrast(colors[mark], background) >= 3.0, (mode, mark, background)
+    for ink in ("ink", "ink2", "muted"):
+        assert contrast(colors[ink], colors["surface"]) >= 4.5, (mode, ink)
+    assert "opacity" not in report.COMPACT_STYLE
+
+
 def test_banked_figures_use_american_spelling() -> None:
     texts = {p.name: p.read_text() for p in sorted(BANKED.glob("*.svg"))}
     assert all("neighbour" not in text for text in texts.values())
@@ -496,28 +611,27 @@ def test_banked_figures_use_american_spelling() -> None:
 def test_compact_gap_figure_keeps_its_height_limit(tmp_path, monkeypatch) -> None:
     pairs = [pair(0.01, -0.03, 0.05) for _ in range(300)]
     pairs[0] = pair(0.02, 0.01, 0.03)  # the top pair, separated
-    pairs[5] = pair(0.05, 0.01, 0.09)  # under 12 px below the top row once rows shrink
+    pairs[5] = pair(0.05, 0.01, 0.09)  # about 5 px below the top row once rows shrink
     pairs[40] = pair(0.05, 0.01, 0.09)
     pairs[41] = pair(0.05, 0.02, 0.08)  # too close to the row above to carry a label
     write_board(tmp_path, "big", gap_results(pairs))
     monkeypatch.setattr(report, "REPO", tmp_path)
     svg, _ = report.e2_gaps_compact("big")
     assert report.svg_height(svg) <= report.COMPACT_HEIGHT
-    root = ET.fromstring(svg)
-    labels = [e for e in root.iter(f"{{{NS['s']}}}text") if " vs " in (e.text or "")]
-    assert [e.text for e in labels] == ["#1 vs #2", "#41 vs #42"]
-    ys = [float(e.get("y")) for e in labels]
-    assert ys[1] - ys[0] >= report.LABEL_PITCH  # labels never collide
+    # Labels never collide, and each joins its own row by a leader line; a row closer than
+    # ROW_GAP to a labeled row goes unlabeled.
+    assert compact_labels(svg) == [
+        "#1 vs #2 separated",
+        "#6 vs #7 separated",
+        "#41 vs #42 separated",
+    ]
     assert classes(svg, "line").count("ci em") == 4 + 1  # four separated rows and the legend key
     few = [pair(0.01, -0.03, 0.05), pair(0.05, 0.01, 0.09), pair(0.05, 0.02, 0.08)]
     write_board(tmp_path, "few", gap_results(few))
     svg, _ = report.e2_gaps_compact("few")
-    labels = [
-        e.text for e in ET.fromstring(svg).iter(f"{{{NS['s']}}}text") if e.get("class") == "label"
-    ]
-    # 6 px rows: the second pair sits 6 px under the top label and goes unlabeled; the third
-    # sits 12 px under it and is labeled, the two labels moved apart to LABEL_PITCH.
-    assert [t for t in labels if " vs " in t] == ["#1 vs #2", "#3 vs #4"]
+    # Few pairs: the rows grow so that the top pair and both separated pairs get a label.
+    assert compact_labels(svg) == ["#1 vs #2", "#2 vs #3 separated", "#3 vs #4 separated"]
+    assert report.svg_height(svg) <= report.COMPACT_HEIGHT
 
 
 def test_plan_names_its_amendment() -> None:
@@ -554,20 +668,29 @@ def test_banked_gap_figures_count_what_the_results_say(name: str, board: str) ->
     assert classes(svg, "line").count("zero") == 1
 
 
-def test_banked_compact_figure_is_short_and_labels_few_rows() -> None:
+def test_banked_compact_figure_is_short_reads_on_a_phone_and_labels_few_rows() -> None:
     svg = (BANKED / "e2-tb2-gaps-compact.svg").read_text()
     root = ET.fromstring(svg)
+    width = int(root.get("width"))
     assert report.svg_height(svg) <= report.COMPACT_HEIGHT < 1144
-    assert int(root.get("width")) <= 830  # GitHub's README column
+    # Narrow enough to read on a phone (the limit was GitHub's 830 px README column until the
+    # figure was narrowed for phones): in a 390 px viewport the README column is 358 px wide,
+    # so the figure shows at 358 / width of its size and its smallest text at 10 px or more.
+    assert width <= 560
+    font = style_fonts(style_of(svg))
+    smallest = min(font(e.get("class") or "")[0] for e in root.iter(f"{{{NS['s']}}}text"))
+    assert smallest * 358 / width >= 10
     q1 = results_of("tb2")["sets"]["primary"]["q1"]
-    expected = ["#1 vs #2"] + [
-        f"#{i + 1} vs #{i + 2}" for i, p in enumerate(q1["pairs"]) if p["supported"]
+    expected = [
+        f"#{i + 1} vs #{i + 2}" + (" separated" if p["supported"] else "")
+        for i, p in enumerate(q1["pairs"])
+        if i == 0 or p["supported"]
     ]
-    placed = label_rows(svg)
-    assert [text for text, _, _ in placed] == expected
-    ys = [y for _, y, _ in placed]
-    assert all(b - a >= report.LABEL_PITCH - 1e-6 for a, b in itertools.pairwise(ys))
-    assert all(abs(y - (cy + 4)) <= report.LABEL_SHIFT + 1e-6 for _, y, cy in placed)
+    assert compact_labels(svg) == expected  # the top pair and every separated pair
+    # The description names the colors the legend shows.
+    first, second = report.GAP_LEGEND
+    legend = f"Accent rows, drawn heavier: {first}; neutral gray rows: {second}."
+    assert legend in root.find("s:desc", NS).text
 
 
 @pytest.mark.parametrize("name", ["e2-epoch-swebench-scores.svg", "e2-epoch-swebench-gaps.svg"])
@@ -579,13 +702,50 @@ def test_epoch_captions_name_the_amendment(name: str) -> None:
     assert "amended by prereg/0002-e2-amend-epoch-reference-rule.md" in root.find("s:desc", NS).text
 
 
+RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+
+
+def style_of(svg: str) -> str:
+    """The text of an SVG's style block."""
+    return "".join(ET.fromstring(svg).find("s:style", NS).itertext())
+
+
+def style_fonts(style: str) -> Callable[[str], tuple[float, bool]]:
+    """Font size and boldness (weight 600 or more) of a text class under a figure style."""
+    rules = [(sel.strip(), decls) for sel, decls in RULE.findall(style)]
+
+    def font(names: str) -> tuple[float, bool]:
+        size, weight = None, 400
+        for sel, decls in rules:  # in order, so a later or compound rule overrides
+            if sel.startswith(".") and set(sel[1:].split(".")) <= set(names.split()):
+                if found := re.search(r"font-size:\s*([\d.]+)px", decls):
+                    size = float(found[1])
+                if found := re.search(r"font-weight:\s*(\d+)", decls):
+                    weight = int(found[1])
+        assert size is not None, names
+        return size, weight >= 600
+
+    return font
+
+
+@pytest.mark.parametrize(
+    ("style", "fonts"),
+    [(report.STYLE, report.FONTS), (report.COMPACT_STYLE, report.COMPACT_FONTS)],
+    ids=["figures", "compact"],
+)
+def test_layout_fonts_match_the_styles(style: str, fonts: dict[str, tuple[float, bool]]) -> None:
+    font = style_fonts(style)  # what browsers draw, which layout estimates must agree with
+    assert {names: font(names) for names in fonts} == fonts
+
+
 def right_edges(svg: str) -> list[tuple[float, str]]:
     """Each text's estimated right edge (rotated text, which runs vertically, is left out)."""
     edges = []
+    font = style_fonts(style_of(svg))
     for e in ET.fromstring(svg).iter(f"{{{NS['s']}}}text"):
         if e.get("transform"):
             continue
-        size, bold = report.FONTS[e.get("class") or ""]
+        size, bold = font(e.get("class") or "")
         width = report.text_px(e.text or "", size, bold=bold)
         anchor = e.get("text-anchor", "start")
         x = float(e.get("x"))
