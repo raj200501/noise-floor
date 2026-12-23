@@ -1597,3 +1597,24 @@ recorded before the merge.
    hashes. And the E1 analysis
    waits for the Claude slice's end point, which only Raj's machine records. D-048 item 4 is
    decided: no launch this round.
+
+## D-060 2026-12-23 After the first merge to main: CI on Python 3.11, verifier fixes, audit
+
+1. Main at 312e56f failed CI on Python 3.11 at `mypy --strict`: uv.lock gives Python 3.11 NumPy
+   2.4.6, whose stubs type one expression in the new `evalstats.rank_studentized` as `Any`;
+   Python 3.12 passed. aafd81e fixed it, after the full suite also passed under Python 3.11
+   locally, and CI on main is green again. The prepush had run only the local Python 3.12, so
+   `tools/prepush.py` now also runs `make typecheck` under Python 3.11, in its own environment,
+   where `python3.11` is installed.
+2. The wave 1 verifiers' should-fix items are applied after the merge as follow-up commits: each
+   package's fixed branch (pkg/<slug>-v2) where the fixer added commits, or the difference between
+   its original and fixed branches where the fixer redid the series on the same base.
+3. A first-visit audit of main (five lenses: a cold open with screenshots, trying the
+   quickstart, a senior evals engineer, a technical investor, polish) found stale statements
+   (E0 part 2 described as paused while it runs; a cap raise offered as a route to G7, which
+   D-057 rules out), a draft CI workflow that calls a `gate` subcommand the command line did not
+   have yet, a first screen that buries the finding and the product, and a headline example of
+   a resolved gap that holds per pair but not after a multiplicity adjustment. Wave 2 addresses
+   these: the README and REPORT packages, the command-line package (which adds `gate`), and a
+   polish pass. The lead rewrites the E0 part 2 status passages, which wave 2's rules reserve for
+   the lead.

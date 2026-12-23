@@ -2,6 +2,9 @@
 """Pre-push check (DECISIONS.md D-015): `make setup` and `make ci` on a fresh clone of HEAD.
 
 Run before every push so nothing that reaches GitHub fails CI. Standard library only.
+CI also runs Python 3.11, for which uv.lock pins an older NumPy whose type stubs differ, so
+where `python3.11` is installed the check also runs `make typecheck` under it, in a separate
+environment (D-059); where it is not, that step prints a skip line.
 Prints one line per step and a final `PREPUSH: PASS <sha>` or `PREPUSH: FAIL <step>`.
 """
 
@@ -52,6 +55,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-15:])
                 print(tail)
                 print(f"PREPUSH: FAIL make {step}")
+                return 1
+        # CI's other Python: uv.lock gives 3.11 an older NumPy, whose stubs mypy reads.
+        py311 = shutil.which("python3.11")
+        if py311 is None:
+            print("make typecheck (Python 3.11): skipped, python3.11 not found")
+        else:
+            env311 = {**env, "UV_PYTHON": py311, "UV_PROJECT_ENVIRONMENT": str(tmp / "venv311")}
+            out = ""
+            code = 0
+            for cmd in (["uv", "sync", "--locked", "--quiet"], ["make", "-s", "typecheck"]):
+                proc = subprocess.run(
+                    cmd, cwd=clone, capture_output=True, text=True, check=False, env=env311
+                )
+                out += proc.stdout + proc.stderr
+                code = proc.returncode
+                if code != 0:
+                    break
+            (tmp / "typecheck-3.11.log").write_text(out)
+            print(f"make typecheck (Python 3.11): exit {code}")
+            if code != 0:
+                print("\n".join(out.strip().splitlines()[-15:]))
+                print("PREPUSH: FAIL make typecheck (Python 3.11)")
                 return 1
         print(f"PREPUSH: PASS {head}")
         return 0
