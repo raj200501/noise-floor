@@ -44,10 +44,12 @@ COMPACT_HEIGHT = 540  # height limit of the compact gaps figure for README's fir
 COMPACT_WIDTH = 464
 
 # Reference palette roles (light, dark): chart surface, inks, hairlines, and series slots. The
-# accent (slot 2) marks emphasized rows and every other row keeps slot 1 at full strength, so
-# that all intervals and dots clear 3:1 against the surface (and against GitHub's light and
-# dark pages) in both schemes; nothing is drawn faded. Text wears the inks, each at least 4.5:1;
-# ticks and axis titles take the reference secondary inks. The zero line wears ink2, 1.5 px.
+# rest of this comment describes STYLE, the style every figure but the compact gaps figure
+# shares (COMPACT_STYLE is described below). The accent (slot 2) marks emphasized rows and every
+# other row keeps slot 1 at full strength, so that all intervals and dots clear 3:1 against the
+# surface (and against GitHub's light and dark pages) in both schemes; nothing is drawn faded.
+# Text wears the inks, each at least 4.5:1; ticks and axis titles take the reference secondary
+# inks. The zero line wears ink2, 1.5 px.
 PALETTE = """
 svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
@@ -683,9 +685,10 @@ GAP_LABEL_WIDTH = 300  # the full gaps figure's label column, which names each r
 # marks of its own, so that it reads on a phone (COMPACT_WIDTH). Rows that are not separated take
 # a neutral ink, --quiet, and separated rows keep the accent with heavier lines and larger dots,
 # so that the separated pairs are what the eye finds first. --quiet clears 3:1 against the
-# figure's surface and GitHub's page in both schemes, as every mark does, and is weaker than the
-# accent. The zero line (2 px of ink2) is drawn over the neutral rows, every one of which crosses
-# it, and under the separated ones, so it stays whole. Leader lines are 1 px of the muted ink.
+# figure's surface and GitHub's page in both schemes, as every mark does; it is a neutral gray,
+# drawn thinner and smaller than the accent. The zero line (2 px of ink2) is drawn over the
+# neutral rows, every one of which crosses it, and under the separated ones, so it stays whole.
+# Leader lines are 1 px of the muted ink.
 COMPACT_STYLE = (
     PALETTE
     + "\n"
