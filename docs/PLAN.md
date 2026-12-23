@@ -157,13 +157,16 @@ rules below do not allow.
 
 Until the driver ends, at each check-in (about every 2 hours): start `bash tools/wait_e0g6.sh`
 if it is not running; `python3 tools/stage_rows.py --changed`, commit as Raj, `make prepush`,
-push; `git status --porcelain -- src uv.lock pyproject.toml` prints nothing and `git rev-parse
-HEAD:src HEAD:uv.lock` prints the `src_tree` and `uv_lock` of c1569b433f0f5a99 in
-`artifacts/e0/raw/environments.json`. At the first check-in after group e1-het's files appear,
+push. The study runs in its worktree (D-046): there `git status --porcelain -- src uv.lock
+pyproject.toml` prints nothing and `git rev-parse HEAD:src HEAD:uv.lock` prints the `src_tree`
+and `uv_lock` of c1569b433f0f5a99 in `artifacts/e0/raw/environments.json`. This checkout's `src/`
+may change outside the analysis-code pin (D-046 item 4, D-047 item 3); its `uv.lock` and pinned
+files do not. At the first check-in after group e1-het's files appear,
 its end is forecast from their stamps only.
 
 When `tools/wait_e0g6.sh` reports that the driver has ended, steps 1 to 6 run in one turn that
-ends only after the banking commit:
+ends only after the banking commit. From step 2 until the banking commit, no work package or other
+merge lands in this checkout (D-047).
 
 1. Delete this session's pending E0 fallback check-ins (one already queued is stale: no relaunch,
    no prepush, no new check-in); start `bash tools/wait_until.sh 21:05`; schedule check-ins at
@@ -223,10 +226,16 @@ ends only after the banking commit:
     (0003 for replacement cells, 0004 with an ```json analysis-code``` block, 0006 for a GLMM
     kind, once G6's gate and the summaries can read amended artifacts, D-041 item 4) are frozen
     before any confirmatory run (D-036 item 1).
-11. Launch night, if both pass (never between 23:45 and 00:30 UTC): `python3 tools/runcheck.py
-    e1-preflight` prints PASS; `ps -eo pid,ni,args` shows no study, arm, runner, server,
+11. Launch night, if both pass (never between 23:45 and 00:30 UTC): every package meant for the
+    arm's run code (the sandbox, D-049) has merged before the launch commit (D-048 item 2);
+    `python3 tools/runcheck.py e1-preflight` prints PASS; `ps -eo pid,ni,args` shows no study, arm, runner, server,
     ship-check, prepush, or test process; `free -m` and `df -h /` meet the preflight's floors.
-12. Between 21:00 and 21:45 or 22:30 and 23:45 UTC, in one call without the nice and oom prefix:
+12. (D-048, 2026-12-23: the arm launches from a frozen worktree at the launch commit, made with
+    `git worktree add --detach ../nf-e1 <launch commit>` and `uv sync --locked --extra r` there;
+    the commands of steps 11 to 14 then run in `/home/user/nf-e1` in place of
+    `/home/user/noise-floor`, and rows are copied here at whole lines and staged with
+    `tools/stage_rows.py`, which never parses an E1 record.) Between 21:00 and 21:45 or 22:30
+    and 23:45 UTC, in one call without the nice and oom prefix:
     `cd /home/user/noise-floor && echo 0 > /proc/self/oom_score_adj && mkdir -p runs/e1 &&
     setsid nohup .venv/bin/python -m noisefloor.e1 local prereg/0004-e1-factorial.md >>
     runs/e1/log.txt 2>&1 < /dev/null &`. A few seconds later: `python3 tools/runcheck.py e1-alive
@@ -299,7 +308,9 @@ point (D-036 item 2). Steps for Raj:
    later call refuse, the one that records the end included. Push mid-slice backups to a
    separate branch (for example `claude-slice`), which this session neither merges nor reads
    before the end. Daily caps are the budget.toml caps times the smaller of budget.toml's
-   `cap_share` (0.2) and `CAP_SHARE`: at most 6 runs a day (about 30 days for 180 runs). A
+   `cap_share` (0.2) and `CAP_SHARE`: at most 6 runs a day (about 30 days for 180 runs). (Note of
+   2026-12-23, D-057: with the slice's end at 2026-12-26T04:21:42Z, no allowed cap reaches 150
+   runs; only a dated amendment of 0004 that moves the end date can, a deviation.) A
    faster slice needs `cap_share` raised in budget.toml by Raj (Claude never raises a cap; at
    0.5 the cap is 15 runs a day); then commit budget.toml with the ledger and keep it at the
    highest value used, because `make budget` checks every past day against the current file.

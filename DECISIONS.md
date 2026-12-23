@@ -1317,3 +1317,169 @@ D-044 stays reserved for the banking commit (D-042 item 5).
    the evalstats library and command line (G9's scope), and the documents (G13's scope). Backlog
    and Stretch Ladder items built in this round are exploratory unless a frozen preregistration
    covers them, and are labeled so; none adds a result number without a claim marker.
+
+## D-047 2026-12-23 The audit round: scope, order, and changes under src/ (before acting on them)
+1. A read-only audit of 9f4b700 in nine lenses (an evals engineer's first use, first impressions,
+   code, statistics, documents, hygiene, reproducibility, security, and next features), each lens
+   with an adversarial verifier, confirmed all 96 of its findings and refuted none. Its plan
+   groups them into 17 work packages. docs/REVIEW_LOG.md ("2026-12-23: audit round") lists every
+   finding with its package or the reason it waits. The decisions the packages act on are D-048
+   to D-058, written before any package starts.
+2. Order: this entry and its records first. Then the packages whose files do not overlap, built in
+   parallel in worktrees of this repository, one package per agent; each package is reviewed
+   before its commits are applied here, committed as Raj. Then the command-line wiring, the
+   documents, and the API reference, which depend on the others. The e0_validity text change
+   (D-054 item 1) merges before E0 part 2 banks.
+3. Changes under `src/`: prereg 0005 says that no commit changes `src/` or `uv.lock` while E0
+   part 2 runs, and that the commit of e0_validity's outputs "is the one change under `src/` from
+   the start of G6 to the E1 analysis". D-045 items 2 and 8 already changed files under `src/`
+   outside the analysis-code pin after G6 started, and this round changes more (listed in
+   docs/REVIEW_LOG.md). The study's rows come only from the frozen worktree at 40daf13 (D-046
+   items 2 to 4), so they carry its environment and analysis code, and no row comes from this
+   checkout's `src/`. No file in `noisefloor.provenance.ANALYSIS_CODE` changes and `uv.lock` does
+   not change, so the analysis code stays b6b0e09229761233. These commits are a deviation from
+   that sentence of 0005, and REPORT's list of deviations says so in this round.
+4. CPU: the E0 part 2 analysis has no wall-clock limit, so sharing the CPU delays the study and
+   changes no row. The driver runs at low priority (autogroup nice 19, workers nice 10), and this
+   round's builds and tests run beside it. The rule that CPU-heavy work waits for an E1 gap
+   (D-036) applies while an E1 batch runs.
+5. No package edits a file in the analysis-code pin, `uv.lock`, `prereg/*.md`, or
+   docs/BUILD_BRIEF.md. New library functions are exploratory (D-046 item 6) and put no result
+   number into README or REPORT without a claim marker from a banked artifact.
+
+## D-048 2026-12-23 Where the E1 local arm runs, if it runs
+1. The local arm launches from a frozen worktree at the launch commit, outside this checkout, the
+   way E0 part 2 runs (D-046 items 2 and 3). Its rows are copied at whole lines and staged with
+   `tools/stage_rows.py`, which never parses an E1 record, and later commits here cannot change
+   the arm's run code, which prereg 0004 fixes at the arm's first banked run.
+2. Every package meant for the arm's run code (the sandbox, D-049) merges before the launch
+   commit; docs/PLAN.md's launch-night checks say so.
+3. If the arm launches in this checkout instead, no commit changes `src/`, `uv.lock`, or
+   `pyproject.toml` from its first banked batch until it ends.
+4. Whether the arm launches in this round is decided after banking, given the llama-server pin
+   (D-045 item 4) and the four UTC days on four CPUs it needs. That decision gets its own entry.
+
+## D-049 2026-12-23 Sandbox hardening (follows D-012)
+1. The audit found that the sandboxed command kept its capabilities and could remount the
+   read-only binds, shared the host's PID namespace, `/proc`, and `/dev/shm` (a probe signaled a
+   host process), and inherited names such as `GIT_CONFIG_*` (SEC-1, SEC-4, SEC-7). The sandbox
+   now drops the bounding and ambient capability sets and sets no_new_privs before exec, runs in
+   its own PID and IPC namespaces under a minimal init, mounts a fresh procfs and a private
+   `/dev/shm`, and passes an allowlisted environment.
+2. The sandbox prereg 0004 refers to is the one in place at the arm's first banked run. The
+   banked pilot artifacts ran in the earlier sandbox and stay as banked; the provenance string of
+   new runs names the new properties.
+3. SECURITY.md describes the sandbox as built, a Linux user-namespace sandbox; there is no Docker
+   path (DOCS-02).
+4. Narrower binds (SEC-4 step 5) wait for a pilot batch on the pinned llama-server build, which
+   cannot be exercised here.
+
+## D-050 2026-12-23 Claude-arm guard (revises D-037 item 3)
+1. The billing guard also reads the settings files in `CLAUDE_CONFIG_DIR`, every settings file's
+   env block, and its credential-helper keys (`apiKeyHelper`, `awsCredentialExport`,
+   `awsAuthRefresh`, `gcpAuthRefresh`), and reports names only, never values; `tools/doctor.py`
+   checks the same (SEC-3).
+2. The stream parser refuses a run whose output arrives before the init event or whose init
+   `apiKeySource` is anything other than `none` (SEC-3). The local-server check parses the URL
+   instead of matching a prefix (SEC-8). The child's environment also drops git and askpass
+   variables and other credential-bearing names, matched case-insensitively (SEC-7).
+3. The smoke run checks, with a synthetic canary outside the workspace, whether the file tools are
+   confined, and reports confined, not confined, or untested. That result is not one of the
+   preregistered exclusions (SEC-2). Workspace-scoped tool rules wait until their syntax is
+   confirmed on the CLI version Raj runs (Needs Raj).
+4. `child_record`'s definition of clean, which the pinned analysis reads, does not change. These
+   files are run code for the Claude slice, so they merge before Raj clones for it.
+
+## D-051 2026-12-23 The simultaneous rank intervals' critical value (STATS-1, STATS-2, STATS-3)
+1. The audit's simulations (exploratory, not banked) found that `rank_confidence`'s simultaneous
+   critical value treats each pairwise standard error as known: when entries tie, joint coverage
+   falls below nominal, while at the banked TB2 scores taken as the truth it stays above nominal.
+   E0's rank cells used spread effects and could not detect this (STATS-2). The marginal mode
+   counts an entry with its competitors' critical values (STATS-3, REVIEW_LOG N2).
+2. `rank.py` is pinned (D-039) and E2's Q2 numbers are preregistered, so they stay as banked and
+   remain the confirmatory result.
+3. A studentized method, `rank_confidence_studentized` in a new unpinned module, uses each
+   resample's own pairwise standard errors, and in marginal mode each entry's own critical value
+   for both counts. It is exploratory. `evalstats.rank_confidence` is never rebound, because
+   e0.py and e2.py import it by that name.
+4. `tools/rank_calibration.py` banks `artifacts/method_checks/rank_calibration.json`, labeled
+   exploratory and, where simulated, synthetic, with provenance: both methods' joint coverage at
+   the E2 designs and at all-tied configurations, and each board's critical value, median
+   rank-interval width, and could-rank-first count under both methods (an exploratory reanalysis
+   of the pinned snapshots).
+5. README and REPORT withdraw the statements that the rank intervals were shown to be
+   conservative (CORRECTIONS.md entry). Once the artifact is banked they give both methods'
+   numbers with claim markers, the preregistered method first.
+6. A frozen E0 amendment with rank cells at tied configurations, and the fix to pinned `rank.py`,
+   come in a later round, after E1 for the pinned file (D-039).
+
+## D-052 2026-12-23 What reproduction checks (REPRO-1, REPRO-3, REPRO-4, REPRO-5)
+1. Byte equality stays the criterion for `make reproduce`, with no tolerance (rules 13 and 14).
+   On one CPU, one bootstrap critical value of the SWE-bench Verified reanalysis differs in its
+   last digits (OpenBLAS's single-thread path), and no reported number changes. A failed verify
+   now names each differing value and whether a claim reads it, and README and REPORT name the
+   configurations where byte-identical reproduction was checked. The root-cause fix (a
+   fixed-order sum in pinned `rank.py`) waits for E2's next banking.
+2. Reproduction also re-derives E3's bounds, checks the figures and reports instead of rewriting
+   them, works from a source archive without git, and ends by listing what it re-derived and what
+   it did not (the E0 simulations and E1).
+3. `artifacts/e0/coverage.json` (E0 part 1) is not byte for byte its generator's output. It is
+   banked again through its script after the banking commit, labeled synthetic, with a
+   CORRECTIONS.md entry if any published number changes.
+
+## D-053 2026-12-23 CI and the secrets scan (SEC-5, HYG-03, REPRO-8)
+1. Rule 6 says the secrets scan runs in CI and in ship-check, but CI ran only `make ci`, which did
+   not scan. `make ci` now runs `secrets-scan`, so CI keeps D-015's shape (setup, `make ci`) and
+   prepush scans through `make ci` too.
+2. In ci.yml only the checkout step's settings change: `persist-credentials: false`, and full
+   history only if a check in `make ci` needs it. No step, job, or trigger is added (D-015);
+   STATUS tells Raj.
+3. The scan learns more token formats; `make verify` runs every offline integrity check in one
+   command; `make help` lists the targets.
+
+## D-054 2026-12-23 Validity warnings name a real alternative; coverage labels after banking (CODE-05, NEXT-02)
+1. When a warning fires stays as prereg 0005 froze it. Only the alternative it names changes, in
+   `src/noisefloor/e0_validity.py` (outside the pin): a method whose cell passed at the same
+   design, or more tasks, and never "another method". Regenerating `validity.json` from the part
+   1 cells before banking must give no diff.
+2. After the banking commit, a coverage-status lookup built from the banked cells
+   (`src/evalstats/data/coverage_cells.json` and `evalstats.coverage`) labels an interval as
+   checked, outside the checked designs, without a cell, or failed, with validity's matching
+   rules; sampling_discordance cells are left out. It merges after the banking commit, because
+   banking step 3 allows only `validity.json` to change under `src/`.
+
+## D-055 2026-12-23 Command-line behavior and new functions (exploratory)
+1. The command line names the run statuses it does not treat as ambiguous instead of calling such
+   runs clean, takes `--status-col` and `--ambiguous`, and applies run statuses in compare and
+   rank too (ENG-02, ENG-03).
+2. `evalstats gate` is a regression gate for CI: exit 0 pass, 3 fail, 1 data error, 2 usage
+   error. It counts crashes and timeouts as failures by default and states the smallest regression
+   a pass rules out (NEXT-01).
+3. pass@k and pass^k with task-clustered intervals and paired comparisons (NEXT-03).
+4. A run-budget planner with exact paired-t power (NEXT-05, STATS-7). `evalstats.power`'s
+   normal-approximation defaults stay, because prereg 0004's RQ2 uses them.
+5. `rank` and `compare` default to seed 0, so repeated runs print the same intervals.
+6. These are exploratory additions to the library; none feeds a preregistered analysis.
+
+## D-056 2026-12-23 Rule 9's canary and the committed snapshots (HYG-14)
+The snapshots under `data/snapshots/` are pinned copies of third-party outcome tables, committed
+so that E2 reproduces (rule 14); they are not datasets this project releases. The Terminal-Bench
+files keep that benchmark's canary line. The Epoch AI snapshot carries no canary, and adding one
+would change its pinned hash, so it waits for a planned E2 banking; docs/DATA.md says so. A
+canary goes into every dataset this project releases, such as E1's runs if they are published.
+
+## D-057 2026-12-23 G7 arithmetic (DOCS-01)
+As preregistered, the Claude slice starts no run from 2026-12-26T04:21:42Z on (`e1.py`,
+`CLAUDE_END_DAYS` 45 after 0004 was frozen), may start only after G5 and G6 bank and the local arm
+has started (D-036 item 1), and runs at most the daily cap times `cap_share`, so at most 30 runs a
+UTC day even at a share of 1. With banking on 2026-12-24 at the earliest, it cannot reach the 150
+Claude-tier runs that G7 requires at any cap the brief allows. G7 can pass only if Raj freezes a
+dated amendment of prereg 0004 that moves the end date (with the matching change to pinned
+`e1.py` and an analysis-code block), a deviation. Otherwise G7 is reported as failing, beside the
+results that pass. README, REPORT, STATUS, and docs/PLAN.md stop offering a cap raise as a route.
+
+## D-058 2026-12-23 The distribution name (DOCS-03, HYG-10)
+The name evalstats on PyPI belongs to an unrelated project, so `pip install evalstats` installs
+that project. The distribution name is recorded in `uv.lock`, which the analysis-code pin covers,
+so it does not change in this round: the documents install from this repository's URL and say
+why, and the name is Raj's decision (Needs Raj). The import name stays `evalstats`.

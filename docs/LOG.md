@@ -2,6 +2,12 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-12-23 (moved from STATUS)
+
+- Resolved FYI from goal_turn 1, moved from STATUS.md "Needs Raj": one batch of citation fetches
+  sent a User-Agent containing the local part of Raj's email address to arxiv.org,
+  anthropic.com, and metr.org; fetch tooling has used a generic User-Agent since.
+
 ## 2026-11-13 to 2026-11-25
 
 Moved from STATUS.md on 2026-12-23 (as written then).
