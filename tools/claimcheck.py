@@ -29,7 +29,10 @@ the pointer), "where" (row filter for derive), "field" (row field for sum, mean,
 
 Marking a number: put `<!-- claim:<id> -->` immediately before it. The rendered text that follows
 the marker must start with the claim's value exactly, and every number token inside that value is
-then covered. A number token that is only partly inside a claim value fails.
+then covered. A number token that is only partly inside a claim value fails. Outside code fences,
+no line may start with a marker (after indentation, blockquote markers, and list markers):
+CommonMark starts an HTML block there, even inside a paragraph, so the rest of the line would
+render as raw HTML; put a word before the marker.
 
 A number token is a run of digits with optional `.` or `,` groups (0.31, 1,042, 3.11) or a leading
 decimal point (.31), with its sign when the sign is not attached to a word. Digits that follow a
@@ -163,6 +166,9 @@ BULLET = re.compile(r"^[ \t]*(?:>[ \t]?)*[ \t]*[-*+](?=[ \t]|$)")
 HEADING = re.compile(r"^[ \t]{0,3}#{1,6}(?=[ \t]|$)")
 ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 FROM_ATTR = re.compile(r"(?:^|\s)from=(\S+)")
+# What may come before a block's text on its line: indentation, blockquote markers, list markers.
+LINE_LEAD = re.compile(r"[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))")
+LINE_MARKER = re.compile(rf"[ \t]*<!--\s*claim:\s*({CLAIM_ID})")
 
 
 class ClaimError(Exception):
@@ -621,6 +627,28 @@ def _split_fences(doc: Doc, raw: str) -> str:
     return "".join(prose)
 
 
+def _line_start_markers(doc: Doc, prose: str) -> None:
+    """Flag lines, outside code fences, whose text starts with a claim marker.
+
+    CommonMark starts an HTML block at a line that opens with ``<!--`` (after indentation,
+    blockquote markers, and list markers), even inside a paragraph, so the rest of that line
+    renders as raw HTML: emphasis, code, and links on it do not render and the paragraph breaks.
+    """
+    for start in doc.line_starts:
+        end = prose.find("\n", start)
+        line = prose[start : end if end >= 0 else len(prose)]
+        pos = 0
+        while (lead := LINE_LEAD.match(line, pos)) is not None:
+            pos = lead.end()
+        hit = LINE_MARKER.match(line, pos)
+        if hit is not None:
+            offset = start + line.index("<!--", pos)
+            doc.problems.append(
+                f"{doc.where(offset)}: line starts with claim marker {hit.group(1)}; Markdown "
+                "reads such a line as raw HTML, so put a word before the marker"
+            )
+
+
 def _inline(doc: Doc, prose: str) -> tuple[str, list[int]]:
     """Left-to-right pass: escapes, inline code, and HTML comments (claim markers)."""
     out: list[str] = []
@@ -818,6 +846,7 @@ def scan_document(raw: str, path: str) -> Doc:
         doc.problems.append(f"{path}: contains private-use characters this checker reserves")
         raw = "".join("?" if ord(c) >= SENTINEL_MIN else c for c in raw)
     prose = _split_fences(doc, raw)
+    _line_start_markers(doc, prose)
     text, src = _inline(doc, prose)
     labels: set[str] = set()
 

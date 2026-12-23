@@ -193,6 +193,45 @@ def test_non_claim_digits_are_not_tokens(site: Site, line: str) -> None:
     assert lines[-1] == "CLAIMCHECK: PASS 4 claims", problems_of(lines)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Only two of\n<!-- claim:e1.vc.task -->0.31 were separated.",
+        "<!-- claim:e1.vc.task -->0.31 opens a paragraph.",
+        "- <!-- claim:e1.vc.task -->0.31 opens a bullet.",
+        "- A bullet that wraps\n  <!-- claim:e1.vc.task -->0.31 on its second line.",
+        "> <!-- claim:e1.vc.task -->0.31 opens a quote.",
+        "> - <!-- claim:e1.vc.task -->0.31 opens a bullet in a quote.",
+        "1. An item that wraps\n   <!--claim:e1.vc.task-->0.31 on a line of its own.",
+    ],
+)
+def test_a_line_may_not_start_with_a_claim_marker(site: Site, text: str) -> None:
+    # CommonMark starts an HTML block at such a line, so the rest of it renders as raw HTML.
+    site.append("README.md", "\n" + text + "\n")
+    lines = (site.root / "README.md").read_text().splitlines()
+    line = max(n for n, ln in enumerate(lines, 1) if "claim:e1.vc.task" in ln)  # the new one
+    probs = problems_of(site.check())
+    starts = [p for p in probs if "starts with claim marker e1.vc.task" in p]
+    assert len(starts) == 1, probs
+    assert starts[0].startswith(f"README.md:{line}: ")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Only two of <!-- claim:e1.vc.task -->0.31 were separated.",
+        "| share |\n|---|\n| <!-- claim:e1.vc.task -->0.31 |",
+        "  Indented text, then <!-- claim:e1.vc.task -->0.31 after a word.",
+        "```html\n<!-- claim:e1.vc.task -->0.31 inside a fence is an example\n```",
+        "<!-- a note to editors, not a claim -->",
+    ],
+)
+def test_a_marker_after_a_word_or_in_a_table_cell_is_fine(site: Site, text: str) -> None:
+    site.append("README.md", "\n" + text + "\n")
+    lines = site.check()
+    assert lines[-1].startswith("CLAIMCHECK: PASS"), problems_of(lines)
+
+
 def test_code_language_block_is_skipped_but_output_block_is_not(site: Site) -> None:
     site.append("README.md", "\n```bash\nmake -j4 demo\n```\n")
     assert site.check()[-1].startswith("CLAIMCHECK: PASS")
