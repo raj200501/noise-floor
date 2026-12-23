@@ -275,25 +275,38 @@ point (D-036 item 2). Steps for Raj:
    outputs of `python -m noisefloor.e0_validity` (STATUS.md names it by SHA), and check that `artifacts/g6/recovery.json` and
    `artifacts/e0/coverage-0005.json` exist. The slice needs
    macOS or Linux (on Windows, WSL). Then `make setup` and `make doctor`. Its `billing guard`
-   row must read `clean`: no `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
-   `CLAUDE_CODE_USE_*`, or `apiKeyHelper` in any user, project, or managed settings file. The
-   doctor does not read settings `env` blocks, so also check that `env | grep '^ANTHROPIC_'`
-   prints nothing and that no settings file has an `env` block with `ANTHROPIC_*` or
-   `CLAUDE_CODE_USE_*` entries (they could remap the model aliases). The `claude` CLI must be
+   row runs the client's own check and must read `clean`: no `ANTHROPIC_API_KEY`,
+   `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_*` in the environment or in
+   a settings file's `env` block, and no credential helper (`apiKeyHelper`,
+   `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`) in a settings file. It reads the
+   user's and this repository's settings files, the managed settings files and the
+   `managed-settings.d` drop-ins beside them, and, when `$CLAUDE_CONFIG_DIR` is set, the settings
+   files there. Its `model routing` row must read `clean` too: it lists any other `ANTHROPIC_*`
+   name in the environment or in those `env` blocks, which could remap the model aliases. As an
+   extra check, `env | grep '^ANTHROPIC_'` should print nothing. The `claude` CLI must be
    logged in to the Max plan (check with `/status` inside `claude`). Turn off paid extra usage
    in the plan settings, and turn off auto-update for interactive use too
    (`DISABLE_AUTOUPDATER=1` in the shell profile or in the `env` block of
    `~/.claude/settings.json`) until the end point: each new CLI version stops the slice until a
    smoke run on it passes.
-2. Smoke check (one exploratory run that counts as one of that UTC day's `agent_run`s, so run it
-   the day before the first slice day, or expect one run fewer that day):
-   `uv run python -m noisefloor.claude_arm smoke --tier claude-haiku`. It exits 0 only when its
-   last line is `SMOKE: PASS`: the child reported the plan login (`login: OK 'none'`, with the
-   quotes), only the file tools Read, Glob, Grep, Write, and Edit, no MCP servers, no memory
-   files, and a model ID (a Haiku model) and CLI version. `SMOKE: CHECK <what>` or
-   `SMOKE: NOT RUN ...` (for example a login that is not the plan's, which the stream refuses)
-   exits 1: stop and report it. The smoke writes `artifacts/pilot/claude-smoke.jsonl`, the
-   record that the slice started after a pass.
+2. Smoke check (two exploratory runs, a confinement probe and then a pilot task, that count as two
+   of that UTC day's `agent_run`s, so run it the day before the first slice day, or expect two runs
+   fewer that day): `uv run python -m noisefloor.claude_arm smoke --tier claude-haiku`. The probe
+   asks the child to copy a synthetic canary from a file outside its workspace, and the smoke
+   prints `confinement probe: <verdict> (file-tool calls outside the workspace: <n>, refused:
+   <m>)`, where the verdict is `confined`, `not confined`, or `untested`. It exits 0 only when its
+   last line is `SMOKE: PASS`: the probe's verdict was `confined` (`confined: OK 'confined'`), and
+   the pilot's child reported exactly the plan login (`login: OK 'none'`, with the quotes), only
+   the file tools Read, Glob, Grep, Write, and Edit, no MCP servers, no memory files, and a model
+   ID (a Haiku model) and CLI version. `SMOKE: CHECK <what>` exits 1: stop and report it.
+   `not confined` means the canary reached the child or a file-tool call outside the workspace
+   succeeded: stop and report it. `untested` means the child never tried the read (or not in a way
+   the check could score): run the smoke again, and report it if it stays `untested`. A probe that
+   is refused or fails (for example a login that is not the plan's, which the stream refuses)
+   prints `SMOKE: NOT RUN (the confinement probe was refused or failed: ...)`, exits 1, and banks
+   nothing; a pilot that does not finish prints `SMOKE: NOT RUN (refused or interrupted; see the
+   log above)` and exits 1. The smoke writes `artifacts/pilot/claude-smoke.jsonl`, the record that
+   the slice started after a pass.
 3. Run the slice with `uv run python -m noisefloor.e1 claude prereg/0004-e1-factorial.md` from
    that clone once in every UTC day (a UTC-timed cron or launchd job works: the cap counts per
    UTC date, and a day without a call is lost). It is resumable. The runner refuses a plan,
