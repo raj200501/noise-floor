@@ -107,6 +107,7 @@ reproduce:
 	$(RUN_MIN) python -m noisefloor.e0_validity --check
 	$(RUN_MIN) python -m noisefloor.reanalysis report --check
 	$(RUN_MIN) python tools/refdoc.py --check
+	$(RUN_MIN) python tools/readme_excerpt.py --check
 	@echo "REPRODUCE: PASS"
 	@echo "  re-derived: each board's E2 results.json (its q3 bounds included) from the pinned"
 	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, validation,"

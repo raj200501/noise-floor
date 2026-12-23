@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="20" role="img" aria-label="numbers: traced to artifacts">
+<title>numbers: traced to artifacts</title>
+<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+<clipPath id="r"><rect width="168" height="20" rx="3" fill="#fff"/></clipPath>
+<g clip-path="url(#r)"><rect width="59" height="20" fill="#555"/><rect x="59" width="109" height="20" fill="#0e7c86"/><rect width="168" height="20" fill="url(#s)"/></g>
+<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+<text x="29.5" y="15" fill="#010101" fill-opacity=".3" textLength="48.7" lengthAdjust="spacingAndGlyphs" aria-hidden="true">numbers</text>
+<text x="29.5" y="14" textLength="48.7" lengthAdjust="spacingAndGlyphs">numbers</text>
+<text x="113.5" y="15" fill="#010101" fill-opacity=".3" textLength="98.7" lengthAdjust="spacingAndGlyphs" aria-hidden="true">traced to artifacts</text>
+<text x="113.5" y="14" textLength="98.7" lengthAdjust="spacingAndGlyphs">traced to artifacts</text>
+</g>
+</svg>

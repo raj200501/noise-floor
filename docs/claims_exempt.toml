@@ -72,12 +72,6 @@ category = "design-parameter"
 reason = "the frozen E1 design (prereg/0004), not a measurement"
 
 [[exempt]]
-text = "with 80% power (median over adjacent pairs)"
-docs = ["README.md"]
-category = "threshold"
-reason = "the power and level of the minimum-detectable-effect definition, not a measurement"
-
-[[exempt]]
 text = "80% power at two-sided alpha 0.05"
 docs = ["README.md"]
 category = "threshold"
@@ -263,3 +257,41 @@ text = "Python 3.11 to 3.13"
 docs = ["docs/REPORT.md"]
 category = "version"
 reason = "Python versions whose standard library cannot read zstd members (src/evalstats/adapters/inspect.py)"
+
+# README, audit round wave 2
+
+[[exempt]]
+text = "Python 3.11 or later"
+docs = ["README.md"]
+category = "version"
+reason = "the minimum supported interpreter (pyproject.toml requires-python), not a measurement"
+
+[[exempt]]
+text = "at nominal 0.95"
+docs = ["README.md"]
+category = "threshold"
+reason = "the preregistered nominal coverage level of the E0 cell, quoted with its warning, not a measurement"
+
+[[exempt]]
+text = "Inspect AI 0.3.206 and later"
+docs = ["README.md"]
+category = "version"
+reason = "the Inspect AI release that began writing zstd-compressed logs, not a measurement"
+
+[[exempt]]
+text = "Python 3.14"
+docs = ["README.md"]
+category = "version"
+reason = "the first Python whose standard library reads zstd, not a measurement"
+
+[[exempt]]
+text = "Python 3.11 to 3.13"
+docs = ["README.md"]
+category = "version"
+reason = "supported interpreters that need the zstandard package for zstd logs, not a measurement"
+
+[[exempt]]
+text = "frozen on 2026-11-11"
+docs = ["README.md"]
+category = "date"
+reason = "the date prereg/0004 was frozen (prereg/CHAIN.jsonl), not a measurement"
