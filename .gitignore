@@ -36,3 +36,12 @@ artifacts/e1/.*.lock
 *.swp
 *.swo
 *~
+
+# Local tool state (Claude Code, editors) and Inspect AI's default log directory. The logs
+# pattern is anchored at the root, so the recorded .eval fixtures under tests/ stay tracked.
+.claude/settings.local.json
+.claude/scheduled_tasks.*
+.claude/worktrees/
+/logs/
+.vscode/
+.idea/

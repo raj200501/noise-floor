@@ -5,6 +5,14 @@ how it is pinned (rule 9 and rule 14 of docs/BUILD_BRIEF.md section 9). Derived 
 committed only where the license allows redistribution; hashes of every raw file are in the
 manifests.
 
+Canary strings (rule 9, DECISIONS.md D-056): the snapshots under `data/snapshots/` are pinned
+copies of third-party outcome tables, committed so that E2 reproduces (rule 14); they are not
+datasets this project releases. The Terminal-Bench files keep that benchmark's canary line. The
+Epoch AI snapshot carries no canary, and adding one would change its pinned hash, so it waits
+for a planned E2 banking, where the snapshot's build command would write it; the snapshot files
+are never edited by hand. A canary goes into every dataset this project releases, such as E1's
+run records if they are published.
+
 ## Terminal-Bench 2.0 leaderboard submissions (E2, board `tb2`)
 
 - Source: Hugging Face dataset `harborframework/terminal-bench-2-leaderboard`,
@@ -35,10 +43,12 @@ manifests.
   Benchmark content stays with its creators; only derived per-sample outcomes are committed.
 - What is used: for each linked log, the zip central directory and the `header.json` and
   `summaries.json` members, read with HTTP range requests. Rows whose log link does not open
-  (two links in a private bucket, one row with no link) are excluded and listed in the manifest.
+  (two links that returned HTTP 403 at retrieval, one row with no link) are excluded and listed
+  in the manifest.
 - Committed snapshot: `data/snapshots/epoch-swebench/samples.csv.gz` (entry, model, log id,
   task, run, outcome, status, status reason) and `logs.csv.gz` (per log: model version,
-  published mean score, start time, URL, ETag, version id, member hashes).
+  published mean score, start time, URL, ETag, version id, member hashes). These files carry no
+  canary string; see "Canary strings" above (D-056).
 - Rebuild: `python -m noisefloor.reanalysis.epoch fetch <raw>` then
   `python -m noisefloor.reanalysis build epoch-swebench <raw>`.
 

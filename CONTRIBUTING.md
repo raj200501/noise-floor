@@ -1,12 +1,91 @@
 # Contributing
 
-## Setup
+This repository holds two things with different rules: evalstats, the MIT-licensed library in
+`src/evalstats` that the package ships, and a research study whose preregistrations, banked
+results, and analysis code are frozen. Please read "What is frozen" before you change anything.
+
+## Prerequisites
+
+- uv, which manages the environment. `make setup` runs `uv sync --locked`, so the environment
+  is exactly the one in `uv.lock`.
+- Python 3.11 or later.
+- Optional: R with the lme4 package, for the GLMM backend that the study uses (for example, on
+  Ubuntu, the packages r-base-core and r-cran-lme4). Where `Rscript` is on the path,
+  `make setup` also installs the `r` extra (rpy2). Without R, lme4, and rpy2, the tests that
+  need them skip, and the full ship-check fails, because its build-and-test gate (G1) allows no
+  test skipped for want of R (docs/GATES.md). CI installs no R, so CI runs with those tests
+  skipped.
+
+## Setup and checks
 
 ```bash
-make setup     # uv sync --locked (Python 3.11+)
+make setup     # uv sync --locked (with the r extra where Rscript is on the path)
 make doctor    # what this machine can run
 make ci        # lint, typecheck, test, offline demo
 ```
+
+While you work, run the checks for what you touched:
+
+```bash
+uv run pytest tests/test_compare.py                 # one test file
+uv run pytest tests/test_cli.py -k report           # the tests whose names match
+uv run ruff check src/evalstats/cli.py              # lint one file
+uv run ruff format --check src/evalstats/cli.py     # formatting
+uv run mypy --strict src/evalstats                  # types
+```
+
+Before you open a pull request, run `make ci`. `make prepush` runs `make setup` and `make ci`
+on a fresh clone of your last commit, which is what CI does (DECISIONS.md D-015).
+
+## What is frozen
+
+Always frozen:
+
+- `docs/BUILD_BRIEF.md`, the kickoff brief; its SHA-256 is in `docs/BUILD_BRIEF.sha256`.
+- `prereg/*.md`. A frozen preregistration is never edited: a change is a new, dated amendment
+  file that cites the original, committed before any data it affects, and reported as a
+  deviation.
+- Banked artifacts under `artifacts/`. They change only when the committed script that wrote
+  them runs again, never by hand.
+
+Pinned analysis code: the files listed in `ANALYSIS_CODE` in
+[src/noisefloor/provenance.py](src/noisefloor/provenance.py), together with `uv.lock` and the
+library versions, make up the hash of the analysis code that G6 and E0 part 2, the studies that
+validate E1's analysis, ran (`noisefloor.provenance.analysis_code`). The preregistered E1
+analysis, its `--verify`, and the post-E1 check run only under that hash; other analysis code is
+refused unless a frozen amendment of `prereg/0004-e1-factorial.md` allows it, which is reported
+as a deviation, and the final ship-check recomputes the analysis under the same pin. The pin has
+no end date. Some of the pinned files are library modules in `src/evalstats`. So a pull request
+that changes a pinned file or `uv.lock`, a dependency update included, waits. Open an issue
+first for anything that touches them. While a study runs, a change anywhere under `src/` can
+also wait (`prereg/0005-e0-glmm-cells.md`, DECISIONS.md D-048); STATUS.md says what is
+running.
+
+## Good places to contribute
+
+- Readers for more harness outputs: `src/evalstats/adapters/`.
+- The command line (`src/evalstats/cli.py`), the table readers (`src/evalstats/readers.py`),
+  and the Markdown confidence report (`src/evalstats/report.py`).
+- Examples on synthetic or mock data: `docs/examples/`.
+
+A change to the library's interface gets a line under "Unreleased" in
+[CHANGELOG.md](CHANGELOG.md), and a change to its public names needs `make apidoc`, which
+regenerates docs/api/evalstats.md.
+
+## Installing the library
+
+evalstats is not published on PyPI, and the PyPI project named evalstats is unrelated, so
+install it from this repository (DECISIONS.md D-058):
+
+```bash
+pip install "git+https://github.com/raj200501/noise-floor"
+pip install "git+https://github.com/raj200501/noise-floor@<commit>"   # a fixed commit
+```
+
+## Issues and security
+
+Report bugs and ask questions in [GitHub issues](https://github.com/raj200501/noise-floor/issues).
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Rules
 
