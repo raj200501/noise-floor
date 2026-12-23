@@ -2,6 +2,28 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-11-13 to 2026-11-25
+
+Moved from STATUS.md on 2026-12-23 (as written then).
+
+Raj paused the build on 2026-11-13 to save usage: the G6 and E0 part 2 driver was stopped at about
+00:23 UTC with every raw row whole and committed (40daf13), and every scheduled check-in was
+deleted. On 2026-11-25 the session resumed in a new container (no virtualenv, R, model weights,
+llama-server build, or scratchpad) for a one-hour finalization at Raj's request: main's two CI
+fixes are merged into the branch (c68090c); README and REPORT say the validation runs are paused,
+not running; the README carries this repository's CI badge, and its first screen (from a two-lens
+first-impression review) now leads with what evalstats does, an install-and-use quickstart, and the
+Inspect, Harbor, and SWE-bench readers, renders its headline correctly (no line opens with a claim
+marker); `evalstats report`, once listed but unimplemented, now writes a Markdown confidence
+report, and every CLI command reads Inspect AI logs or Harbor jobs with `--from`, with the readers'
+options as flags (D-045 item 8, after a two-lens review whose findings are all fixed); a test runs
+every README example as written; `make ci` passes here on Python 3.11 and 3.12 (the 18 tests that
+need R skip without it); and main is updated by a fast-forward. Nothing is banked, and no result
+changed. D-045 records how to resume: E0 part 2 only in its recorded environment (`src/` tree
+036a0cb, R 4.3.3 with lme4 1.1-35.1, and the rest of `artifacts/e0/raw/environments.json`), the E1
+arm only with the pinned llama-server build or a frozen 0004 amendment, and the banking-day drafts
+redrafted from docs/PLAN.md step 5. Earlier notes are in docs/LOG.md.
+
 ## 2026-11-11 to 2026-11-12
 
 Moved from STATUS.md on 2026-11-12 (as written then, apart from the correction it notes).

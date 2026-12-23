@@ -1287,3 +1287,33 @@ D-044 stays reserved for the banking commit (D-042 item 5).
     reads; and the README called both of the Claude slice's remedies deviations, where item 5 makes
     only an amendment of the end date one. One finding stays: the new flags make a rare prefix
     (`--model`) ambiguous, and argparse then refuses it with a clear message.
+
+## D-046 2026-12-23 Resumed: E0 part 2 and G6 in their recorded environment; an improvement round
+1. Raj asked on 2026-12-23 to keep going, with as many agents as needed, until the repository is
+   finished for its readers, to commit as him as progress is made, and then to finalize main. That
+   answers Needs Raj item 1 (whether to resume the paused runs): they resume.
+2. The new container had no R. Ubuntu 24.04's packages give R 4.3.3, lme4 1.1-35.1, Matrix 1.6-5,
+   and BLAS and LAPACK 3.12.0, the versions `artifacts/e0/raw/environments.json` records for
+   environment c1569b433f0f5a99. A worktree at 40daf13 (`src/` tree 036a0cb, `uv.lock` b916d99),
+   outside this checkout, with `uv sync --locked --extra r`, reproduces that environment: there
+   `python3 tools/runcheck.py e0g6-preflight` printed `env c1569b433f0f5a99` and `PREFLIGHT:
+   PASS`, and `tools/e0g6_driver.sh` was relaunched with 4 workers at 07:10:59 UTC (the way of
+   resuming that D-045 item 3 names). G6 already had all 200 rows (`added 0 datasets`); E0 part 2
+   resumed in group e1-het at 143 of 500 datasets.
+3. The study writes its rows in that worktree. At check-ins, only whole lines are copied into
+   this checkout and staged with `tools/stage_rows.py`; nothing is banked until the driver ends,
+   and banking follows docs/PLAN.md "Banking day and launch night" steps 2 to 6 in this checkout
+   (`e0_run bank` takes each artifact's environment from the rows' stamps, and the analysis code
+   here recomputes to b6b0e09229761233, the hash the rows carry).
+4. This checkout keeps changing while the study runs: its `src/` is not the study's, which is the
+   worktree's. No file in the analysis-code pin changes, so the banked hash and every check that
+   reads it stay as they are.
+5. With R installed, the fast ship-check of 4213de5 gives 9 of 14: G1 passes here again (1,470
+   tests, none skipped, 97.1% line coverage); G5 and G6 wait on the study, G7 and G8 on E1, and
+   G12 on a review.
+6. While the gates on the critical path wait (G5 and G6 on the running study, G7 and G8 on E1 and
+   Raj's decision on the Claude slice, G12 on a review of finished work), the round works on what
+   can move (rule 13): defects and gaps found by a read-only audit with adversarial verification,
+   the evalstats library and command line (G9's scope), and the documents (G13's scope). Backlog
+   and Stretch Ladder items built in this round are exploratory unless a frozen preregistration
+   covers them, and are labeled so; none adds a result number without a claim marker.
