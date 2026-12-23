@@ -14,7 +14,7 @@ one), a section bounds each score over every way of scoring runs that ended in t
 infrastructure errors, or flags, and names, with their counts, the statuses that are neither
 ``ok`` nor ambiguous: such runs are scored as recorded and no bound covers them. Every section
 uses the tasks every entry attempted, and the bounds follow the ranking's order, so a pair of
-neighbours is the same pair in each section. With a single entry there is nothing to rank: the
+neighbors is the same pair in each section. With a single entry there is nothing to rank: the
 report gives its score with a task-clustered interval, and its bounds.
 """
 
@@ -568,7 +568,7 @@ def rank_cautions(ranks: RankConfidence, bounds: PolicyReport | None = None) -> 
     - Otherwise, with three or more entries and some rank interval narrower than all ranks: the
       bootstrap critical value is below the paired t value, so the rank intervals (simultaneous
       or marginal, as ``ranks`` says) are narrower than a single paired t interval, and an
-      ordering they show between entries that are not neighbours has no paired interval checked
+      ordering they show between entries that are not neighbors has no paired interval checked
       here.
     - With ``bounds`` (from :func:`report_inputs`) and some run with an ambiguous status: an
       adjacent ordering whose Imbens and Manski interval excludes zero while its paired interval
@@ -609,7 +609,7 @@ def _conflict_cautions(ranks: RankConfidence) -> list[str]:
                 f"Caution: with {ranks.n_tasks} tasks {_critical_value(ranks)} is below the "
                 f"paired t value ({t_crit:.2f}), so the {kind} intervals behind these ranks are "
                 "narrower than a single paired t interval; an ordering they show between "
-                "entries that are not neighbours has no paired interval here."
+                "entries that are not neighbors has no paired interval here."
             ]
         return []
     names = ", ".join(f"{p.higher} over {p.lower}" for p in conflicts)
