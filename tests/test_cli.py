@@ -82,6 +82,7 @@ def test_power_from_file_and_given(csv_path: Path, capsys: pytest.CaptureFixture
     assert cli.main(["power", str(csv_path), "--a", "a", "--b", "b", "--effect", "0.05"]) == 0
     text = capsys.readouterr().out
     assert "estimated from" in text and "tasks needed for effect 0.05" in text
+    assert "at the input's size, 40 shared tasks and 3 runs per entry and task (the median)" in text
     args = [
         "power",
         "--between-var",
@@ -99,6 +100,7 @@ def test_power_from_file_and_given(csv_path: Path, capsys: pytest.CaptureFixture
     payload = json.loads(capsys.readouterr().out)
     assert [r["runs"] for r in payload["rows"]] == [1, 4]
     assert payload["rows"][1]["mde"] < payload["rows"][0]["mde"]
+    assert payload["input_size"] is None  # given variances: there is no input size
 
 
 def test_power_argument_errors(csv_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -363,11 +365,13 @@ def _json(argv: list[str], capsys: pytest.CaptureFixture[str]) -> dict[str, Any]
     return payload
 
 
-def _status_board(tmp_path: Path) -> Path:
+def _status_board(tmp_path: Path, *, timeout: bool = True) -> Path:
     """Synthetic runs (labeled synthetic) with statuses the defaults do and do not know.
 
-    At most one run in three of an entry on a task has a status other than ok, so no policy
-    leaves a task without runs.
+    Statuses: ok, error (9 runs), and TIMEOUT (2 runs), none of them ambiguous by default, plus
+    one run with the default-ambiguous status timeout unless ``timeout`` is false. At most one
+    run in three of an entry on a task has a status other than ok, so no policy leaves a task
+    without runs.
     """
     frame = make_results(n_tasks=12, runs=3, models=("a", "b", "c"), p=(0.7, 0.5, 0.3)).frame
     frame["status"] = "ok"
@@ -378,10 +382,11 @@ def _status_board(tmp_path: Path) -> Path:
     frame.loc[error, "outcome"] = 1.0  # so fail, exclude, and as recorded differ
     upper = first & frame["task"].isin(["t003", "t004"]) & (frame["model"] == "b")
     frame.loc[upper, "status"] = "TIMEOUT"
-    timeout = (run == 1) & (frame["task"] == "t005") & (frame["model"] == "c")
-    frame.loc[timeout, "status"] = "timeout"
+    if timeout:
+        one = (run == 1) & (frame["task"] == "t005") & (frame["model"] == "c")
+        frame.loc[one, "status"] = "timeout"
     frame["synthetic"] = True
-    path = tmp_path / "statuses.csv"
+    path = tmp_path / ("statuses.csv" if timeout else "statuses-no-timeout.csv")
     frame.to_csv(path, index=False)
     return path
 
@@ -428,6 +433,62 @@ def test_report_names_other_statuses_and_takes_ambiguous(
     assert code == 1 and "no column 'status' (--status-col)" in err
     code, _, err = _run(["report", str(path), "--ambiguous", "ok"], capsys)
     assert code == 1 and "--ambiguous cannot list 'ok'" in err
+
+
+def test_report_with_no_ambiguous_status_still_names_the_others(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # ENG-02's own case: the statuses are ok, error, and TIMEOUT, none of them ambiguous by
+    # default, so no run is bounded; the report must not say that no score depends on them.
+    path = _status_board(tmp_path, timeout=False)
+    assert set(pd.read_csv(path)["status"]) == {"ok", "error", "TIMEOUT"}
+    argv = ["report", str(path), "--n-boot", "200"]
+    code, out, err = _run(argv, capsys)
+    assert code == 0
+    assert (
+        "No run on these tasks has an ambiguous status (infra_error, timeout, flagged). 11 runs "
+        "have a status that is neither ok nor ambiguous (error 9, TIMEOUT 2)"
+    ) in out
+    assert "no score here depends" not in out and "| Entry | As scored |" not in out
+    warned = "warning: runs with a status that is neither ok nor ambiguous (error 9, TIMEOUT 2)"
+    assert warned in err
+    payload = _json(argv, capsys)
+    assert payload["other_statuses"] == {"error": 9, "TIMEOUT": 2}
+    assert any("(error 9, TIMEOUT 2)" in w for w in payload["warnings"])
+    assert all(m["ambiguous_runs"] == 0 for m in payload["policy_bounds"]["models"])
+    named = [*argv, "--ambiguous", "error", "TIMEOUT"]
+    code, out, err = _run(named, capsys)
+    assert code == 0 and err == ""
+    assert "| Entry | As scored | Bounds | Ambiguous runs |" in out
+    assert "adjacent orderings hold under every way before sampling error" in out
+    assert "neither ok nor ambiguous" not in out and "No run on these tasks" not in out
+    payload = _json(named, capsys)
+    assert payload["other_statuses"] == {} and payload["warnings"] == []
+    bounds = {m["model"]: (m["lower"], m["upper"]) for m in payload["policy_bounds"]["models"]}
+    for m in policy_bounds(read_results(path), ambiguous=["error", "TIMEOUT"]).models:
+        assert bounds[m.model] == pytest.approx((m.lower, m.upper))
+
+
+def test_runs_with_no_status_are_counted_and_cannot_be_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    frame = pd.read_csv(_status_board(tmp_path)).assign(status="ok")
+    blank = (frame["model"] == "a") & (frame["run"] == 2) & frame["task"].isin(["t006", "t007"])
+    frame.loc[blank, "status"] = np.nan  # an empty cell in the table
+    path = tmp_path / "blank.csv"
+    frame.to_csv(path, index=False)
+    code, out, err = _run(["report", str(path), "--n-boot", "200"], capsys)
+    assert code == 0 and "((" not in out and "((" not in err  # the label is not parenthesized
+    assert "2 runs have a status that is neither ok nor ambiguous (no status 2)" in out
+    assert "neither ok nor ambiguous (no status 2)" in err
+    assert report.NO_STATUS_HINT in out and report.NO_STATUS_HINT in err
+    line = next(line for line in out.splitlines() if line.startswith("Input: "))
+    assert f"statuses ok {len(frame) - 2}, no status 2;" in line
+    # Naming the label does not make such runs ambiguous, and the report keeps saying so.
+    payload = _json(["report", str(path), "--n-boot", "200", "--ambiguous", "no status"], capsys)
+    assert payload["other_statuses"] == {"no status": 2}
+    code, _, err = _run(["compare", str(path), "--a", "a", "--b", "b"], capsys)
+    assert code == 0 and "note: a: 2 of 36 runs are not ok (no status 2)" in err
 
 
 def test_policy_scores_runs_as_the_bounds_policies_do(
@@ -554,6 +615,8 @@ def _check_report_json(text: str, payload: dict[str, Any]) -> None:
         assert "(" + ", ".join(f"{k} {v}" for k, v in listed) + ")" in text
     if not any(m["ambiguous_runs"] for m in bounds["models"]):
         assert "hold under every way" not in text
+        # "No score depends on how such runs are scored" only when every run is ok or ambiguous.
+        assert ("no score here depends" in text) == (not others)
         return
     held = sum(bool(p["identified"]) for p in bounds["adjacent"])
     both = sum(bool(p["robust_and_supported"]) for p in bounds["adjacent"])
@@ -576,12 +639,18 @@ def test_every_markdown_verdict_is_in_the_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     statuses = _status_board(tmp_path)
+    no_timeout = _status_board(tmp_path, timeout=False)  # no run has an ambiguous status
+    clean = tmp_path / "clean.csv"
+    pd.read_csv(no_timeout).assign(status="ok").to_csv(clean, index=False)
     robust = tmp_path / "robust.csv"
     _robust_board(1).frame.to_csv(robust, index=False)
     inputs = [
         [str(HARBOR_JOB), "--from", "harbor"],
         [str(statuses), "--n-boot", "200"],
         [str(statuses), "--n-boot", "200", "--ambiguous", "error", "TIMEOUT", "timeout"],
+        [str(no_timeout), "--n-boot", "200"],
+        [str(no_timeout), "--n-boot", "200", "--ambiguous", "error", "TIMEOUT"],
+        [str(clean), "--n-boot", "200"],
         [str(robust), "--n-boot", "200"],
         [str(DEMO), "--n-boot", "200"],
     ]
@@ -644,7 +713,8 @@ def test_json_carries_warnings_version_and_input(
         ["decompose", str(path), "--no-intervals", "--backend", "statsmodels", "--random", "task"],
         capsys,
     )
-    assert decomposed["level"] == 0.95 and decomposed["warnings"] == []
+    assert decomposed["level"] == 0.95
+    assert decomposed["warnings"] == [cli.VB_ESTIMATES_WARNING]  # no intervals, still VB
 
 
 @pytest.mark.parametrize("module", ["statsmodels", "rpy2", "zstandard"])
@@ -735,6 +805,51 @@ def test_broken_pipe_in_a_real_process(csv_path: Path) -> None:
     assert proc.returncode == 0 and proc.stderr == b""
 
 
+class _ClosedPipe:
+    """A stream whose reader went away: every write fails as a closed pipe does."""
+
+    def write(self, text: str) -> int:
+        raise BrokenPipeError
+
+    def flush(self) -> None:
+        raise BrokenPipeError
+
+
+def test_a_closed_stderr_does_not_stop_the_output(
+    csv_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stderr", _ClosedPipe())
+    # --marginal warns on stderr while the command runs; the result still reaches stdout.
+    assert cli.main(["rank", str(csv_path), "--marginal", "--n-boot", "300"]) == 0
+    assert "95% marginal rank intervals" in capsys.readouterr().out
+    assert cli.main(["compare", "missing.csv", "--a", "a", "--b", "b"]) == 1  # the error is lost
+
+
+def test_a_closed_stderr_in_a_real_process(csv_path: Path) -> None:
+    read_end, write_end = os.pipe()
+    os.close(read_end)  # nobody reads stderr: every write to it fails
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from evalstats.cli import main; sys.exit(main(sys.argv[1:]))",
+                "rank",
+                str(csv_path),
+                "--marginal",
+                "--n-boot",
+                "300",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=write_end,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        os.close(write_end)
+    assert proc.returncode == 0 and b"95% marginal rank intervals" in proc.stdout
+
+
 def test_fit_failures_and_r_errors_give_one_line(
     csv_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -790,6 +905,43 @@ def test_one_entry_report_renders_its_score_and_bounds(
     assert payload["policy_bounds"]["models"][0]["ambiguous_runs"] == 1
 
 
+def test_confidence_report_and_the_cli_render_the_same_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from evalstats import confidence_report
+
+    frame = make_results(n_tasks=6, runs=2, models=("a",), p=(0.9,)).frame
+    frame["status"] = "ok"
+    frame.loc[0, "status"] = "timeout"
+    frame.loc[1, "status"] = "error"
+    one = tmp_path / "one.csv"
+    frame.to_csv(one, index=False)
+    texts = {}
+    for path in (one, _status_board(tmp_path)):  # one entry, then three
+        texts[path] = confidence_report(
+            read_results(path), source="table", outcome="outcome column 'outcome'"
+        )
+        code, out, _ = _run(["report", str(path)], capsys)
+        assert code == 0 and out == texts[path]
+    assert "there is nothing to rank" in texts[one]
+    assert "neither ok nor ambiguous (error 1)" in texts[one]
+
+
+def test_policy_exclude_refuses_to_drop_an_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    frame = make_results(n_tasks=10, runs=2, models=("a", "b", "c"), p=(0.6, 0.5, 0.4)).frame
+    frame["status"] = "ok"
+    frame.loc[frame["model"] == "c", "status"] = "infra_error"  # no unambiguous run of c
+    path = tmp_path / "runs.csv"
+    frame.to_csv(path, index=False)
+    code, out, err = _run(["rank", str(path), "--policy", "exclude"], capsys)
+    assert code == 1 and out == ""
+    assert "--policy exclude leaves no runs of 'c': every one of its runs has an ambiguous" in err
+    payload = _json(["rank", str(path), "--policy", "fail", "--n-boot", "200"], capsys)
+    assert {i["model"]: i["score"] for i in payload["intervals"]}["c"] == 0.0
+
+
 def test_unknown_models_list_close_matches(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -839,15 +991,23 @@ def test_power_on_one_run_data_uses_the_task_differences(
     results = make_results(n_tasks=30, runs=1)
     path = tmp_path / "one_run.csv"
     results.frame.to_csv(path, index=False)
-    argv = ["power", str(path), "--a", "a", "--b", "b", "--tasks", "30", "60", "--runs", "1", "3"]
-    code, out, err = _run([*argv, "--json"], capsys)
-    assert code == 0 and "cannot be told apart" in err
-    payload = json.loads(out)
+    argv = ["power", str(path), "--a", "a", "--b", "b"]  # the default grid
+    code, out, err = _run(argv, capsys)
+    assert code == 0 and "cannot be told apart" in err and "understate" not in err
     d = results.paired("a", "b").differences
     z = stats.norm.ppf(0.975) + stats.norm.ppf(0.8)
-    first = payload["rows"][0]
-    assert (first["tasks"], first["runs"]) == (30, 1)
-    assert first["mde"] == pytest.approx(z * math.sqrt(np.var(d, ddof=1) / 30))
+    own = z * math.sqrt(np.var(d, ddof=1) / 30)  # the input's own size: 30 tasks, 1 run
+    lines = out.splitlines()
+    assert lines[2] == (
+        f"at the input's size, 30 shared tasks and 1 run per entry and task (the median): {own:.4f}"
+    )
+    assert lines[3].split() == ["tasks", "runs", "mde"]  # the grid follows
+    payload = _json(argv, capsys)
+    size = payload["input_size"]
+    assert (size["tasks"], size["runs"], size["median_runs"]) == (30, 1, 1.0)
+    assert size["mde"] == pytest.approx(own)
+    grid = [(t, k) for t in (50, 100, 200, 500) for k in (1, 3, 5)]
+    assert [(r["tasks"], r["runs"]) for r in payload["rows"]] == grid
     assert all(math.isfinite(row["mde"]) for row in payload["rows"])
     assert payload["design"]["within_task_var"] == 0.0
     assert any("cannot be told apart" in n for n in payload["notes"])
@@ -857,6 +1017,27 @@ def test_power_on_one_run_data_uses_the_task_differences(
     frame.to_csv(mixed, index=False)
     payload = _json(["power", str(mixed), "--a", "a", "--b", "b"], capsys)
     assert any("2 of 30 shared tasks" in n and "conservative" in n for n in payload["notes"])
+    assert (payload["input_size"]["tasks"], payload["input_size"]["runs"]) == (30, 3)
+    # Two runs of a and three of b on every task: the median, 2.5, is rounded down.
+    uneven = make_results(n_tasks=20, runs=3)
+    frame = uneven.frame
+    frame = frame[~((frame["model"] == "a") & (frame["run"].astype(int) == 2))]
+    path = tmp_path / "uneven.csv"
+    frame.to_csv(path, index=False)
+    code, out, _ = _run(["power", str(path), "--a", "a", "--b", "b"], capsys)
+    assert code == 0 and "2 runs per entry and task (the median, 2.5, rounded down)" in out
+    size = _json(["power", str(path), "--a", "a", "--b", "b"], capsys)["input_size"]
+    design = evalstats.design_from_results(read_results(path), "a", "b")
+    assert (size["runs"], size["median_runs"]) == (2, 2.5)
+    assert size["mde"] == pytest.approx(evalstats.mde(design, 20, 2))
+    # One run of a and three of b: still the fallback, and rows with one run understate it.
+    frame = uneven.frame
+    frame = frame[~((frame["model"] == "a") & (frame["run"].astype(int) > 0))]
+    path = tmp_path / "one_and_three.csv"
+    frame.to_csv(path, index=False)
+    code, _, err = _run(["power", str(path), "--a", "a", "--b", "b"], capsys)
+    assert code == 0 and "cannot be told apart" in err
+    assert "rows with fewer runs than the input has understate the MDE" in err
 
 
 def test_compare_and_power_refuse_degenerate_requests(
@@ -906,12 +1087,17 @@ def test_provenance_line_counts_match_the_frame(
     assert provenance_line(info) == line
 
 
-def test_smallest_rank_cell_matches_the_coverage_study() -> None:
+def test_smallest_rank_cells_match_the_coverage_study() -> None:
     cells = json.loads((ROOT / "artifacts" / "e0" / "coverage.json").read_text())["cells"]
-    rank_cells = {
-        c["cell"]: c["params"]["n_tasks"] for c in cells if c["method"].startswith("rank_")
-    }
-    assert rank_cells["R-small-sim"] == report.SMALLEST_RANK_CELL_TASKS == min(rank_cells.values())
+    tasks: dict[str, dict[str, int]] = {}
+    for c in cells:
+        if c["method"].startswith("rank_"):
+            tasks.setdefault(c["method"], {})[c["cell"]] = c["params"]["n_tasks"]
+    sim, marg = tasks.pop("rank_simultaneous"), tasks.pop("rank_marginal")
+    assert tasks == {}  # no other kind of rank interval was checked
+    assert sim["R-small-sim"] == report.SMALLEST_RANK_CELL_TASKS == min(sim.values())
+    assert min(*sim.values(), *marg.values()) == report.SMALLEST_RANK_CELL_TASKS
+    assert marg["R-tb2-marg"] == report.SMALLEST_MARGINAL_RANK_CELL_TASKS == min(marg.values())
 
 
 def test_help_is_plain_and_options_name_their_caveats(
@@ -1005,13 +1191,19 @@ def test_decompose_warns_about_variational_bayes_intervals(
     payload = _json(["decompose", str(csv_path)], capsys)
     assert payload["converged"] is False and payload["level"] == 0.95
     assert any("vb_posterior" in w for w in payload["warnings"])
-    assert "vb_posterior" not in _run(["decompose", str(csv_path), "--no-intervals"], capsys)[2]
+    # Without intervals the point estimates still come from variational Bayes: say so.
+    code, _, err = _run(["decompose", str(csv_path), "--no-intervals"], capsys)
+    assert code == 0 and "vb_posterior" not in err and len(err.splitlines()) == 1
+    assert "warning: statsmodels' variational-Bayes fit gives approximate variance estimates" in err
+    payload = _json(["decompose", str(csv_path), "--no-intervals"], capsys)
+    assert payload["warnings"] == [cli.VB_ESTIMATES_WARNING]
     lme4 = _decomposition("lme4 1.1-35.5 via rpy2", "profile")
     monkeypatch.setattr(cli, "decompose", lambda *args, **kwargs: lme4)
     code, out, err = _run(["decompose", str(csv_path)], capsys)
     assert code == 0 and err == "" and "converged: True" in out
     payload = _json(["decompose", str(csv_path)], capsys)
     assert payload["warnings"] == [] and payload["converged"] is True
+    assert _run(["decompose", str(csv_path), "--no-intervals"], capsys)[2] == ""
 
 
 def test_the_real_statsmodels_backend_gets_the_warning(
@@ -1054,6 +1246,39 @@ def test_a_narrow_critical_value_is_cautioned_without_a_conflict() -> None:
     assert not any(p.supported_simultaneous and not p.supported for p in ranks.adjacent)
     cautions = rank_cautions(ranks)
     assert len(cautions) == 1 and cautions[0].startswith("Caution: with 4 tasks the bootstrap")
+    assert "so the simultaneous intervals behind these ranks" in cautions[0]
     assert cautions[0] in render_report(ranks, title="synthetic")
+    # Marginal intervals have one critical value per entry; the caution names them as such.
+    marginal = rank_confidence(results, simultaneous=False, n_boot=300, seed=0)
+    assert marginal.critical_value < stats.t.ppf(0.975, df=marginal.n_tasks - 1)
+    cautions = rank_cautions(marginal)
+    assert len(cautions) == 1 and "simultaneous" not in cautions[0]
+    assert cautions[0].startswith(
+        "Caution: with 4 tasks the largest of the entries' bootstrap critical values ("
+    )
+    assert "so the marginal intervals behind these ranks" in cautions[0]
+    assert cautions[0] in render_report(marginal, title="synthetic")
     pair = make_results(n_tasks=4, runs=2, models=("a", "b"), p=(0.9, 0.1), seed=1)
     assert rank_cautions(rank_confidence(pair, n_boot=300, seed=0)) == []  # nothing else to order
+
+
+def test_marginal_rank_intervals_get_their_own_design_note(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 40 tasks: the smallest simultaneous rank design in E0, but below the marginal one.
+    assert report.design_note(40) is None
+    note = report.design_note(40, simultaneous=False)
+    assert note is not None and note.startswith(
+        "no coverage check exists for marginal rank intervals at 40 tasks"
+    )
+    assert "cell R-tb2-marg" in note
+    smallest = report.SMALLEST_MARGINAL_RANK_CELL_TASKS
+    assert report.design_note(smallest, simultaneous=False) is None
+    argv = ["rank", str(csv_path), "--marginal", "--n-boot", "300"]
+    code, out, _ = _run(argv, capsys)
+    assert code == 0 and f"note: {note}" in out
+    assert _json(argv, capsys)["notes"] == [note]
+    code, out, _ = _run(["rank", str(csv_path), "--n-boot", "300"], capsys)
+    assert code == 0 and "note:" not in out
+    marginal = rank_confidence(read_results(csv_path), simultaneous=False, n_boot=300, seed=0)
+    assert f"Note: {note}" in render_report(marginal, title="synthetic")

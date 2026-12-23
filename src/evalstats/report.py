@@ -17,6 +17,7 @@ a task-clustered interval, and its bounds.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -29,13 +30,23 @@ from evalstats.schema import EvalResults
 
 SYNTHETIC_NOTE = "**Synthetic data.** The rows are marked synthetic; these are not model results."
 OK = "ok"
-MISSING_STATUS = "(missing)"
-"""How a run with no status value is named in status counts."""
-SMALLEST_RANK_CELL_TASKS = 40
-"""Tasks in the smallest rank-interval design of E0 (cell ``R-small-sim``, ``prereg/0003``).
+MISSING_STATUS = "no status"
+"""How a run with no status value is named in status counts.
 
-A design value, not a result: E0's simulations checked the coverage of the rank intervals only
-in designs with at least this many tasks.
+No status list can name such a run: :func:`evalstats.policy_bounds` never treats it as ambiguous.
+"""
+NO_STATUS_HINT = "Runs with no status cannot be named ambiguous; give them a status in the input."
+SMALLEST_RANK_CELL_TASKS = 40
+"""Tasks in E0's smallest simultaneous rank-interval design (cell ``R-small-sim``, ``prereg/0003``).
+
+A design value, not a result: E0's simulations checked the coverage of simultaneous rank
+intervals only in designs with at least this many tasks.
+"""
+SMALLEST_MARGINAL_RANK_CELL_TASKS = 89
+"""Tasks in E0's smallest marginal rank-interval design (cell ``R-tb2-marg``, ``prereg/0003``).
+
+A design value, not a result: E0's simulations checked the coverage of marginal rank intervals
+only in designs with at least this many tasks.
 """
 MARGINAL_NOTE = (
     "Note: marginal rank intervals have a known issue (N2): an entry's best rank is judged with "
@@ -118,7 +129,8 @@ def other_statuses(
     """Counts of the run statuses that are neither ``ok`` nor ambiguous, most frequent first.
 
     Such runs are scored as recorded, and no policy bound covers them. A run with no status
-    value counts as ``"(missing)"``. Empty when ``results`` has no ``status_col`` column.
+    value counts as ``"no status"`` (:data:`MISSING_STATUS`), whatever ``ambiguous`` lists.
+    Empty when ``results`` has no ``status_col`` column.
     """
     frame = results.frame
     if status_col not in frame.columns:
@@ -134,7 +146,7 @@ def _by_count(counts: Mapping[str, int]) -> list[tuple[str, int]]:
 
 
 def _counts(values: pd.Series) -> dict[str, int]:
-    """Value counts as a plain dict, most frequent first, ties by name; NaN as missing."""
+    """Value counts as a plain dict, most frequent first, ties by name; NaN as no status."""
     labels = values.astype(object).where(values.notna(), MISSING_STATUS).astype(str)
     return dict(_by_count({str(k): int(v) for k, v in labels.value_counts().items()}))
 
@@ -230,6 +242,55 @@ def confidence_report(
     and ``outcome`` name its format and outcome when given; see :func:`provenance`). Rows marked
     ``synthetic`` get a label saying so.
     """
+    return report_parts(
+        results,
+        title=title,
+        level=level,
+        n_boot=n_boot,
+        seed=seed,
+        ambiguous=ambiguous,
+        status_col=status_col,
+        source=source,
+        outcome=outcome,
+    ).markdown
+
+
+@dataclass(frozen=True)
+class ReportParts:
+    """A confidence report's Markdown and the results it shows (see :func:`report_parts`)."""
+
+    markdown: str
+    provenance: dict[str, Any]
+    synthetic: bool
+    ranks: RankConfidence | None
+    """The rank confidence; ``None`` for a single entry, which has nothing to rank."""
+    score: ScoreInterval | None
+    """A single entry's score interval; ``None`` with two or more entries."""
+    bounds: PolicyReport | None
+    other_statuses: dict[str, int]
+    cautions: tuple[str, ...]
+    """The cautions the Markdown shows (see :func:`rank_cautions`)."""
+    notes: tuple[str, ...]
+    """The design notes the Markdown shows (see :func:`design_note`), without ``Note: ``."""
+
+
+def report_parts(
+    results: EvalResults,
+    *,
+    title: str = "leaderboard",
+    level: float = 0.95,
+    n_boot: int = 2000,
+    seed: int | None = 0,
+    ambiguous: Sequence[str] = AMBIGUOUS,
+    status_col: str = "status",
+    source: str | None = None,
+    outcome: str | None = None,
+) -> ReportParts:
+    """The report :func:`confidence_report` returns, with the results behind its verdicts.
+
+    The arguments are those of :func:`confidence_report`; ``evalstats report --json`` reads its
+    verdicts from here, so the Markdown and the JSON cannot drift apart.
+    """
     info = provenance(results, source=source, outcome=outcome, status_col=status_col)
     synthetic = is_synthetic(results)
     if len(results.models) == 1:
@@ -237,13 +298,24 @@ def confidence_report(
             results, level=level, ambiguous=ambiguous, status_col=status_col
         )
         others = other_statuses(results, ambiguous=ambiguous, status_col=status_col)
-        return render_entry_report(
+        text = render_entry_report(
             score,
             bounds,
             title=title,
             synthetic=synthetic,
             other_statuses=others,
             provenance=info,
+        )
+        return ReportParts(
+            markdown=text,
+            provenance=info,
+            synthetic=synthetic,
+            ranks=None,
+            score=score,
+            bounds=bounds,
+            other_statuses=others,
+            cautions=(),
+            notes=(),
         )
     ranks, bounds = report_inputs(
         results,
@@ -258,8 +330,20 @@ def confidence_report(
         if bounds is None
         else other_statuses(shared_results(results), ambiguous=ambiguous, status_col=status_col)
     )
-    return render_report(
+    text = render_report(
         ranks, bounds, title=title, synthetic=synthetic, other_statuses=others, provenance=info
+    )
+    note = design_note(ranks.n_tasks, simultaneous=ranks.simultaneous)
+    return ReportParts(
+        markdown=text,
+        provenance=info,
+        synthetic=synthetic,
+        ranks=ranks,
+        score=None,
+        bounds=bounds,
+        other_statuses=others,
+        cautions=tuple(rank_cautions(ranks, bounds)),
+        notes=() if note is None else (note,),
     )
 
 
@@ -321,7 +405,7 @@ def render_report(
         )
     if not ranks.simultaneous:
         lines += ["", MARGINAL_NOTE]
-    note = design_note(ranks.n_tasks)
+    note = design_note(ranks.n_tasks, simultaneous=ranks.simultaneous)
     if note is not None:
         lines += ["", f"Note: {note}"]
     supported = sum(1 for p in ranks.adjacent if p.supported)
@@ -388,14 +472,22 @@ def render_entry_report(
     return "\n".join(lines) + "\n"
 
 
-def design_note(n_tasks: int) -> str | None:
-    """A note when ``n_tasks`` is below every design in which E0 checked rank intervals."""
-    if n_tasks >= SMALLEST_RANK_CELL_TASKS:
+def design_note(n_tasks: int, *, simultaneous: bool = True) -> str | None:
+    """A note when ``n_tasks`` is below every design in which E0 checked such rank intervals.
+
+    E0 checked simultaneous and marginal rank intervals in different designs, so
+    ``simultaneous`` picks the smallest design of that kind.
+    """
+    if simultaneous:
+        kind, cell, smallest = "", "R-small-sim", SMALLEST_RANK_CELL_TASKS
+    else:
+        kind, cell, smallest = "marginal ", "R-tb2-marg", SMALLEST_MARGINAL_RANK_CELL_TASKS
+    if n_tasks >= smallest:
         return None
     return (
-        f"no coverage check exists for rank intervals at {_count(n_tasks, 'task')}: the "
-        "smallest rank design in E0, the simulation study that checks evalstats' intervals "
-        f"(prereg/0003, cell R-small-sim), has {SMALLEST_RANK_CELL_TASKS} tasks."
+        f"no coverage check exists for {kind}rank intervals at {_count(n_tasks, 'task')}: the "
+        f"smallest {kind}rank design in E0, the simulation study that checks evalstats' "
+        f"intervals (prereg/0003, cell {cell}), has {smallest} tasks."
     )
 
 
@@ -404,9 +496,10 @@ def rank_cautions(ranks: RankConfidence, bounds: PolicyReport | None = None) -> 
 
     - The rank intervals order an adjacent pair whose paired interval includes zero.
     - Otherwise, with three or more entries and some rank interval narrower than all ranks: the
-      bootstrap critical value is below the paired t value, so the simultaneous intervals behind
-      the ranks are narrower than a single paired t interval, and an ordering they show between
-      entries that are not neighbours has no paired interval checked here.
+      bootstrap critical value is below the paired t value, so the rank intervals (simultaneous
+      or marginal, as ``ranks`` says) are narrower than a single paired t interval, and an
+      ordering they show between entries that are not neighbours has no paired interval checked
+      here.
     - With ``bounds`` (from :func:`report_inputs`) and some run with an ambiguous status: an
       adjacent ordering whose Imbens and Manski interval excludes zero while its paired interval
       does not. The first uses a normal critical value and the second a t value, so read that
@@ -419,12 +512,20 @@ def _t_crit(ranks: RankConfidence) -> float:
     return float(stats.t.ppf(0.5 + ranks.level / 2, df=ranks.n_tasks - 1))
 
 
+def _critical_value(ranks: RankConfidence) -> str:
+    """The rank intervals' critical value, named: marginal intervals have one per entry."""
+    name = "the bootstrap critical value"
+    if not ranks.simultaneous:  # RankConfidence.critical_value is then the largest of them
+        name = "the largest of the entries' bootstrap critical values"
+    return f"{name} ({ranks.critical_value:.2f})"
+
+
 def _conflict_cautions(ranks: RankConfidence) -> list[str]:
     """A caution when rank intervals order a pair that its paired interval does not.
 
-    Simultaneous intervals should be the wider ones; with few tasks the task bootstrap's
-    critical value can fall below the paired t value, and the rank intervals then separate
-    entries that the paired interval does not.
+    Rank intervals, simultaneous or marginal, should be the wider ones; with few tasks the task
+    bootstrap's critical value can fall below the paired t value, and the rank intervals then
+    separate entries that the paired interval does not.
     """
     t_crit = _t_crit(ranks)
     narrow = ranks.critical_value < t_crit
@@ -433,12 +534,12 @@ def _conflict_cautions(ranks: RankConfidence) -> list[str]:
         n_models = len(ranks.intervals)
         ordered = any(r.best_rank > 1 or r.worst_rank < n_models for r in ranks.intervals)
         if narrow and n_models >= 3 and ordered:
+            kind = "simultaneous" if ranks.simultaneous else "marginal"
             return [
-                f"Caution: with {ranks.n_tasks} tasks the bootstrap critical value "
-                f"({ranks.critical_value:.2f}) is below the paired t value ({t_crit:.2f}), so "
-                "the simultaneous intervals behind these ranks are narrower than a single paired "
-                "t interval; an ordering they show between entries that are not neighbours has "
-                "no paired interval here."
+                f"Caution: with {ranks.n_tasks} tasks {_critical_value(ranks)} is below the "
+                f"paired t value ({t_crit:.2f}), so the {kind} intervals behind these ranks are "
+                "narrower than a single paired t interval; an ordering they show between "
+                "entries that are not neighbours has no paired interval here."
             ]
         return []
     names = ", ".join(f"{p.higher} over {p.lower}" for p in conflicts)
@@ -446,8 +547,8 @@ def _conflict_cautions(ranks: RankConfidence) -> list[str]:
     why = ""
     if narrow:
         why = (
-            f" With {ranks.n_tasks} tasks the bootstrap critical value "
-            f"({ranks.critical_value:.2f}) is below the paired t value ({t_crit:.2f})."
+            f" With {ranks.n_tasks} tasks {_critical_value(ranks)} is below the paired t value "
+            f"({t_crit:.2f})."
         )
     return [
         f"Caution: the rank intervals order {_count(len(conflicts), 'adjacent pair')} whose "
@@ -519,6 +620,7 @@ def _others_sentence(others: Mapping[str, int]) -> str:
         f"{_count(total, 'run')} {has} a status that is neither ok nor ambiguous ({listed}): "
         "they are scored as recorded, and no bound here covers them. To bound them, name their "
         "statuses as ambiguous (--ambiguous on the command line)."
+        + (f" {NO_STATUS_HINT}" if MISSING_STATUS in others else "")
     )
 
 

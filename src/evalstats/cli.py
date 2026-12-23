@@ -32,18 +32,12 @@ from evalstats.rank import RankConfidence, rank_confidence
 from evalstats.readers import read_results
 from evalstats.report import (
     MISSING_STATUS,
+    NO_STATUS_HINT,
     OK,
     design_note,
-    entry_inputs,
-    is_synthetic,
-    other_statuses,
     pair_verdicts,
-    provenance,
     rank_cautions,
-    render_entry_report,
-    render_report,
-    report_inputs,
-    shared_results,
+    report_parts,
 )
 from evalstats.schema import OUTCOME, EvalResults, SchemaError
 
@@ -88,6 +82,11 @@ VB_WARNING = (
     "coverage check, and can be much narrower than lme4's profile-likelihood intervals; for "
     "those, install R with lme4 and then pip install "
     f'"evalstats[r] @ git+{REPOSITORY}", or pass --no-intervals'
+)
+VB_ESTIMATES_WARNING = (
+    "statsmodels' variational-Bayes fit gives approximate variance estimates that no check "
+    "covers, and they can differ from lme4's; for lme4, install R with lme4 and then pip install "
+    f'"evalstats[r] @ git+{REPOSITORY}"'
 )
 MARGINAL_WARNING = (
     "marginal rank intervals have a known issue (N2): an entry's best rank is judged with other "
@@ -484,10 +483,14 @@ def _finite(value: Any) -> Any:
     return value
 
 
-def _emit(payload: dict[str, Any], text: str, as_json: bool) -> None:
-    if as_json:
-        text = json.dumps(_finite(payload), indent=2, sort_keys=True, allow_nan=False)
+def _json_text(payload: dict[str, Any]) -> str:
+    return json.dumps(_finite(payload), indent=2, sort_keys=True, allow_nan=False)
+
+
+def _emit(text: str) -> None:
+    """Print a command's output and flush it, so a reader that went away shows up here."""
     print(text)
+    sys.stdout.flush()
 
 
 Result = tuple[dict[str, Any], str]
@@ -532,18 +535,27 @@ def cmd_compare(args: argparse.Namespace) -> Result:
 
 
 def _power_design(results: EvalResults, model_a: str, model_b: str) -> PairedDesign:
-    """Variance inputs from the results, with a fallback and a note for single-run tasks."""
+    """Variance inputs from the results, with a fallback and a note for single-run tasks.
+
+    When no shared task has 2 or more runs of both models, the design puts the whole variance
+    of the per-task differences in the between-task term. That fallback is the CLI's alone:
+    :func:`evalstats.design_from_results` raises on such data until the pinned power module
+    gets the same change, so the CLI and the Python API differ there.
+    """
     pair = results.paired(model_a, model_b)
     if len(pair.tasks) < 2:
         raise SchemaError("need at least 2 shared tasks")
     multi = (pair.runs_a >= 2) & (pair.runs_b >= 2)
     if not multi.any():
+        fewer = ""
+        if int(np.max(np.concatenate([pair.runs_a, pair.runs_b]))) > 1:  # one model ran more
+            fewer = "; rows with fewer runs than the input has understate the MDE"
         _note(
             "no shared task has 2 or more runs of both models, so the between-task and "
             "run-level variances cannot be told apart: the design puts the whole variance of the "
             "per-task differences in the between-task term (within 0). The MDEs hold at the "
             "input's runs per task; rows with more runs give no credit for them, so they are "
-            "conservative"
+            f"conservative{fewer}"
         )
         return PairedDesign(float(np.var(pair.differences, ddof=1)), 0.0)
     if not multi.all():
@@ -555,10 +567,22 @@ def _power_design(results: EvalResults, model_a: str, model_b: str) -> PairedDes
     return design_from_results(results, model_a, model_b)
 
 
+def _input_size(results: EvalResults, model_a: str, model_b: str) -> tuple[int, int, float]:
+    """The input's own size: shared tasks, runs per entry and task, and the median runs.
+
+    The runs are the median over both models' shared tasks, rounded down to a whole number
+    (fewer runs give a larger, so conservative, MDE).
+    """
+    pair = results.paired(model_a, model_b)
+    median = float(np.median(np.concatenate([pair.runs_a, pair.runs_b])))
+    return len(pair.tasks), max(1, math.floor(median)), median
+
+
 def cmd_power(args: argparse.Namespace) -> Result:
     """Run ``evalstats power``; return its JSON payload and its text."""
     results: EvalResults | None = None
     status: dict[str, Any] = {"policy": None, "status_counts": None}
+    size: tuple[int, int, float] | None = None
     if args.input:
         if not (args.a and args.b):
             raise SchemaError("--a and --b are required with an input file")
@@ -567,6 +591,7 @@ def cmd_power(args: argparse.Namespace) -> Result:
         results, status = _scored(args, [args.a, args.b])
         design = _power_design(results, args.a, args.b)
         source = f"estimated from {args.input} ({args.a} vs {args.b})"
+        size = _input_size(results, args.a, args.b)
     elif args.source != "table":
         raise SchemaError("--from needs an input path")
     elif args.policy != "as_scored":
@@ -585,12 +610,29 @@ def cmd_power(args: argparse.Namespace) -> Result:
         f"variances {source}: between {design.between_task_var:.5f}, "
         f"within {design.within_task_var:.5f}",
         f"MDE at alpha {args.alpha:g}, power {args.power:g} (normal approximation)",
+    ]
+    own: dict[str, Any] | None = None
+    if size is not None:
+        tasks, runs, median = size
+        own = {
+            "tasks": tasks,
+            "runs": runs,
+            "median_runs": median,
+            "mde": mde(design, tasks, runs, alpha=args.alpha, power=args.power),
+        }
+        median_text = "the median" if runs == median else f"the median, {median:g}, rounded down"
+        lines.append(
+            f"at the input's size, {_count(tasks, 'shared task')} and {_count(runs, 'run')} per "
+            f"entry and task ({median_text}): {own['mde']:.4f}"
+        )
+    lines += [
         f"{'tasks':>6} {'runs':>5} {'mde':>8}",
         *[f"{r['tasks']:>6} {r['runs']:>5} {r['mde']:>8.4f}" for r in rows],
     ]
     payload: dict[str, Any] = {
         "design": asdict(design),
         "source": source,
+        "input_size": own,
         "rows": rows,
         "input": _input(args, results),
     } | status
@@ -623,8 +665,8 @@ def cmd_decompose(args: argparse.Namespace) -> Result:
     # own failure shows up only as a "did not converge" message.
     converged = d.converged and not any("did not converge" in m for m in d.messages)
     vb = "variational Bayes" in d.backend or any(r["interval"] == "vb_posterior" for r in rows)
-    if vb and not args.no_intervals:
-        warnings.warn(VB_WARNING, stacklevel=1)
+    if vb:
+        warnings.warn(VB_ESTIMATES_WARNING if args.no_intervals else VB_WARNING, stacklevel=1)
 
     def fmt(x: float | None) -> str:
         return "-" if x is None else f"{x:.4f}"
@@ -687,7 +729,7 @@ def cmd_rank(args: argparse.Namespace) -> Result:
     if args.marginal:
         warnings.warn(MARGINAL_WARNING, stacklevel=1)
     cautions = rank_cautions(rc)
-    note = design_note(rc.n_tasks)
+    note = design_note(rc.n_tasks, simultaneous=rc.simultaneous)
     notes = [] if note is None else [note]
     kind = "simultaneous" if rc.simultaneous else "marginal"
     width = max(len(r.model) for r in rc.intervals)
@@ -732,76 +774,41 @@ def cmd_report(args: argparse.Namespace) -> Result:
     _check_ambiguous(args)
     results = _load(args)
     col = _status_col(args, results) or STATUS
-    info = provenance(results, source=args.source, outcome=_outcome(args, results), status_col=col)
-    synthetic = is_synthetic(results)
-    payload: dict[str, Any]
-    if len(results.models) == 1:
-        score, bounds = entry_inputs(
-            results, level=args.level, ambiguous=args.ambiguous, status_col=col
-        )
-        others = other_statuses(results, ambiguous=args.ambiguous, status_col=col)
-        text = render_entry_report(
-            score,
-            bounds,
-            title=args.title,
-            synthetic=synthetic,
-            other_statuses=others,
-            provenance=info,
-        )
-        payload = {
-            "ranks": None,
-            "score": _score_payload(score),
-            "skipped": "one entry: there is nothing to rank",
-            "policy_bounds": _bounds_payload(bounds, None),
-            "cautions": [],
-            "notes": [],
-        }
-    else:
-        ranks, bounds = report_inputs(
-            results,
-            level=args.level,
-            n_boot=args.n_boot,
-            seed=args.seed,
-            ambiguous=args.ambiguous,
-            status_col=col,
-        )
-        others = (
-            {}
-            if bounds is None
-            else other_statuses(shared_results(results), ambiguous=args.ambiguous, status_col=col)
-        )
-        text = render_report(
-            ranks,
-            bounds,
-            title=args.title,
-            synthetic=synthetic,
-            other_statuses=others,
-            provenance=info,
-        )
-        note = design_note(ranks.n_tasks)
-        payload = {
-            "ranks": _rank_payload(ranks),
-            "score": None,
-            "skipped": None,
-            "policy_bounds": _bounds_payload(bounds, ranks),
-            "cautions": rank_cautions(ranks, bounds),
-            "notes": [] if note is None else [note],
-        }
+    parts = report_parts(
+        results,
+        title=args.title,
+        level=args.level,
+        n_boot=args.n_boot,
+        seed=args.seed,
+        ambiguous=args.ambiguous,
+        status_col=col,
+        source=args.source,
+        outcome=_outcome(args, results),
+    )
+    others = parts.other_statuses
     if others:
         listed = ", ".join(f"{k} {v}" for k, v in others.items())
+        hint = f". {NO_STATUS_HINT}" if MISSING_STATUS in others else ""
         warnings.warn(
             f"runs with a status that is neither ok nor ambiguous ({listed}) are scored as "
             "recorded, and the bounds do not cover them; to bound them, pass --ambiguous with "
-            "every status to treat as ambiguous",
+            f"every status to treat as ambiguous{hint}",
             stacklevel=1,
         )
-    payload |= {
+    ranks, score = parts.ranks, parts.score
+    payload = {
+        "ranks": None if ranks is None else _rank_payload(ranks),
+        "score": None if score is None else _score_payload(score),
+        "skipped": None if ranks is not None else "one entry: there is nothing to rank",
+        "policy_bounds": _bounds_payload(parts.bounds, ranks),
+        "cautions": list(parts.cautions),
+        "notes": list(parts.notes),
         "other_statuses": others,
-        "provenance": info,
-        "synthetic": synthetic,
+        "provenance": parts.provenance,
+        "synthetic": parts.synthetic,
         "input": _input(args, results),
     }
-    return payload, text.rstrip("\n")
+    return payload, parts.markdown.rstrip("\n")
 
 
 COMMANDS: dict[str, Callable[[argparse.Namespace], Result]] = {
@@ -833,15 +840,26 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def _quiet_stdout() -> None:
-    """Point stdout at the null device, so the final flush at exit cannot fail again."""
+def _quiet(stream: TextIO) -> None:
+    """Point a stream whose reader went away at the null device.
+
+    Later writes, and the flush at exit, then cannot fail again.
+    """
     try:
-        fd = sys.stdout.fileno()
-    except (AttributeError, OSError, ValueError):  # a replaced stdout without a descriptor
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError):  # a replaced stream without a descriptor
         return
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, fd)
     os.close(devnull)
+
+
+def _to_stderr(text: str) -> None:
+    """Print a line on stderr; if nobody reads stderr any more, drop it and carry on."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except BrokenPipeError:
+        _quiet(sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code per failure kind
@@ -861,10 +879,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
         kind = "note" if issubclass(category, _Note) else "warning"
         text = _flags(str(message))
         captured[kind].append(text)
-        print(f"{prefix}: {kind}: {text}", file=sys.stderr)
+        _to_stderr(f"{prefix}: {kind}: {text}")
 
     def fail(message: str) -> int:
-        print(f"{prefix}: error: {_one_line(message)}", file=sys.stderr)
+        _to_stderr(f"{prefix}: error: {_one_line(message)}")
         return 1
 
     with warnings.catch_warnings():
@@ -877,11 +895,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
                 "notes": [*payload.get("notes", []), *captured["note"]],
                 "evalstats_version": __version__,
             }
-            _emit(payload, text, args.json)
-            sys.stdout.flush()
-        except BrokenPipeError:  # the reader went away (for example `| head`): stop quietly
-            _quiet_stdout()
-            return 0
+            if args.json:
+                text = _json_text(payload)
         except KeyboardInterrupt:
             return 130
         except ModuleNotFoundError as exc:
@@ -897,6 +912,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
             if type(exc).__name__ != "RRuntimeError":  # rpy2's, which subclasses Exception
                 raise
             return fail(f"R: {exc}")
+    try:
+        _emit(text)
+    except BrokenPipeError:  # the reader went away (for example `| head`): stop quietly
+        _quiet(sys.stdout)
+    except KeyboardInterrupt:
+        return 130
     return 0
 
 
