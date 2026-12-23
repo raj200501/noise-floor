@@ -94,6 +94,9 @@ def test_gate_data_errors_exit_1(
     argv = ["gate", str(short), "--baseline", "base", "--candidate", "new", "--missing", "error"]
     code, _, err = _run(argv, capsys)
     assert code == 1 and "no rows on 1 of the baseline's 40 tasks" in err
+    assert "(--missing error)" in err and "missing='" not in err  # the flag, not the keyword
+    code, _, err = _run([*argv[:-1], "drop"], capsys)
+    assert code in (0, 3) and "--missing drop leaves them out" in err and "missing='" not in err
 
 
 def test_gate_usage_errors_exit_2(runs: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -207,6 +210,7 @@ def test_gate_help_states_the_exit_codes(capsys: pytest.CaptureFixture[str]) -> 
         cli.main(["gate", "--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert "Exit codes: 0 pass; 3 fail" in text and "2 usage error" in text
+    assert "a --summary-md file that cannot be written" in text  # exit 1, as tested above
     assert "evalstats.gate.gate" in text and "Exploratory" in text
     with pytest.raises(SystemExit):
         cli.main(["--help"])
@@ -234,6 +238,17 @@ def test_a_closed_pipe_keeps_the_gate_decision(
     argv = ["gate", str(runs), "--baseline", "base", "--candidate", "worse"]
     assert _run(argv, capsys)[::2] == (3, "")  # `| head` must not turn a fail into a pass
     assert _run([*argv[:-1], "better"], capsys)[::2] == (0, "")
+
+
+def test_only_json_output_hashes_the_inputs(
+    runs: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unused(path: Path) -> str:
+        raise AssertionError(f"{path} was hashed for text output")
+
+    monkeypatch.setattr(cli, "_sha256", unused)  # a job directory would be read in full
+    argv = ["gate", str(runs), "--baseline", "base", "--candidate", "better"]
+    assert _run(argv, capsys)[0] == 0
 
 
 def test_input_digests_cover_directories(tmp_path: Path) -> None:

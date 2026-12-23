@@ -558,8 +558,8 @@ Render a rank-confidence result, and optionally policy bounds, as Markdown.
 ``synthetic=True`` adds a line saying that the rows are synthetic, not model results.
 ``other_statuses`` (see :func:`other_statuses`) names the statuses the bounds do not cover,
 and ``provenance`` (see :func:`provenance`) adds the line describing the input.
-``rank_method`` names the method that produced ``ranks`` (one of :data:`RANK_METHODS`); with
-``studentized`` the report says that the method is exploratory.
+``rank_method`` names the method that produced ``ranks`` (one of :data:`RANK_METHODS`); the
+report names it too, and with ``studentized`` says that the method is exploratory.
 
 ### `score_interval(results: 'EvalResults', model: 'str', *, method: 'str' = 'cluster_t', level: 'float' = 0.95, n_boot: 'int' = 10000, seed: 'int | None' = None) -> 'ScoreInterval'`
 

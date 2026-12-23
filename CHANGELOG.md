@@ -52,7 +52,9 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
   `concat`. `rank` and `report` take `--method fixed-se|studentized` (studentized is
   exploratory, D-051); `power --exact` adds the paired t test's exact MDE (`mde_t`) beside
   the normal approximation, which stays the default; `compare --metric pass@k|pass^k --k K`
-  compares pass@k or pass^k with `paired_k`.
+  compares pass@k or pass^k with `paired_k`. `score` and `plan` say when the rows are marked
+  synthetic, and `plan` and `power --exact` say that the planner is exploratory. `report` names
+  the rank method it used.
 - `FitFailedError`, exported at top level: raised when no optimizer fits a mixed model.
 
 ### Changed
@@ -68,12 +70,19 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 - Command line (D-055): `report` takes `--status-col` and `--ambiguous` and names the statuses
   its bounds do not cover; `compare`, `rank`, and `power` count runs that are not ok and take
   `--policy`; bootstrap seeds default to 0, so reruns match; `--json` carries the verdicts,
-  warnings, notes, evalstats version, and a description of the input. Exit codes are 0 when a
-  command finishes, 1 for an input that cannot be read or used, 2 for a usage error, and 3 when
-  `gate` fails; the argument errors that `compare`, `rank`, `power`, and `report` already raised
-  keep exit 1. A library message's `prefer method='X'` becomes `prefer --method X` only when the
-  command accepts that method. `decompose` warns that statsmodels' variational-Bayes intervals
-  are approximate and have no coverage check, and suggests R with lme4 or `--no-intervals`.
+  warnings, notes, evalstats version, and a description of the input. Exit codes: 0 when a
+  command finishes (for `gate`, a pass) and 3 when `gate` fails; 2 for a usage error that
+  argparse or `gate` reports, a misuse of the `--from swebench` input options, the `--metric`
+  and `--k` of `compare` given apart, or a value `power --exact` cannot use; 1 for any other
+  error, an input that cannot be read or used included. The other checks of option values keep
+  exit 1 in `compare`, `rank`, `power`, and `report`, and `score` and `plan` follow them (for
+  example `--ambiguous ok`, a level outside (0, 1), or a budget too small to plan). A library
+  message that advises a keyword argument shows the command's flag instead, but only where the
+  command has that flag and accepts the value: in `prefer method='X'` and in the advice that
+  `method='X'` keeps a width floor, `method='X'` becomes `--method X`; `gate` shows
+  `--missing`; and `plan` shows its options in place of the keywords of `allocate`. `decompose`
+  warns that statsmodels' variational-Bayes intervals are approximate and have no coverage
+  check, and suggests R with lme4 or `--no-intervals`.
 - Package metadata: project URLs, keywords, and classifiers; the deprecated license classifier
   is dropped (the license is the SPDX expression MIT); the package page is docs/evalstats.md,
   which describes the library alone, instead of the research project's README.

@@ -1,9 +1,10 @@
 """The command line's newer commands and options against the library functions they call.
 
 ``score``, ``plan``, ``power --exact``, ``compare --metric``, ``rank`` and ``report`` with
-``--method``, ``--from swebench``, and the rewriting of library advice into flags. Inputs are
-synthetic rows (tests/synth.py) and the mock SWE-bench fixtures under tests/fixtures/adapters,
-so no number here is a model result.
+``--method``, ``--from swebench``, the rewriting of library advice into flags, and the exit
+codes of ``score`` and ``plan`` against the help. Inputs are synthetic rows (tests/synth.py)
+and the mock SWE-bench fixtures under tests/fixtures/adapters, so no number here is a model
+result.
 """
 
 import json
@@ -137,9 +138,11 @@ def test_power_exact_matches_the_planner(
     assert plain["exact"] is False and plain["mde_methods"] == {"mde": "normal approximation"}
     assert all("mde_t" not in row for row in plain["rows"])
     assert "mde_t" not in plain["input_size"]
+    assert cli.EXACT_NOTE not in plain["notes"]
     payload = _json([*argv, "--exact", "--effect", "0.2"], capsys)
     design = design_from_results(_results(), "a", "b")
-    assert payload["exact"] is True
+    assert payload["exact"] is True and cli.EXACT_NOTE in payload["notes"]
+    assert "exploratory" in cli.EXACT_NOTE
     assert payload["mde_methods"]["mde_t"] == "paired t (noncentral t)"
     for row in payload["rows"]:
         want = mde_t(design, row["tasks"], row["runs"], alpha=0.05, power=0.8)
@@ -154,6 +157,7 @@ def test_power_exact_matches_the_planner(
     code, out, _ = _run([*argv, "--exact"], capsys)
     assert code == 0 and "mde_t: paired t (noncentral t)" in out and "normal approximation" in out
     assert f"(the median): mde {size['mde']:.4f}, mde_t {size['mde_t']:.4f}" in out
+    assert out.rstrip().endswith(f"note: {cli.EXACT_NOTE}")
 
 
 def test_power_exact_usage_errors_exit_2(
@@ -173,21 +177,59 @@ def test_plan_matches_allocate(csv_path: Path, capsys: pytest.CaptureFixture[str
     want = allocate(design, 2400, max_tasks=200)
     assert payload["allocation"] == json.loads(json.dumps(asdict(want)))
     assert payload["budget"] == 2400 and payload["limits"]["max_tasks"] == 200
+    assert payload["notes"] == [cli.PLAN_NOTE] and "exploratory" in cli.PLAN_NOTE
     code, out, _ = _run(argv, capsys)
     assert code == 0 and "paired t power at the normal-approximation MDE" in out
+    assert out.rstrip().endswith(f"note: {cli.PLAN_NOTE}")
     given = ["plan", "--between-var", "0.02", "--within-var", "0.4", "--budget", "3000"]
     payload = _json(given, capsys)
     assert payload["source"] == "given" and payload["input"] is None
+    assert payload["synthetic"] is False
     want = allocate(PairedDesign(0.02, 0.4), 3000)
     assert payload["allocation"] == json.loads(json.dumps(asdict(want)))
 
 
 def test_plan_errors(csv_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code, _, err = _run(["plan", str(csv_path), "--a", "a", "--b", "b", "--budget", "10"], capsys)
-    assert code == 1 and "fewer than min_tasks" in err
+    pair = ["plan", str(csv_path), "--a", "a", "--b", "b"]
+    code, _, err = _run([*pair, "--budget", "10"], capsys)
+    # allocate's keyword names come out as plan's options.
+    assert code == 1 and "fewer than --min-tasks 20" in err and "min_tasks" not in err
+    code, _, err = _run(
+        [*pair, "--budget", "2400", "--min-tasks", "30", "--max-tasks", "25"], capsys
+    )
+    assert code == 1 and "--max-tasks 25 is below --min-tasks 30" in err
     with pytest.raises(SystemExit) as exc:
         cli.main(["plan", str(csv_path), "--a", "a", "--b", "b"])  # --budget is required
     assert exc.value.code == 2
+
+
+def test_score_and_plan_exit_codes_match_the_help(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The help: 2 for a usage error that argparse or gate reports, a misused --from swebench
+    # option, --metric and --k apart, or a value power --exact cannot use; else 1.
+    pair = ["--a", "a", "--b", "b"]
+    for argv in (
+        ["score", str(csv_path), "--ambiguous", "ok"],
+        ["score", str(csv_path), "--level", "1.5"],
+        ["plan", "--budget", "100"],  # neither an input nor the variances
+        ["plan", str(csv_path), *pair, "--budget", "0"],
+        ["plan", str(csv_path), *pair, "--budget", "2400", "--power", "0.01"],
+    ):
+        code, out, err = _run(argv, capsys)
+        assert code == 1 and out == "" and "error:" in err, argv
+    for argv in (
+        ["gate", str(csv_path), "--baseline", "b", "--candidate", "a", "--ambiguous", "ok"],
+        ["power", str(csv_path), *pair, "--exact", "--power", "0.01"],
+        ["score", str(csv_path), "--instances", str(INSTANCES)],
+        ["score", str(csv_path), str(csv_path)],
+        ["plan", str(csv_path), str(csv_path), *pair, "--budget", "2400"],
+    ):
+        code, out, err = _run(argv, capsys)
+        assert code == 2 and out == "" and "error:" in err, argv
+    epilog = " ".join(cli.EPILOG.split())
+    assert "2 a usage error that argparse or gate reports" in epilog
+    assert "(score and plan included)" in epilog
 
 
 # compare --metric
@@ -248,18 +290,27 @@ def test_known_issue_n2_is_only_for_fixed_se(
     csv_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     argv = ["rank", str(csv_path), "--n-boot", "200", "--marginal"]
-    assert "known issue (N2)" in _run(argv, capsys)[2]
-    assert "N2" not in _run([*argv, "--method", "studentized"], capsys)[2]
+    code, _, err = _run(argv, capsys)
+    assert code == 0 and "known issue (N2)" in err
+    code, _, err = _run([*argv, "--method", "studentized"], capsys)
+    assert code == 0 and "N2" not in err
 
 
 def test_report_method_studentized(csv_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     argv = ["report", str(csv_path), "--n-boot", "300", "--method", "studentized"]
     code, out, _ = _run(argv, capsys)
-    assert code == 0 and "with a studentized critical value (exploratory)" in out
-    assert report.STUDENTIZED_NOTE in out
+    assert code == 0
+    assert "with a studentized critical value (rank method studentized, exploratory)." in out
+    assert report.STUDENTIZED_NOTE in out and "fixed-se)" not in out
     payload = _json(argv, capsys)
     assert payload["ranks"]["method"] == "studentized" and payload["ranks"]["exploratory"]
     assert payload["notes"] == [report.STUDENTIZED_NOTE]
+    # The default report names its method too: the preregistered fixed-se critical value.
+    code, out, _ = _run(argv[:-2], capsys)
+    assert code == 0 and "studentized" not in out
+    assert (
+        "with the preregistered fixed-standard-error critical value (rank method fixed-se)." in out
+    )
     default = _json(argv[:-2], capsys)
     assert default["ranks"]["method"] == "fixed-se" and default["notes"] == []
     text = report.confidence_report(_results(), n_boot=300, rank_method="studentized")
@@ -360,18 +411,59 @@ def test_swebench_unknown_ids_name_the_flag(
 
 def test_method_advice_becomes_a_flag_only_where_the_command_has_it() -> None:
     message = "few tasks; prefer method='{}'"
-    compare = cli.METHOD_CHOICES["compare"]
-    assert "prefer --method cluster_t" in cli._flags(message.format("cluster_t"), compare)
+    assert "prefer --method cluster_t" in cli._flags(message.format("cluster_t"), "compare")
     # compare has no --method cluster_wilson: the advice keeps its Python form there.
-    kept = cli._flags(message.format("cluster_wilson"), compare)
+    kept = cli._flags(message.format("cluster_wilson"), "compare")
     assert "prefer method='cluster_wilson'" in kept and "--method" not in kept
-    assert "prefer --method cluster_wilson" in cli._flags(
-        message.format("cluster_wilson"), cli.METHOD_CHOICES["score"]
-    )
-    assert "prefer method='cluster_t'" in cli._flags(
-        message.format("cluster_t"), cli.METHOD_CHOICES["rank"]
-    )
+    assert "prefer --method cluster_wilson" in cli._flags(message.format("cluster_wilson"), "score")
+    assert "prefer method='cluster_t'" in cli._flags(message.format("cluster_t"), "rank")
     assert "prefer method='cluster_t'" in cli._flags(message.format("cluster_t"))
+    # A validity warning's call stays Python; only its advice becomes a flag.
+    warning = "paired_difference(method='bootstrap') under-covered; prefer method='cluster_t'"
+    assert cli._flags(warning, "compare") == (
+        "paired_difference(method='bootstrap') under-covered; prefer --method cluster_t"
+    )
+    floor = "the cluster_t interval can be too narrow; method='{}' keeps a width floor."
+    assert "--method cluster_wilson keeps" in cli._flags(floor.format("cluster_wilson"), "score")
+    assert "--method mover_wilson keeps" in cli._flags(floor.format("mover_wilson"), "compare")
+    assert "method='cluster_wilson' keeps" in cli._flags(floor.format("cluster_wilson"), "compare")
+    drop = "'new' has no rows on 1 of the baseline's 40 tasks; missing='drop' leaves them out"
+    assert "; --missing drop leaves them out" in cli._flags(drop, "gate")
+    assert "missing='drop'" in cli._flags(drop, "score")  # score has no --missing
+    assert "fewer than --min-tasks 20" in cli._flags("fewer than min_tasks 20", "plan")
+    assert "fewer than min_tasks 20" in cli._flags("fewer than min_tasks 20", "power")
     assert "read_swebench(categories=...)" in cli._flags(
         "unknown results.json categories ['x']; pass categories= to map them"
     )
+
+
+def test_library_advice_reaches_the_terminal_as_flags(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "high.csv"  # synthetic rows whose pass@2 lies near 1
+    make_results(n_tasks=40, runs=3, models=("a", "b"), p=(0.97, 0.95)).frame.to_csv(
+        path, index=False
+    )
+    code, _, err = _run(["score", str(path), "--method", "cluster_t", "--pass-at", "2"], capsys)
+    assert code == 0 and "--method cluster_wilson keeps a width floor" in err
+    assert "method='" not in err
+    argv = ["compare", str(path), "--a", "a", "--b", "b", "--metric", "pass@k", "--k", "2"]
+    code, _, err = _run(argv, capsys)
+    assert code == 0 and "--method mover_wilson keeps a width floor" in err
+    assert "method='" not in err
+
+
+def test_score_and_plan_say_when_the_rows_are_synthetic(
+    csv_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    frame = _results().frame
+    frame["synthetic"] = True
+    marked = tmp_path / "marked.csv"
+    frame.to_csv(marked, index=False)
+    pair = ["--a", "a", "--b", "b", "--budget", "2400"]
+    for path, synthetic in ((marked, True), (csv_path, False)):
+        for argv in (["score", str(path)], ["plan", str(path), *pair]):
+            code, out, _ = _run(argv, capsys)
+            assert code == 0 and out.startswith(cli.SYNTHETIC_LINE) is synthetic, argv
+            assert ("Synthetic data" in out) is synthetic, argv
+            assert _json(argv, capsys)["synthetic"] is synthetic, argv

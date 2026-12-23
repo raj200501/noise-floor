@@ -2,8 +2,13 @@
 
 Every command prints text, or with ``--json`` one JSON object that also carries the warnings and
 notes printed on stderr, the evalstats version, and a description of the input. Exit codes: 0
-when a command finishes (for ``gate``, a pass), 1 for an input it cannot read or use, 2 for a
-usage error, and 3 when ``gate`` fails.
+when a command finishes (for ``gate``, a pass) and 3 when ``gate`` fails; 2 for a usage error
+that argparse or ``gate`` reports, a misuse of the ``--from swebench`` input options (several
+inputs, ``--instances``, or ``--label`` without ``--from swebench``; ``--from swebench`` without
+``--instances``; or a ``--label`` count that differs from the number of inputs), ``compare``'s
+``--metric`` and ``--k`` given apart, and a value ``power --exact`` cannot use; 1 for any other
+error: an input it cannot read or use, an unknown model, and the other checks of option values,
+in ``score`` and ``plan`` too.
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ import os
 import re
 import sys
 import warnings
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, TextIO
@@ -51,6 +56,8 @@ from evalstats.report import (
     NO_STATUS_HINT,
     OK,
     RANK_METHODS,
+    SYNTHETIC_NOTE,
+    is_synthetic,
     pair_verdicts,
     rank_cautions,
     rank_notes,
@@ -61,8 +68,11 @@ from evalstats.schema import OUTCOME, EvalResults, SchemaError
 DESCRIPTION = "Statistics for eval results: one subcommand per analysis, listed below."
 EPILOG = (
     "example: evalstats report runs.csv > report.md (run 'evalstats COMMAND --help' for the "
-    "options of a command). Exit codes: 0 when a command finishes (gate: pass); 1 an input "
-    "that cannot be read or used; 2 a usage error; 3 gate: fail."
+    "options of a command). Exit codes: 0 when a command finishes (gate: pass); 3 gate: fail; "
+    "2 a usage error that argparse or gate reports, a misuse of the --from swebench input "
+    "options, compare's --metric and --k given apart, or a value power --exact cannot use; 1 "
+    "any other error: an input that cannot be read or used, and the other checks of option "
+    "values (score and plan included)."
 )
 SUBCOMMANDS: dict[str, str] = {
     "compare": "paired comparison of two models on shared tasks",
@@ -84,7 +94,8 @@ COMPARE_METRICS = ("score", *METRICS)
 SCORE_METHODS = ("cluster_wilson", "cluster_t", "bootstrap", "bca")
 RESAMPLING = ("bootstrap", "bca")
 # The --method choices of each command: a library message's "prefer method='X'" becomes
-# "prefer --method X" only when the command accepts X.
+# "prefer --method X", and "method='X' keeps a width floor" names --method X, only when the
+# command accepts X.
 METHOD_CHOICES: dict[str, tuple[str, ...]] = {
     "compare": tuple(COMPARE_METHODS),
     "rank": RANK_METHODS,
@@ -95,6 +106,16 @@ METHOD_CHOICES: dict[str, tuple[str, ...]] = {
 GATE_SCHEMA_VERSION = 1
 EXACT_LABEL = "paired t (noncentral t)"
 NORMAL_LABEL = "normal approximation"
+SYNTHETIC_LINE = SYNTHETIC_NOTE.replace("**", "")  # as evalstats gate prints it
+EXACT_NOTE = (
+    "--exact: mde_t, the paired t test's exact MDE from evalstats.plan, is exploratory "
+    "(DECISIONS.md D-055); mde, the normal approximation, stays the default because prereg/0004 "
+    "uses it"
+)
+PLAN_NOTE = (
+    "the run-budget planner (evalstats.plan) is exploratory: no preregistered analysis uses it "
+    "(DECISIONS.md D-055)"
+)
 REPOSITORY = "https://github.com/raj200501/noise-floor"
 _MISSING_MODULES = {
     "statsmodels": (
@@ -130,8 +151,9 @@ MARGINAL_WARNING = (
 )
 GATE_EPILOG = (
     "Exit codes: 0 pass; 3 fail (the data support a regression, or with --margin they do not "
-    "show non-inferiority within it); 1 data error (an input that cannot be read or gated); 2 "
-    "usage error. A baseline task with no rows for a candidate counts as a failure unless "
+    "show non-inferiority within it); 1 data error (an input that cannot be read or gated, or "
+    "a --summary-md file that cannot be written); 2 usage error. A baseline task with no rows "
+    "for a candidate counts as a failure unless "
     "--missing says otherwise. Exploratory (DECISIONS.md D-055). In Python the gate is "
     "evalstats.gate.gate (the name evalstats.gate stays the module)."
 )
@@ -368,7 +390,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 action="append",
                 type=_positive_int,
                 metavar="K",
-                help="also pass@k, the chance that one of K runs succeeds; repeat for several K",
+                help="also pass@k, the chance that at least one of K runs succeeds; repeat for "
+                "several K",
             )
             p.add_argument(
                 "--pass-hat",
@@ -1028,6 +1051,9 @@ def cmd_power(args: argparse.Namespace) -> Result:
                 f"tasks needed for effect {args.effect:g}, {EXACT_LABEL}: "
                 + ", ".join(f"{n} at {k} runs" for k, n in exact.items())
             )
+    if args.exact:
+        payload["notes"] = [EXACT_NOTE]
+        lines.append(f"note: {EXACT_NOTE}")
     return payload, "\n".join(lines)
 
 
@@ -1051,7 +1077,9 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         if alloc.k_star is None
         else f"{alloc.k_star:.2f}"
     )
+    synthetic = results is not None and is_synthetic(results)
     lines = [
+        *([SYNTHETIC_LINE] if synthetic else []),
         f"variances {source}: between {design.between_task_var:.5f}, "
         f"within {design.within_task_var:.5f}",
         f"budget {args.budget:g} for {args.models} models (a run costs {args.cost_per_run:g}, a "
@@ -1062,6 +1090,7 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         f"paired t power at the normal-approximation MDE: {alloc.power_t:.3f}",
         f"continuous optimum of runs per task ({NORMAL_LABEL}, ignoring whole numbers and "
         f"caps): {k_star}",
+        f"note: {PLAN_NOTE}",
     ]
     payload: dict[str, Any] = {
         "allocation": asdict(alloc),
@@ -1077,6 +1106,8 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         },
         "alpha": args.alpha,
         "power": args.power,
+        "synthetic": synthetic,
+        "notes": [PLAN_NOTE],
         "input": _input(args, results),
     } | status
     return payload, "\n".join(lines)
@@ -1234,7 +1265,9 @@ def cmd_score(args: argparse.Namespace) -> Result:
     options = {"method": args.method, "level": args.level, "n_boot": args.n_boot, "seed": args.seed}
     width = max(5, *(len(m) for m in models))
     pct = f"{100 * args.level:g}%"
+    synthetic = is_synthetic(results)
     lines = [
+        *([SYNTHETIC_LINE] if synthetic else []),
         f"{_count(len(models), 'model')}; {pct} intervals ({args.method}); a score averages each "
         "task's mean outcome over the model's tasks",
         f"{'model':<{width}}  {'measure':<8} {'estimate':>8}  {'interval':<14}  {'tasks':>5}",
@@ -1279,6 +1312,7 @@ def cmd_score(args: argparse.Namespace) -> Result:
         "method": args.method,
         "level": args.level,
         "models": entries,
+        "synthetic": synthetic,
         "notes": notes,
         "input": _input(args, results),
     } | status
@@ -1335,12 +1369,13 @@ def cmd_gate(args: argparse.Namespace) -> Result:
                 fh.write(f"{lead}{render_gate(result, markdown=True)}\n")
         except OSError as exc:
             raise OSError(f"cannot write --summary-md {args.summary_md}: {exc}") from exc
-    files = [*_paths(args), *([args.instances] if args.source == "swebench" else [])]
     payload = _gate_payload(result) | {
         "schema_version": GATE_SCHEMA_VERSION,
         "input": _input(args, results),
-        "input_sha256": {path: _sha256(Path(path)) for path in files},
     }
+    if args.json:  # only JSON prints the digests; a log or job directory is read in full
+        files = [*_paths(args), *([args.instances] if args.source == "swebench" else [])]
+        payload["input_sha256"] = {path: _sha256(Path(path)) for path in files}
     return payload, render_gate(result)
 
 
@@ -1403,22 +1438,38 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], Result]] = {
 _KEYWORD = re.compile(
     r"\bpass (run_key|reward_key|value_key|model_label|on_unknown)(?:='([^']*)')?"
 )
-_PREFER = re.compile(r"\bprefer method='([^']*)'")
+# Method advice: "prefer method='X'" (validity warnings and gate refusals) and "method='X' keeps
+# a width floor" (evalstats.passk's NearBoundaryWarning).
+_METHOD_ADVICE = (
+    re.compile(r"(?<=\bprefer )method='([^']*)'"),
+    re.compile(r"\bmethod='([^']*)'(?= keeps a width floor)"),
+)
+_MISSING = re.compile(r"\bmissing='([^']*)'")  # evalstats.gate's policy for missing tasks
+# The keyword arguments of evalstats.plan.allocate that the options of plan stand for.
+_PLAN_KEYWORDS = re.compile(r"\b(cost_per_run|cost_per_task|min_tasks|max_tasks|max_runs)\b")
 
 
-def _flags(message: str, methods: Collection[str] = ()) -> str:
-    """A library message with the command's flags in place of keyword arguments.
+def _flags(message: str, command: str | None = None) -> str:
+    """A library message with ``command``'s flags in place of keyword arguments.
 
-    ``prefer method='X'`` becomes ``prefer --method X`` only when ``X`` is in ``methods``, the
-    command's ``--method`` choices; otherwise the advice keeps its Python form.
+    ``prefer method='X'`` and ``method='X' keeps a width floor`` name ``--method X`` only when
+    ``X`` is one of the command's ``--method`` choices (:data:`METHOD_CHOICES`), and
+    ``missing='X'`` names ``--missing X`` only in ``gate``, the command with that option;
+    elsewhere the advice keeps its Python form. In ``plan``, the keyword names of
+    :func:`evalstats.plan.allocate` become its options.
     """
+    methods = METHOD_CHOICES.get(command or "", ())
+    missing: tuple[str, ...] = MISSING_POLICIES if command == "gate" else ()
 
     def flag(m: re.Match[str]) -> str:
         value = f" {m.group(2)}" if m.group(2) else ""
         return f"pass --{m.group(1).replace('_', '-')}{value}"
 
     def method(m: re.Match[str]) -> str:
-        return f"prefer --method {m.group(1)}" if m.group(1) in methods else m.group(0)
+        return f"--method {m.group(1)}" if m.group(1) in methods else m.group(0)
+
+    def policy(m: re.Match[str]) -> str:
+        return f"--missing {m.group(1)}" if m.group(1) in missing else m.group(0)
 
     message = message.replace(
         "pass value_map", "map such values with read_inspect(value_map=...) in Python"
@@ -1426,7 +1477,11 @@ def _flags(message: str, methods: Collection[str] = ()) -> str:
     message = message.replace(
         "pass categories= to map them", "map them with read_swebench(categories=...) in Python"
     )
-    message = _PREFER.sub(method, message)
+    for pattern in _METHOD_ADVICE:
+        message = pattern.sub(method, message)
+    message = _MISSING.sub(policy, message)
+    if command == "plan":
+        message = _PLAN_KEYWORDS.sub(lambda m: "--" + m.group(1).replace("_", "-"), message)
     return _KEYWORD.sub(flag, message)
 
 
@@ -1460,7 +1515,6 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
     """Run the CLI and return a process exit code."""
     args = build_parser().parse_args(argv)
     prefix = f"evalstats {args.command}"
-    methods = METHOD_CHOICES.get(args.command, ())
     captured: dict[str, list[str]] = {"warning": [], "note": []}
     exit_code = 0
 
@@ -1473,7 +1527,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
         line: str | None = None,
     ) -> None:
         kind = "note" if issubclass(category, _Note) else "warning"
-        text = _flags(str(message), methods)
+        text = _flags(str(message), args.command)
         captured[kind].append(text)
         _to_stderr(f"{prefix}: {kind}: {text}")
 
@@ -1507,7 +1561,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
         except (SchemaError, ValueError, OSError) as exc:
             # 2 for a usage error (the gate's own included), 1 for data that cannot be used.
             code = EXIT_USAGE_ERROR if isinstance(exc, UsageError) else exit_code_for(exc)
-            return fail(_flags(str(exc), methods), code)
+            return fail(_flags(str(exc), args.command), code)
         except Exception as exc:
             if type(exc).__name__ != "RRuntimeError":  # rpy2's, which subclasses Exception
                 raise

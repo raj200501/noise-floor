@@ -246,8 +246,7 @@ def test_one_custom_agent_is_not_reported_as_two(tmp_path: Path) -> None:
 def test_messages_name_what_the_cli_can_pass(
     csv_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    methods = cli.METHOD_CHOICES["compare"]
-    assert "prefer --method cluster_t" in cli._flags("...; prefer method='cluster_t'", methods)
+    assert "prefer --method cluster_t" in cli._flags("...; prefer method='cluster_t'", "compare")
     assert "read_inspect(value_map=...)" in cli._flags("cannot convert 'X'; pass value_map")
     with pytest.raises(SystemExit):
         cli.main(["rank", str(csv_path), "--n-boot", "abc"])

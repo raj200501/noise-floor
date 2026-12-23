@@ -7,7 +7,8 @@ simultaneous rank interval, each adjacent ordering with its paired interval and 
 data support it, and a caution wherever two of these verdicts disagree. The rank intervals use
 the preregistered fixed-standard-error critical value of :func:`evalstats.rank_confidence` by
 default, or with ``rank_method="studentized"`` the exploratory critical value of
-:func:`evalstats.rank_confidence_studentized` (DECISIONS.md D-051), and the report says which.
+:func:`evalstats.rank_confidence_studentized` (DECISIONS.md D-051), and the report names the
+method it used.
 When the rows carry a ``status`` column (the harness adapters in :mod:`evalstats.adapters` add
 one), a section bounds each score over every way of scoring runs that ended in timeouts,
 infrastructure errors, or flags, and names, with their counts, the statuses that are neither
@@ -429,8 +430,8 @@ def render_report(
     ``synthetic=True`` adds a line saying that the rows are synthetic, not model results.
     ``other_statuses`` (see :func:`other_statuses`) names the statuses the bounds do not cover,
     and ``provenance`` (see :func:`provenance`) adds the line describing the input.
-    ``rank_method`` names the method that produced ``ranks`` (one of :data:`RANK_METHODS`); with
-    ``studentized`` the report says that the method is exploratory.
+    ``rank_method`` names the method that produced ``ranks`` (one of :data:`RANK_METHODS`); the
+    report names it too, and with ``studentized`` says that the method is exploratory.
     """
     _check_rank_method(rank_method)
     pct = _pct(ranks.level)
@@ -439,7 +440,9 @@ def render_report(
         f" ({_count(ranks.dropped_tasks, 'other task')} left out)" if ranks.dropped_tasks else ""
     )
     critical = (
-        ", with a studentized critical value (exploratory)" if rank_method == "studentized" else ""
+        ", with a studentized critical value (rank method studentized, exploratory)"
+        if rank_method == "studentized"
+        else ", with the preregistered fixed-standard-error critical value (rank method fixed-se)"
     )
     lines = _header(title, synthetic, provenance)
     lines += [
