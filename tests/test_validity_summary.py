@@ -100,7 +100,9 @@ def test_banked_summaries_are_current() -> None:
 
 
 def _g6_source(datasets: list[dict[str, object]]) -> dict[str, object]:
-    return {"prereg": "p", "nominal": 0.95, "failed_fits": 1, "datasets": datasets}
+    """A G6 source as noisefloor.recovery banks one: failed_fits counts datasets with an error."""
+    failed = sum(1 for d in datasets if d.get("error"))
+    return {"prereg": "p", "nominal": 0.95, "failed_fits": failed, "datasets": datasets}
 
 
 def test_g6_rows_are_recomputed_with_the_bank_s_definitions() -> None:
@@ -122,12 +124,49 @@ def test_g6_rows_are_recomputed_with_the_bank_s_definitions() -> None:
             assert abs(row[key] - want[key]) <= 1e-12, (row["component"], key)
 
 
+def test_g6_failed_fits_is_recounted_from_the_datasets_not_copied() -> None:
+    # noisefloor.recovery banks failed_fits as the number of datasets with an error that is not
+    # empty, and G6 counts it the same way; G6 holds each dataset's error to its raw row, but not
+    # the top-level count, so the summary must not copy it (review B4).
+    rows = [_dataset(i, True) for i in range(200)]
+    for i, error in enumerate(["synthetic fit error", None, "", "another synthetic error"]):
+        rows[i]["error"] = error
+    stated = {**_g6_source(rows), "failed_fits": 7}  # a hand edit of the top-level count alone
+    summary = vs.g6_summary(stated)
+    assert summary["failed_fits"] == 2
+    title = vs.g6_table(summary).splitlines()[0]
+    assert title.startswith("Synthetic data: G6 planted-component recovery (prereg 0006), 2 failed")
+    assert vs.g6_summary({**stated, "datasets": rows[4:]})["failed_fits"] == 0
+
+
+def test_check_fails_on_a_summary_that_shows_a_stated_failed_fits_the_datasets_do_not_give(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The construction that showed the gap: recovery.json says 7 failed fits while none of its
+    # 200 datasets has an error, and the summaries show 7, as a build that copied the count
+    # wrote them. A fresh build recounts 0, so both outputs are stale.
+    rows = [_dataset(i, True) for i in range(200)]
+    _write(tmp_path, vs.G6_SOURCE, json.dumps({**_g6_source(rows), "failed_fits": 7}))
+    texts = vs.build(tmp_path)
+    assert json.loads(texts[vs.G6_OUT])["failed_fits"] == 0
+    copied = {
+        vs.G6_OUT: texts[vs.G6_OUT].replace('"failed_fits": 0', '"failed_fits": 7'),
+        vs.G6_TXT: texts[vs.G6_TXT].replace(", 0 failed fits,", ", 7 failed fits,"),
+    }
+    for path, text in copied.items():
+        assert text != texts[path]
+        _write(tmp_path, path, text)
+    code, lines = _run(tmp_path, capsys, "--check")
+    assert code == 1 and lines == [f"VALIDITY-SUMMARY: FAIL {vs.G6_OUT}, {vs.G6_TXT}"]
+
+
 def test_text_tables_have_one_line_per_row_and_mark_failures() -> None:
     e0 = vs.e0_summary({"cells": [_cell("A", 1900), _cell("B-long-name", 1840)]}, {"A"})
     table = vs.e0_table(e0).splitlines()
     assert table[0].startswith("Synthetic data: E0 part 2") and len(table) == 4
     assert table[2].split()[-2:] == ["pass", "yes"] and table[3].split()[-2:] == ["FAIL", "no"]
     good = [_dataset(i, True) for i in range(170)] + [_dataset(170 + i, False) for i in range(30)]
+    good[0]["error"] = "synthetic fit error"
     g6 = vs.g6_table(vs.g6_summary(_g6_source(good))).splitlines()
     assert g6[0].startswith("Synthetic data: G6") and "1 failed fits" in g6[0]
     assert len(g6) == 3 and "FAIL" in g6[2].split() and "+0.1000" in g6[2].split()

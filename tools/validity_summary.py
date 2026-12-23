@@ -15,10 +15,13 @@ Derived from banked artifacts only (rule 1), with the coverage rule and hit test
 Both outputs are lists that claims can count with ``where`` (docs/INTEGRITY.md). The G6 rows'
 coverage, bias with its count of estimates, missing intervals, mean width, and share above
 zero are recomputed here from the datasets, with the definitions of
-``noisefloor.recovery.coverage_summary``, so G10's rebuild checks them too. Each summary also
-gets a fixed-width text table (``artifacts/e0/summary-0005.txt``, ``artifacts/g6/summary.txt``,
-one line per row) that the report can show as a ``text from=`` block, which claimcheck holds
-equal to the file. Every row is synthetic (rule 4): these studies simulate their data.
+``noisefloor.recovery.coverage_summary``, and so is the count of failed fits (the datasets with
+an error, as ``noisefloor.recovery`` counts them), so G10's rebuild checks them too. None is
+copied from the source's own ``failed_fits``, ``bias``, or ``coverage`` fields: G6 holds each
+dataset to its raw row, but not every one of those fields. Each summary also gets a fixed-width
+text table (``artifacts/e0/summary-0005.txt``, ``artifacts/g6/summary.txt``, one line per row)
+that the report can show as a ``text from=`` block, which claimcheck holds equal to the file.
+Every row is synthetic (rule 4): these studies simulate their data.
 
 Usage: ``python tools/validity_summary.py`` writes the outputs of every banked source.
 ``--check`` writes nothing and fails (exit 1) if an output of a banked source is missing or
@@ -137,9 +140,16 @@ def g6_summary(source: dict[str, Any]) -> dict[str, Any]:
         "synthetic": True,
         "generator": "tools/validity_summary.py",
         "prereg": source.get("prereg"),
-        "failed_fits": source.get("failed_fits"),
+        # Recounted, not copied: the source's own failed_fits is a count of its datasets that
+        # G6 does not hold, while G6 holds each dataset's error to its raw row.
+        "failed_fits": g6_failed_fits(datasets),
         "components": rows,
     }
+
+
+def g6_failed_fits(datasets: Sequence[dict[str, Any]]) -> int:
+    """Datasets whose fit raised an error: ``failed_fits`` as noisefloor.recovery banks it."""
+    return sum(1 for d in datasets if d.get("error"))
 
 
 def _num(value: Any, fmt: str) -> str:
