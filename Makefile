@@ -25,7 +25,8 @@ help:
 	@echo "  reproduce      recompute E2 from the pinned snapshots and check the derived files"
 	@echo "  verify         reproduce, crosscheck, claimcheck, freshness, citecheck, prereg-verify,"
 	@echo "                 secrets-scan"
-	@echo "  crosscheck     the E0 checks of the Python backends against R's lme4 (or statsmodels)"
+	@echo "  crosscheck     the E0 cross-checks against R's lme4 and statsmodels (SKIPPED without"
+	@echo "                 R, lme4, and rpy2)"
 	@echo "  claimcheck     every number in README.md and docs/REPORT.md is a registered claim"
 	@echo "  freshness      every claimed number equals what its artifact says now"
 	@echo "  citecheck      the banked reference checks in artifacts/citecheck.json hold"
@@ -111,7 +112,8 @@ reproduce:
 	@echo "  method-pilot, and E0 validity summaries; the reference list"
 	@echo "  not rerun: the E0 coverage simulations and the E1 study"
 
-# The E0 cross-checks need statsmodels (a dev dependency) or R, so they are not in reproduce.
+# The E0 cross-checks need statsmodels (a dev dependency), R with lme4, and rpy2; where any is
+# missing they print SKIPPED and exit 0. reproduce needs only the runtime dependencies.
 crosscheck:
 	$(RUN) python -m noisefloor.e0_crosscheck --check
 
