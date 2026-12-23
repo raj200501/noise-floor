@@ -189,6 +189,20 @@ def test_plan_matches_allocate(csv_path: Path, capsys: pytest.CaptureFixture[str
     assert payload["allocation"] == json.loads(json.dumps(asdict(want)))
 
 
+def test_plan_notes_when_it_assumes_more_tasks_than_the_input_has(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["plan", str(csv_path), "--a", "a", "--b", "b", "--budget", "24000"]
+    payload = _json(argv, capsys)
+    assert payload["allocation"]["tasks"] > 40  # the input has 40 shared tasks
+    note = "the input has 40 shared tasks and this plan assumes more can be added"
+    assert payload["notes"][0] == cli.PLAN_NOTE and payload["notes"][1].startswith(note)
+    code, out, _ = _run(argv, capsys)
+    assert code == 0 and "pass --max-tasks 40 to stay within them" in out
+    capped = _json([*argv, "--max-tasks", "40"], capsys)
+    assert capped["allocation"]["tasks"] <= 40 and capped["notes"] == [cli.PLAN_NOTE]
+
+
 def test_plan_errors(csv_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     pair = ["plan", str(csv_path), "--a", "a", "--b", "b"]
     code, _, err = _run([*pair, "--budget", "10"], capsys)

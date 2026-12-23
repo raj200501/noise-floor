@@ -16,5 +16,6 @@ print("Synthetic data (planted effects), not model results.")
 design = design_from_results(results, results.models[0], results.models[1])
 for n_tasks in (100, 300, 1000):
     for runs in (1, 5):
-        print(f"{n_tasks:>5} tasks, {runs} runs per task: MDE {mde(design, n_tasks, runs):.3f}")
+        label = f"{runs} run{'s' if runs != 1 else ''} per task"
+        print(f"{n_tasks:>5} tasks, {label}: MDE {mde(design, n_tasks, runs):.3f}")
 print("tasks needed for a 0.05 gap at 3 runs:", tasks_needed(0.05, design, runs_per_task=3))

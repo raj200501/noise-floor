@@ -1086,6 +1086,14 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         else f"{alloc.k_star:.2f}"
     )
     synthetic = results is not None and is_synthetic(results)
+    notes = [PLAN_NOTE]
+    if results is not None and args.max_tasks is None:
+        have = len(results.paired(args.a, args.b).tasks)
+        if alloc.tasks > have:
+            notes.append(
+                f"the input has {_count(have, 'shared task')} and this plan assumes more can be "
+                f"added; pass --max-tasks {have} to stay within them"
+            )
     lines = [
         *([SYNTHETIC_LINE] if synthetic else []),
         f"variances {source}: between {design.between_task_var:.5f}, "
@@ -1098,7 +1106,7 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         f"paired t power at the normal-approximation MDE: {alloc.power_t:.3f}",
         f"continuous optimum of runs per task ({NORMAL_LABEL}, ignoring whole numbers and "
         f"caps): {k_star}",
-        f"note: {PLAN_NOTE}",
+        *[f"note: {note}" for note in notes],
     ]
     payload: dict[str, Any] = {
         "allocation": asdict(alloc),
@@ -1115,7 +1123,7 @@ def cmd_plan(args: argparse.Namespace) -> Result:
         "alpha": args.alpha,
         "power": args.power,
         "synthetic": synthetic,
-        "notes": [PLAN_NOTE],
+        "notes": notes,
         "input": _input(args, results),
     } | status
     return payload, "\n".join(lines)
