@@ -157,7 +157,9 @@ def studentized_t(scores: FloatArray, counts: IntArray) -> FloatArray:
     """Studentized deviations ``t*[b, j, k]`` for each row of resample ``counts`` (B x T)."""
     prep = _setup(scores)
     counts = np.asarray(counts, dtype=np.int64)
-    return np.abs(np.concatenate(list(_pieces(prep, counts)), axis=0))
+    # Annotated: NumPy 2.4's stubs (the version locked for Python 3.11) type this as Any.
+    t_star: FloatArray = np.abs(np.concatenate(list(_pieces(prep, counts)), axis=0))
+    return t_star
 
 
 def studentized_draws(scores: FloatArray, n_boot: int, rng: np.random.Generator) -> FloatArray:
