@@ -258,12 +258,12 @@ Each safeguard below comes with the command or the record that shows it:
   comparisons, Wilson and cluster-robust intervals, bootstrap and mixed-model (GLMM) variance
   components, power and minimum detectable effects, simultaneous rank-confidence sets, and
   policy-sensitivity bounds for runs whose outcome is ambiguous (timeouts, infrastructure errors).
-  It reads Inspect AI, Harbor, and SWE-bench outputs as well as plain tables. It ships the list
-  of designs where an interval method failed its E0 coverage check and emits
+  It reads Inspect AI, Harbor, and SWE-bench outputs as well as plain tables. It ships the list of
+  designs where an interval method failed its E0 coverage check and emits
   `UnsupportedDesignWarning` on any design at least that small; a method or design that no banked
-  cell covers raises no warning, so no warning is not evidence of coverage. The cells
-  for the GLMM and Wilson intervals (E0's second part) ran part way and are paused, with nothing
-  banked yet, and the interval behind E3's sampling-error counts has no coverage cell of its own.
+  cell covers raises no warning, so no warning is not evidence of coverage. The cells for the GLMM
+  and Wilson intervals (E0's second part) have run part way, with nothing banked yet, and the
+  interval behind E3's sampling-error counts has no coverage cell of its own.
 - **Confidence reports for public leaderboards** (experiments E2 and E3): each submission's score
   with an interval, every adjacent ordering tested on shared tasks, simultaneous rank intervals,
   and how the ranking moves when ambiguous runs are scored differently.
@@ -411,9 +411,9 @@ secrets scan) on every push to main.
 **Next.**
 
 1. *Validation of E1's analysis.* E0's second part (coverage of the GLMM and Wilson intervals at
-   E1's design) ran part way and is paused; the G6 planted-component recovery study has all its
-   rows. Every raw row is committed, and neither study is banked or reported until E0's second
-   part finishes.
+   E1's design) has resumed and is part way through; the G6 planted-component recovery study has
+   all its rows. Every finished raw row is committed, and neither study is banked or reported until
+   E0's second part finishes.
 2. *The E1 factorial study.* Its local arm starts once both validation studies pass, on the pinned
    llama-server build (or under a frozen amendment of [`prereg/0004`](prereg/0004-e1-factorial.md)
    that replaces the pin, reported as a deviation). Its Claude slice runs on Raj's machine, and G7

@@ -110,8 +110,9 @@ reproduce:
 	$(RUN_MIN) python tools/readme_excerpt.py --check
 	@echo "REPRODUCE: PASS"
 	@echo "  re-derived: each board's E2 results.json (its q3 bounds included) from the pinned"
-	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, validation,"
-	@echo "  method-pilot, and E0 validity summaries; the reference list"
+	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, method-pilot, and"
+	@echo "  E0 validity summaries, and any banked validation summary; the reference list and"
+	@echo "  the README quickstart excerpt"
 	@echo "  not rerun: the E0 coverage simulations and the E1 study"
 
 # The E0 cross-checks need statsmodels (a dev dependency), R with lme4, and rpy2; where any is

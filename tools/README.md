@@ -33,6 +33,9 @@ the figures, the leaderboard reports, and the derived summaries, writing nothing
   on a summary whose source is not banked, and writing refuses while one exists.
 - `refdoc.py` (`make refdoc`): writes docs/REFERENCES.md from the banked citation record; with
   `--check`, which `make reproduce` runs, it fails if the file is not current.
+- `readme_excerpt.py`: writes artifacts/demo/readme-excerpt.txt, the part of `evalstats report`'s
+  output on the demo fixture that the README quotes; with `--check`, which `make reproduce` runs,
+  it writes nothing and fails if the README's excerpt is not current.
 
 See docs/INTEGRITY.md for how the integrity checks work.
 

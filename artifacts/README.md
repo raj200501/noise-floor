@@ -38,6 +38,9 @@ Provenance differs from file to file; each kind of file records what is listed h
   the configuration hash, the model repository, revision, file, and SHA-256, the runtime, the
   platform, and the sandbox. `pilot/e1-dry-batches.jsonl` lists the dry run's batches and has no
   such block.
+- `demo/readme-excerpt.txt` (synthetic data): an abridged `evalstats report` run on
+  fixtures/demo/synthetic_results.csv, written by tools/readme_excerpt.py; `make reproduce`
+  checks that it is current.
 - `citecheck.json`: for each reference, the retrieval date, the final URL, the page title, and
   the SHA-256 of the content seen. `review/latest.json`: the latest release review's verdict and
   the commit it reviewed.

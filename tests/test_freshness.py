@@ -67,8 +67,8 @@ DEFS: list[dict[str, Any]] = [
 ]
 README = """# noise-floor
 
-Task share <!-- claim:e1.vc.task -->0.31 from <!-- claim:e1.vc.task.ci -->3 fields, over
-<!-- claim:e1.runs -->1,200 runs with success rate <!-- claim:e1.rate -->25.0%.
+Task share <!-- claim:e1.vc.task -->0.31 from <!-- claim:e1.vc.task.ci -->3 fields,
+over <!-- claim:e1.runs -->1,200 runs with success rate <!-- claim:e1.rate -->25.0%.
 """
 REPORT = """# Report
 

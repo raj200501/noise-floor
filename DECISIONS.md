@@ -1698,8 +1698,8 @@ are the contract readings behind the fixes:
    recounts its failed fits from the datasets instead of copying the source's count, and G6
    requires the banked count to equal the number of datasets with an error.
 5. `make verify` ends with `VERIFY: PASS except the E0 cross-checks, skipped (<why>)` when a
-   step was skipped, instead of a bare PASS (N26). `make reproduce` names the validation
-   summaries as re-derived only when one is banked.
+   step was skipped, instead of a bare PASS (N26). `make reproduce` says it re-derives any
+   banked validation summary, instead of naming the validation summaries while none is banked.
 
 ## D-063 2026-12-23 The README's figures
 

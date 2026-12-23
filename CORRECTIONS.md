@@ -23,6 +23,19 @@ Dated entries for every changed or withdrawn claim, newest first.
   the brief allows reaches 150 Claude-tier runs before the slice's preregistered end; only a
   dated amendment of prereg/0004 that moves the end date can, reported as a deviation, and
   otherwise G7 is reported as failing. No banked number changed.
+- Changed (D-051, STATS-1, STATS-2, D-052, REPRO-3, ENG-01): README.md said that rank
+  intervals come from a task bootstrap of the largest studentized deviation over all pairwise
+  gaps, so they hold for every entry at once; it now says that each gap is divided by its
+  standard error in the original sample and that the intervals are built to hold at once, and
+  its safeguards add that the E0 rank cells check rank coverage but not the critical value.
+  README.md said that `make reproduce` rebuilds every E2 and E3 result; it now says that
+  reproduce re-derives each board's E2 results with their E3 bounds, does not rerun the E0
+  coverage simulations or E1, and names the configuration where byte equality was checked.
+  README.md offered the glmm extra or R with lme4 as interchangeable GLMM backends; it now says
+  that the statsmodels fallback gives approximate variational-Bayes intervals with no coverage
+  check, which can be far narrower than lme4's profile intervals. README.md's headline on
+  SWE-bench Verified now says that the leader's margin is a per-pair reading. No banked number
+  changed.
 - Corrected (D-010, D-019, D-049, D-059 item 4): SECURITY.md said that agents run in Docker with
   `--network none` when available, otherwise in an OS sandbox that blocks network access and
   confines writes to the workspace. There is no Docker path (D-010), and Claude Code subject runs

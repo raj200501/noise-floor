@@ -89,13 +89,15 @@ Put the marker immediately before the number. It does not render. In this illust
 
 ```markdown
 Task variance share was <!-- claim:example.vc.task -->0.31 (interval
-<!-- claim:example.vc.task.lo -->0.12 to <!-- claim:example.vc.task.hi -->0.47).
+from <!-- claim:example.vc.task.lo -->0.12 to <!-- claim:example.vc.task.hi -->0.47).
 ```
 
 - The rendered text after the marker must start with the claim's value exactly. Signs, percent
   signs, and thousands separators belong in the value (`-0.04`, `31.2%`, `1,042`).
 - Put the marker inside emphasis (`**<!-- claim:x -->0.31**`), not outside it.
 - Separate adjacent numbers with a space or a word (`0.12 to 0.47`).
+- Never start a line with a marker (after indentation, `>`, or a list marker): CommonMark reads
+  that line as raw HTML, and claimcheck fails it; put a word before the marker.
 - A block of program output can be banked as a file and shown verbatim: a fence whose info
   string is `text from=artifacts/<file>` must equal that file, and its numbers are then covered.
 
@@ -147,8 +149,9 @@ network and calls no model.
 
 - `make reproduce` recomputes each board's E2 results (their q3 bounds included) from the
   pinned snapshots and checks the figures, the leaderboard reports, the reference list
-  (docs/REFERENCES.md), and the derived summaries (the noise floor, the validation summaries,
-  the method pilots, and the E0 validity outputs), then lists what it re-derived.
+  (docs/REFERENCES.md), the README's quickstart excerpt, and the derived summaries (the noise
+  floor, any banked validation summary, the method pilots, and the E0 validity outputs), then
+  lists what it re-derived.
   It does not rerun the E0 coverage simulations or the E1 study; ship-check's G5 to G7 check
   their banked rows instead.
 - `make crosscheck` reruns the E0 cross-checks, which compare evalstats with reference
