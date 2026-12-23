@@ -66,8 +66,9 @@ library versions, make up the hash of the analysis code that G6 and E0 part 2, t
 validate E1's analysis, ran (`noisefloor.provenance.analysis_code`). The preregistered E1
 analysis, its `--verify`, and the post-E1 check run only under that hash; other analysis code is
 refused unless a frozen amendment of `prereg/0004-e1-factorial.md` allows it, which is reported
-as a deviation, and the final ship-check recomputes the analysis under the same pin. The pin has
-no end date. Some of the pinned files are library modules in `src/evalstats`. So a pull request
+as a deviation, and the final ship-check recomputes the analysis under the same pin. The pin lasts
+until the E1 analysis is banked; it has no calendar date, because E1's timing is open. Some of the
+pinned files are library modules in `src/evalstats`. So a pull request
 that changes a pinned file or `uv.lock`, a dependency update included, waits. Open an issue
 first for anything that touches them. While a study runs, a change anywhere under `src/` can
 also wait (`prereg/0005-e0-glmm-cells.md` and DECISIONS.md D-047 item 3 for E0 part 2, D-048

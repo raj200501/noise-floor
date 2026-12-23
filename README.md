@@ -17,8 +17,9 @@ A preregistered factorial study of how much of agent success comes from the mode
 design with no results yet.
 
 **On the public Terminal-Bench 2.0 leaderboard, the data separate only <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65
-adjacent pairs, and <!-- claim:e2.tb2.first -->15 of its <!-- claim:e2.tb2.entries -->66 entries could rank first.** A pair (two entries next
-to each other in the ranking) is separated when its own paired 95% interval excludes zero; an
+adjacent pairs, both at the bottom of the board, and <!-- claim:e2.tb2.first -->15 of its <!-- claim:e2.tb2.entries -->66 entries could rank first.** A
+pair (two entries next to each other in the ranking) is separated, and its ordering supported,
+when its own paired 95% interval excludes zero; an
 entry could rank first when its simultaneous 95% rank interval, built to hold for all entries at
 once, includes first place. The top two differ by <!-- claim:e2.tb2.top.diff -->+0.018 in task success rate (95% paired CI
 [<!-- claim:e2.tb2.top.lo -->-0.041, <!-- claim:e2.tb2.top.hi -->+0.077]), so their order is not statistically supported.
@@ -28,7 +29,8 @@ once, includes first place. The top two differ by <!-- claim:e2.tb2.top.diff -->
 Gray rows cross zero, so the data do not support that ordering; orange rows are the separated
 pairs. The [full figure](docs/figures/e2-tb2-gaps.svg) labels every pair.
 
-Where a pair's own interval excludes zero, the analysis says so: on SWE-bench Verified, <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31
+Where a pair's own interval excludes zero, the analysis says so: on Epoch AI's SWE-bench Verified
+runs, <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31
 adjacent pairs are separated, among them the leader's margin over second (<!-- claim:e2.epoch.top.diff -->+0.041, 95% paired
 CI [<!-- claim:e2.epoch.top.lo -->+0.010, <!-- claim:e2.epoch.top.hi -->+0.073]). That is a per-pair reading; the simultaneous rank intervals still
 leave <!-- claim:e2.epoch.first -->4 entries that could rank first.
@@ -39,8 +41,9 @@ leave <!-- claim:e2.epoch.first -->4 entries that could rank first.
 | [SWE-bench Verified (Epoch AI)](docs/leaderboards/epoch-swebench.md): <!-- claim:e2.epoch.entries -->32 entries, <!-- claim:e2.epoch.tasks -->454 tasks | <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31 | <!-- claim:e2.epoch.first -->4 | <!-- claim:e2.epoch.rankwidth -->21 ranks |
 
 Pairs are separated when their paired, task-clustered 95% interval excludes zero; rank intervals
-are simultaneous 95% intervals from a task bootstrap on the tasks every entry attempted (the task
-counts above). Every column follows a plan frozen before any interval, ordering test, or rank set was
+are simultaneous 95% intervals from a task bootstrap on the tasks where every entry has a scored
+run (the task counts above). Both boards are snapshots retrieved 2026-11-04 and pinned by hash
+([docs/DATA.md](docs/DATA.md)). Every column follows a plan frozen before any interval, ordering test, or rank set was
 computed ([`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), amended for SWE-bench
 Verified by [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md)); [Key
 results](#key-results) adds exploratory columns, among them the smallest gap each board's design
@@ -70,7 +73,7 @@ evalstats report fixtures/demo/synthetic_results.csv
 ```
 
 The report gives each entry's simultaneous rank interval and tests every adjacent ordering on the
-tasks every entry attempted. Part of what it prints:
+tasks every entry has. Part of what it prints:
 
 ```text from=artifacts/demo/readme-excerpt.txt
 **Synthetic data.** The rows are marked synthetic; these are not model results.
@@ -258,7 +261,8 @@ Each safeguard below comes with the command or the record that shows it:
   [hidden marker](docs/INTEGRITY.md) that ties it to a [banked artifact](artifacts/claims.json):
   in the source, the top two's gap above is preceded by `<!-- claim:e2.tb2.top.diff -->`, and the
   registry maps that id to `/sets/primary/q1/pairs/0/difference` in
-  `artifacts/e2/tb2/results.json`. `make claimcheck` and `make freshness` fail if any number
+  [`artifacts/e2/tb2/results.json`](artifacts/e2/tb2/results.json). `make claimcheck` and
+  `make freshness` fail if any number
   drifts from its artifact.
 - *Intervals tested before use.* The score, paired, and rank intervals behind E2 and the
   per-entry bounds behind E3 were checked for coverage by simulation at both boards' designs (E0,
@@ -279,7 +283,8 @@ Each safeguard below comes with the command or the record that shows it:
   warning an error in a pipeline, import it from the package:
   `warnings.filterwarnings("error", category=evalstats.UnsupportedDesignWarning)`.
 - *Results recomputed from pinned data.* `make reproduce` re-derives each board's E2 results, E3's
-  bounds included, from hash-pinned snapshots and fails if any result, figure, or report differs.
+  bounds included, from hash-pinned snapshots and fails if any result, figure, or report differs
+  (byte for byte where it was checked; [Reproduce](#reproduce) gives the one platform caveat).
 - *Unflattering findings published too.* Every failing coverage cell, every review finding and
   what was done about it, and every changed claim are on record
   ([docs/REVIEW_LOG.md](docs/REVIEW_LOG.md), [CORRECTIONS.md](CORRECTIONS.md)).
@@ -336,7 +341,8 @@ Relative to the work under [Related work](#related-work), evalstats and this rep
 ## How this was built
 
 Raj Kashikar built this with Claude Code working as an autonomous research engineer from a
-written brief ([docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md), kept unedited and hash-pinned), under
+written brief ([docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md), the kickoff prompt and the repository's
+first README, kept unedited and hash-pinned), under
 rules the repository enforces on itself: no hand-typed result numbers, preregistration before
 confirmatory data, failures published beside successes, and no paid compute. Some of its
 integrity tooling is adapted from the author's earlier raise-v1 repository
@@ -385,7 +391,7 @@ flowchart TD
 The unit of inference is the task. Two agents scored on the same tasks are compared task by
 task, and the interval is clustered on tasks, because tasks, not runs, are the scarce sample:
 repeated runs of one task are correlated, and treating them as independent overstates
-precision. A gap counts as resolved only when that paired interval excludes zero. Rank intervals
+precision. A gap counts as separated only when that paired interval excludes zero. Rank intervals
 come from a task bootstrap of the largest deviation over all pairwise gaps, each divided by its
 standard error in the original sample; they are built to hold for every entry at once. Because
 every resample reuses those standard errors, the critical value leaves out their sampling error,
@@ -420,10 +426,10 @@ confirmatory data existed, it fixed:
 and Wilson intervals at E1's design, gate G5) and G6 (recovery of planted variance components)
 both pass; [Status and roadmap](#status-and-roadmap) says where they stand.
 
-**The Claude slice has not run.** Its runs happen only on the author's own machine, following
-the [runbook in docs/PLAN.md](docs/PLAN.md#claude-arm-on-rajs-machine-g7), because the hosted
-environment where this repository is built blocks paid model calls by design. The slice
-starts no run after its preregistered end date, and no cap the brief allows can reach the
+**The Claude slice has not run.** Its runs happen only on the author's own machine, following the
+[runbook in docs/PLAN.md](docs/PLAN.md#claude-arm-on-rajs-machine-g7), because the hosted
+environment where this repository is built blocks paid model calls by design. The slice starts no
+run after its preregistered end, 2026-12-26 04:21:42 UTC, and no cap the brief allows can reach the
 Claude-tier run count that G7, the factorial-study gate, requires before then (`D-057`). Only a
 dated amendment of `prereg/0004` that moves the end date could, and it would be reported as a
 deviation; otherwise G7 will be reported as failing.
@@ -432,6 +438,8 @@ deviation; otherwise G7 will be reported as failing.
 no results, and nothing here presents any.
 
 ## Status and roadmap
+
+Status as of 2026-12-23.
 
 **Shipped.** evalstats, as a library with readers for Inspect AI, Harbor, and SWE-bench outputs
 and a CLI that reads results tables and all three; confidence reports for both reanalyzed
@@ -458,9 +466,10 @@ the secrets scan, and the claim, freshness, and preregistration checks) on every
    ([E1](#e1-the-preregistered-factorial-study)). E1 has no results until both arms end.
 
 The gates that depend on this work (G5 and G6 for the validity of E1's analysis, G7 for the
-factorial study, G8 for the E3 bounds on it, and G12 for the review of the finished study) fail
-until it is done. [STATUS.md](STATUS.md#gates) has the live table of the fourteen gates that
-`make ship-check` checks on a fresh clone, and [docs/GATES.md](docs/GATES.md) defines them.
+factorial study, and G8 for the E3 bounds on it) fail until it is done, and the independent
+review (G12) is repeated on the finished work. [STATUS.md](STATUS.md#gates) has the live table
+of the fourteen gates that `make ship-check` checks on a fresh clone, with the latest review's
+verdict, and [docs/GATES.md](docs/GATES.md) defines them.
 
 ## Reproduce
 
@@ -539,6 +548,7 @@ Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the
 | [tests](tests) | the test suite, with mutation cases for the integrity tools |
 | [fixtures](fixtures) | the synthetic demo fixture |
 | [outbound](outbound) | drafts for Raj to review and send; nothing is sent from here |
+| [.claude](.claude) | the build agent's loop prompt and its reviewer and citation-checker subagents, which write `artifacts/review/latest.json` and `artifacts/citecheck.json` |
 | [STATUS.md](STATUS.md#gates) | the live gate table, open items, and next actions |
 | [DECISIONS.md](DECISIONS.md) | every assumption and interpretation, recorded before acting on it |
 | [CORRECTIONS.md](CORRECTIONS.md) | a dated entry for every changed or withdrawn claim |
@@ -581,11 +591,13 @@ lists them with their retrieval dates.
 - [tinyBenchmarks: evaluating LLMs with fewer examples](https://arxiv.org/abs/2402.14992) (Polo and others): picks small evaluation sets for static benchmarks by item response theory
 - [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374) (Chen and others): an unbiased estimator of pass@k, the chance that at least one of k samples passes a problem's unit tests, from n samples per problem with n at least k (the paper credits the metric to earlier work by Kulal and others)
 - [τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains](https://arxiv.org/abs/2406.12045) (Yao and others): proposes pass^k, a measure of reliability over repeated trials of the same task, with a benchmark of tool-using agents in simulated user conversations
-- [Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces](https://arxiv.org/abs/2601.11868) and [SWE-bench](https://arxiv.org/abs/2310.06770), the benchmarks reanalyzed here
+- [Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces](https://arxiv.org/abs/2601.11868) and [SWE-bench](https://arxiv.org/abs/2310.06770), the papers behind the two boards reanalyzed here
 
 </details>
 
 ## Citation and license
 
-Cite with [CITATION.cff](CITATION.cff). Code under the [MIT License](LICENSE); leaderboard data
-under their own licenses ([docs/DATA.md](docs/DATA.md)).
+Cite with [CITATION.cff](CITATION.cff), giving the commit you used. Code under the
+[MIT License](LICENSE), except the integrity tools adapted from raise-v1 under Apache-2.0
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); the evalstats package is MIT throughout.
+Leaderboard data are under their own licenses ([docs/DATA.md](docs/DATA.md)).

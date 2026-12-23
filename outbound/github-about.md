@@ -24,6 +24,10 @@ above keeps numbers out of it.
 ## Settings
 
 - Keep issues enabled: CONTRIBUTING.md and the package metadata link to them.
+- Social preview (Settings, General): without one, a shared link shows GitHub's generated card
+  with the star count. Upload a 1280x640 title card with no result numbers (no check reads the
+  card, so numbers on it would go stale silently), for example the question "How much of a
+  leaderboard gap is the model?" and the repository name.
 - Turn on private vulnerability reporting: SECURITY.md asks reporters to use it, and offers an
   issue with no details as the fallback while it is off.
 - If Dependabot is turned on, leave its version and security updates for pip and uv off. A pull

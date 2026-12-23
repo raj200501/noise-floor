@@ -65,6 +65,18 @@ category = "threshold"
 reason = "the preregistered confidence level"
 
 [[exempt]]
+text = "adapted from raise-v1 under Apache-2.0"
+docs = ["README.md"]
+category = "version"
+reason = "a repository's name and a license identifier"
+
+[[exempt]]
+text = "snapshots retrieved 2026-11-04"
+docs = ["README.md"]
+category = "date"
+reason = "the leaderboard snapshots' retrieval date (docs/DATA.md)"
+
+[[exempt]]
 text = "(Apache-2.0 and CC-BY-4.0;"
 docs = ["README.md"]
 category = "version"
@@ -88,6 +100,18 @@ text = "80% power at two-sided alpha 0.05"
 docs = ["README.md"]
 category = "threshold"
 reason = "the power and level of the minimum-detectable-effect definition, not a measurement"
+
+[[exempt]]
+text = "end, 2026-12-26 04:21:42 UTC"
+docs = ["README.md"]
+category = "date"
+reason = "the Claude slice's preregistered end (prereg/0004, D-057)"
+
+[[exempt]]
+text = "Status as of 2026-12-23."
+docs = ["README.md"]
+category = "date"
+reason = "the date of the README's status section"
 
 [[exempt]]
 text = "run on 2026-11-12"

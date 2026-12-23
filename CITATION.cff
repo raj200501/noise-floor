@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use noise-floor or evalstats, please cite it as below."
-title: "noise-floor: variance decomposition, rank confidence, and minimum detectable effects for agentic evals"
+title: "noise-floor: rank confidence, paired comparisons, and minimum detectable effects for agent leaderboards"
 type: software
 authors:
   - family-names: Kashikar
@@ -28,5 +28,6 @@ repository-code: "https://github.com/raj200501/noise-floor"
 url: "https://github.com/raj200501/noise-floor"
 license: MIT
 version: 0.0.1
-# date-released and version change together, to the date and version of the tagged commit.
+# The version stays 0.0.1 while the analysis code is pinned (CHANGELOG.md), so cite the commit.
+# date-released and version change together at a tagged release.
 date-released: "2026-12-23"

@@ -1756,3 +1756,17 @@ are the contract readings behind the fixes:
    with shorter labels; the CLI block puts each comment on its own line; and the REPORT's status
    note follows its abstract. No claim and no number changes.
 
+## D-067 2026-12-23 First-visit completeness fixes
+1. The completeness critic of the first-visit audit found wording that a careful reader would
+   trip on, and nothing broken. The README now says which data each board is (snapshots
+   retrieved 2026-11-04, Epoch AI's runs for SWE-bench Verified), that both separated
+   Terminal-Bench pairs are at the bottom of the board (as REPORT says), that rank intervals use
+   the tasks where every entry has a scored run (on SWE-bench Verified an errored sample drops
+   its task for all entries under Epoch's rule), the status section's date and the Claude
+   slice's preregistered end, and that the independent review is repeated on the finished work
+   (so G12 is not listed among the gates that fail until E1 is done).
+2. The license line names the Apache-2.0 integrity tools; CONTRIBUTING says the pin lasts until
+   the E1 analysis is banked; CITATION.cff takes a title that matches the README and REPORT
+   rather than the brief's working title, and says to cite the commit while the version stays
+   0.0.1. No number changes.
+
