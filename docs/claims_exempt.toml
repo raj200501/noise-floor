@@ -47,12 +47,6 @@ category = "threshold"
 reason = "the preregistered confidence level"
 
 [[exempt]]
-text = "(E0 part 2 and the planted-component"
-docs = ["README.md"]
-category = "section-number"
-reason = "names the second part of experiment E0"
-
-[[exempt]]
 text = "(Apache-2.0 and CC-BY-4.0;"
 docs = ["README.md"]
 category = "version"
