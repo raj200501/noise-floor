@@ -7,9 +7,9 @@ Two stages, both deterministic:
   (source, revision or retrieval date, license, file hashes, raw-file hashes).
 * ``analyze``: from the committed snapshots only, compute every number the
   preregistration asks for and write ``artifacts/e2/<board>/results.json`` and
-  ``artifacts/e3/bounds.json``. ``verify`` recomputes each board once and compares, byte for
-  byte, its results.json, its bounds.json entry, and (with every board) the whole bounds file;
-  a failure names each differing value by its JSON pointer.
+  ``artifacts/e3/bounds.json``. ``verify`` recomputes each board once and compares its
+  results.json byte for byte, its bounds.json entry value by value, and (with every board) the
+  whole bounds file byte for byte; a failure names each differing value by its JSON pointer.
 
 Boards: ``tb2`` (Terminal-Bench 2.0 submissions) and ``epoch-swebench`` (Epoch AI,
 SWE-bench Verified).
@@ -592,9 +592,10 @@ SAME_VALUES = "every value is equal; only the file's formatting differs"
 class Verification:
     """What :func:`verify_artifacts` found.
 
-    ``problems`` is empty when every compared file reproduces byte for byte. A problem's first
-    line is its headline; later lines name the values that differ. ``differing`` maps the
-    repository path of each artifact whose values differ to its (banked, recomputed) trees.
+    ``problems`` is empty when everything compared reproduces (byte for byte, or value by value
+    for a single board's bounds entry). A problem's first line is its headline; later lines
+    name the values that differ. ``differing`` maps the repository path of each artifact whose
+    values differ to its (banked, recomputed) trees.
     """
 
     problems: list[str]
@@ -653,12 +654,14 @@ def _verify_bounds(
 
 
 def verify_artifacts(boards: Sequence[str] = BOARDS) -> Verification:
-    """Recompute each board once and compare with its banked files, byte for byte.
+    """Recompute each board once and compare with its banked files.
 
-    For each board: the snapshot hashes, ``results.json``, and the board's entry in
-    ``artifacts/e3/bounds.json``. With every board verified, also the whole bounds file as
-    :func:`analyze` would merge it. There is no tolerance (rules 13 and 14): a value that
-    differs in its last digit fails, and the problem names it.
+    For each board: the snapshot hashes, ``results.json`` byte for byte, and the board's entry
+    in ``artifacts/e3/bounds.json`` value by value (two values are equal when their JSON text
+    is, so an entry that differs only in layout passes this step). With every board verified,
+    also the whole bounds file, byte for byte, as :func:`analyze` would merge it. There is no
+    tolerance (rules 13 and 14): a value that differs in its last digit fails, and the problem
+    names it.
     """
     problems: list[str] = []
     differing: dict[str, tuple[Any, Any]] = {}

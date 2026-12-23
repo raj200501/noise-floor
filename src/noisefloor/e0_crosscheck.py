@@ -6,11 +6,16 @@ the reference implementation. Datasets: the committed demo fixture
 (``fixtures/demo/synthetic_results.csv``, synthetic) and synthetic planted data drawn
 here with fixed seeds. Gate G5 requires every check to agree within its tolerance.
 
-``python -m noisefloor.e0_crosscheck --check`` reruns every check and writes nothing. It
-fails if a check is outside its tolerance, or if the checks' names or tolerances differ from
-the banked file's. The GLMM fits move in about the seventh significant digit from run to run,
-so values are not compared byte for byte. Without statsmodels, R, or rpy2 with lme4 it prints
-``E0-CROSSCHECK: SKIPPED`` and exits 0.
+``python -m noisefloor.e0_crosscheck --check`` reruns every check, compares the run with the
+banked file, and writes nothing. It fails if a fresh check is outside its tolerance; if the
+checks' names, order, tolerances, or reference implementations (library versions aside) differ
+from the banked file's; if a fresh value, reference, or difference is not within 1e-6 (relative
+or absolute) of the banked one, the comparison DECISIONS.md D-040 item 3 records for the
+cross-check tests, since lme4's fit moves by about 1e-7 from run to run; or if a claim in
+``artifacts/claims.json`` that reads the banked file would show another value when derived from
+the fresh checks (claimcheck's own derivation, with no tolerance). Each failure names the check
+or claim. Without statsmodels, R, or rpy2 with lme4 it prints ``E0-CROSSCHECK: SKIPPED`` and
+exits 0.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
 import subprocess
 import sys
@@ -45,6 +51,7 @@ from evalstats import (
     t_interval,
 )
 from evalstats.glmm import decompose, lme4_available
+from noisefloor import claims
 from noisefloor.synthetic import PlantedSpec, simulate
 
 # statsmodels comes with the dev group or the glmm extra. Without it the module still imports,
@@ -61,7 +68,13 @@ except ImportError as exc:
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "fixtures" / "demo" / "synthetic_results.csv"
-OUT = REPO / "artifacts" / "e0" / "crosscheck.json"
+ARTIFACT = "artifacts/e0/crosscheck.json"  # the banked file, as artifacts/claims.json names it
+OUT = REPO / ARTIFACT
+# --check compares a fresh run with the banked file the way the cross-check tests do (D-040
+# item 3): reference implementations without their library versions, which differ by
+# interpreter, and values to 1e-6, relative or absolute, as pytest.approx(rel=1e-6, abs=1e-6).
+VERSION = re.compile(r"\b\d+(\.\d+)+\b")
+VALUE_TOLERANCE = 1e-6
 
 
 def check(
@@ -362,16 +375,42 @@ def missing_backends() -> list[str]:
     return missing
 
 
+def _unversioned(impl: object) -> str:
+    return VERSION.sub("<version>", str(impl))
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _moved(banked: Any, fresh: float) -> str:
+    """Why ``fresh`` is not within :data:`VALUE_TOLERANCE` of ``banked`` (empty if it is)."""
+    if not _is_number(banked):
+        return f"banked {banked!r} is not a number"
+    gap = abs(fresh - banked)
+    if gap <= max(VALUE_TOLERANCE * abs(banked), VALUE_TOLERANCE):
+        return ""
+    rel = f"{gap / abs(banked):.2g}" if banked else "n/a"
+    allowed = f"{VALUE_TOLERANCE:g}"
+    return f"banked {banked!r}, fresh {fresh!r} (abs {gap:.2g}, rel {rel}; D-040 allows {allowed})"
+
+
 def compare_with_banked(
     checks: Sequence[Mapping[str, Any]], banked: Mapping[str, Any]
 ) -> list[str]:
-    """Problems with fresh checks: outside tolerance, or names or tolerances unlike the bank's."""
+    """Problems with fresh checks against the banked file, one line each (empty if none).
+
+    A fresh check outside its tolerance; names that differ, or the same names in another order;
+    and, check by check, a tolerance or reference implementation (library versions aside) unlike
+    the bank's, or a value, reference, or difference beyond :data:`VALUE_TOLERANCE` of it.
+    """
     problems = [
         f"{c['name']}: difference {c['abs_diff']:.3g} is outside its tolerance {c['tolerance']:g}"
         for c in checks
         if not c["abs_diff"] <= c["tolerance"]
     ]
-    rows = [c for c in banked.get("checks", []) if isinstance(c, Mapping)]
+    entries = banked.get("checks")
+    rows = [c for c in entries if isinstance(c, Mapping)] if isinstance(entries, list) else []
     old, new = [str(c.get("name")) for c in rows], [str(c["name"]) for c in checks]
     gone, added = sorted(set(old) - set(new)), sorted(set(new) - set(old))
     if gone:
@@ -380,19 +419,51 @@ def compare_with_banked(
         problems.append(f"checks that are not in the banked file: {'; '.join(added)}")
     if not gone and not added and old != new:
         problems.append("the checks ran in another order than the banked file lists them")
-    tolerance = {str(c.get("name")): c.get("tolerance") for c in rows}
+    by_name = {str(c.get("name")): c for c in rows}
     for c in checks:
-        if c["name"] in tolerance and tolerance[c["name"]] != c["tolerance"]:
+        row = by_name.get(str(c["name"]))
+        if row is None:
+            continue
+        if row.get("tolerance") != c["tolerance"]:
             problems.append(
-                f"{c['name']}: tolerance {c['tolerance']:g}, banked {tolerance[c['name']]}"
+                f"{c['name']}: tolerance {c['tolerance']:g}, banked {row.get('tolerance')}"
             )
+        if _unversioned(row.get("reference_impl")) != _unversioned(c["reference_impl"]):
+            problems.append(
+                f"{c['name']}: reference implementation {c['reference_impl']!r}, "
+                f"banked {row.get('reference_impl')!r}"
+            )
+        for key in ("value", "reference", "abs_diff"):
+            why = _moved(row.get(key), float(c[key]))
+            if why:
+                problems.append(f"{c['name']}: {key} {why}")
     return problems
+
+
+def compare_claims(
+    banked: Mapping[str, Any], checks: Sequence[Mapping[str, Any]]
+) -> list[claims.Comparison]:
+    """Each claim that reads the banked file, derived from it and from it with the fresh checks.
+
+    The registry is ``artifacts/claims.json`` under :data:`REPO`; claimcheck's derivation is
+    used as is, so no tolerance applies. Raises :class:`noisefloor.claims.UnavailableError`
+    when the registry or claimcheck cannot be used.
+    """
+    fresh = {**banked, "checks": [dict(c) for c in checks]}
+    return claims.compare({ARTIFACT: (banked, fresh)}, REPO)
 
 
 def _show(checks: Sequence[Mapping[str, Any]]) -> None:
     for c in checks:
         flag = "ok" if c["abs_diff"] <= c["tolerance"] else "OUTSIDE TOLERANCE"
         print(f"{flag:18s} {c['name']}: diff {c['abs_diff']:.3g} (tol {c['tolerance']:g})")
+
+
+def _fail(problems: Sequence[str]) -> int:
+    for problem in problems:
+        print(f"problem: {problem}")
+    print(f"E0-CROSSCHECK: FAIL {len(problems)} problems")
+    return 1
 
 
 def check_banked() -> int:
@@ -404,18 +475,40 @@ def check_banked() -> int:
         return 0
     shown = OUT.relative_to(REPO).as_posix() if OUT.is_relative_to(REPO) else str(OUT)
     if not OUT.is_file():
-        print(f"problem: {shown} does not exist")
-        print("E0-CROSSCHECK: FAIL 1 problems")
-        return 1
+        return _fail([f"{shown} does not exist"])
+    try:
+        banked = json.loads(OUT.read_text())
+    except ValueError:
+        banked = None
+    if not isinstance(banked, dict):
+        return _fail([f"{shown} is not a JSON object"])
     checks = library_checks() + glmm_checks()
     _show(checks)
-    problems = compare_with_banked(checks, json.loads(OUT.read_text()))
-    for problem in problems:
-        print(f"problem: {problem}")
+    problems = compare_with_banked(checks, banked)
+    try:
+        found = compare_claims(banked, checks)
+    except Exception as exc:  # a missing registry, or anything claimcheck raises: fail closed
+        reason = (
+            str(exc) if isinstance(exc, claims.UnavailableError) else f"{type(exc).__name__}: {exc}"
+        )
+        found = []
+        problems.append(f"claims not compared: {reason}")
+    for c in found:
+        if not c.derived:
+            problems.append(
+                f"claim {c.claim} cannot be derived: banked {c.banked}, fresh {c.fresh}"
+            )
+        elif c.changed:
+            problems.append(c.describe())
+        else:
+            print(c.describe())
     if problems:
-        print(f"E0-CROSSCHECK: FAIL {len(problems)} problems")
-        return 1
-    print(f"E0-CROSSCHECK: PASS {len(checks)} checks within tolerance, as listed in {shown}")
+        return _fail(problems)
+    on_it = f"{len(found)} claims on it unchanged" if found else "no claim reads it"
+    print(
+        f"E0-CROSSCHECK: PASS {len(checks)} checks within tolerance and within "
+        f"{VALUE_TOLERANCE:g} of {shown}; {on_it}"
+    )
     return 0
 
 

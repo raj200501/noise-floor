@@ -1,91 +1,44 @@
 """``python -m noisefloor.reanalysis build|analyze|verify|report`` (E2 and public E3).
 
-``verify`` recomputes every board from its pinned snapshot and requires byte-identical JSON
-(:func:`noisefloor.reanalysis.e2.verify_artifacts`). When a file differs it names each
-differing value, then re-derives every claim in ``artifacts/claims.json`` on that artifact
-from the recomputed values and says whether the number the documents show would change; the
-verdict stays FAIL either way. ``report --check`` compares the confidence reports with what
-the banked results render to and writes nothing.
+``verify`` recomputes every board from its pinned snapshot and compares it with the banked JSON,
+with no tolerance (:func:`noisefloor.reanalysis.e2.verify_artifacts` says what is compared and
+how). When a file differs it names each differing value, then re-derives every claim in
+``artifacts/claims.json`` on that artifact from the recomputed values and says whether the
+number the documents show would change; the verdict stays FAIL either way, and stays the last
+line even when the claims cannot be compared. ``report --check`` compares the confidence
+reports with what the banked results render to and writes nothing.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
+from noisefloor import claims
 from noisefloor.reanalysis import e2, report
-
-CLAIMCHECK = Path(__file__).resolve().parents[3] / "tools" / "claimcheck.py"
-
-
-def _claimcheck() -> ModuleType | None:
-    """``tools/claimcheck.py`` (a script, so loaded by path), or None if this copy lacks it."""
-    if not CLAIMCHECK.is_file():
-        return None
-    name = "reanalysis_claimcheck"
-    spec = importlib.util.spec_from_file_location(name, CLAIMCHECK)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module  # its dataclasses look their module up there
-    spec.loader.exec_module(module)
-    return module
-
-
-def _claim_value(cc: ModuleType, tree: Any, claim: Mapping[str, Any]) -> str:
-    """The document string a claim derives from a tree, or the reason it cannot.
-
-    The same steps as claimcheck's ``derive_claim``, on a tree in memory instead of a file.
-    """
-    pointer, where, fld, spec = (claim.get(k) for k in ("pointer", "where", "field", "format"))
-    if not (
-        isinstance(pointer, str | None)
-        and isinstance(where, dict | None)
-        and isinstance(fld, str | None)
-        and isinstance(spec, str | None)
-    ):
-        return "(error: the claim's pointer, where, field, or format has the wrong type)"
-    try:
-        value = cc.resolve_pointer(tree, pointer or "")
-        if claim.get("derive") is not None:
-            value = cc.derive(value, str(claim["derive"]), where, fld)
-        return str(cc.format_value(value, spec))
-    except cc.ClaimError as exc:
-        return f"(error: {exc})"
 
 
 def claim_lines(differing: Mapping[str, tuple[Any, Any]]) -> list[str]:
     """``claim <id>: <banked> -> <fresh> (unchanged|CHANGED)`` for each claim on these artifacts.
 
-    Both values are derived the way claimcheck and freshness derive them: from the banked tree
-    and from the recomputed one.
+    Both values are derived the way claimcheck and freshness derive them (:mod:`noisefloor.claims`):
+    from the banked tree and from the recomputed one. A missing registry or claimcheck gives one
+    ``claims not compared: <why>`` line instead.
     """
-    cc = _claimcheck()
-    if cc is None:
-        return ["claims not compared: tools/claimcheck.py is not in this copy"]
-    claims, registry_problems = cc.load_registry(e2.REPO, cc.REGISTRY)
-    if registry_problems and not claims:
-        return [f"claims not compared: {registry_problems[0]}"]
-    lines, changed = [], 0
-    for cid, claim in claims.items():
-        artifact = claim.get("artifact")
-        if not isinstance(artifact, str) or artifact not in differing:
-            continue
-        banked, fresh = (_claim_value(cc, tree, claim) for tree in differing[artifact])
-        changed += banked != fresh
-        status = "unchanged" if banked == fresh else "CHANGED"
-        lines.append(f"claim {cid}: {banked} -> {fresh} ({status})")
-    if not lines:
+    try:
+        found = claims.compare(differing, e2.REPO)
+    except claims.UnavailableError as exc:
+        return [f"claims not compared: {exc}"]
+    if not found:
         return ["no claim reads the artifacts that differ"]
-    unchanged = len(lines) - changed
+    changed = sum(c.changed for c in found)
     return [
-        *lines,
-        f"claims on the artifacts that differ: {unchanged} unchanged, {changed} CHANGED",
+        *(c.describe() for c in found),
+        f"claims on the artifacts that differ: {len(found) - changed} unchanged, {changed} CHANGED",
     ]
 
 
@@ -107,7 +60,11 @@ def _verify(boards: tuple[str, ...]) -> int:
     for problem in found.problems:
         print(f"problem: {problem}")
     if found.differing:
-        for line in claim_lines(found.differing):
+        try:
+            lines = claim_lines(found.differing)
+        except Exception as exc:  # whatever claimcheck raises, the verdict stays the last line
+            lines = [f"claims not compared: {type(exc).__name__}: {exc}"]
+        for line in lines:
             print(line)
     verdict = "PASS" if not found.problems else f"FAIL {len(found.problems)} problems"
     print(f"E2-VERIFY: {verdict}")

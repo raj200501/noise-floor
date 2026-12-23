@@ -24,8 +24,12 @@ Provenance differs from file to file; each kind of file records what is listed h
   whether `src/` was clean. `e0/raw/environments.json` and `g6/environments.json` give the
   versions behind each environment id (Python, NumPy, SciPy, pandas, R, lme4, Matrix, BLAS,
   LAPACK, the `src/` tree, and `uv.lock`).
-- `e0/crosscheck.json`: the generator command, the Python version, and each check's reference
-  implementation with its version.
+- `e0/crosscheck.json` (synthetic data): the generator command, the Python version, and each
+  check's reference implementation, with the scipy or statsmodels version where the reference
+  is one of those. It records no git SHA, code hash, or R or lme4 version: the checks against
+  lme4 called directly from R name no version.
+  `uv run python -m noisefloor.e0_crosscheck --check` reruns the checks and compares their
+  values, and the claims that read this file, with what is banked; it writes nothing.
 - `e2/noise_floor.json` (exploratory): its generator script. `headline_cells.json`: its
   preregistration and the E0 cell that checked the method behind each headline number.
   `method_pilots/` (exploratory, synthetic data): each pilot's command, design, and settings in

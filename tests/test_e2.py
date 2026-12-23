@@ -8,8 +8,11 @@ import pandas as pd
 import pytest
 
 from evalstats import EvalResults
+from noisefloor import claims
 from noisefloor.reanalysis import __main__ as cli
 from noisefloor.reanalysis import e2, epoch, report, tb2
+
+REPO = Path(__file__).resolve().parent.parent
 
 
 def synthetic_trials(
@@ -374,21 +377,63 @@ def test_verify_cli_rederives_the_claims_on_artifacts_that_differ(
     (sandbox_repo / "artifacts" / "claims.json").write_text("[")
     assert cli.main(["verify", "tb2"]) == 1
     assert "claims not compared: artifacts/claims.json: not valid JSON" in capsys.readouterr().out
-    (sandbox_repo / "artifacts" / "claims.json").unlink()
+    only_epoch = {**registry, "claims": registry["claims"][-1:]}
+    (sandbox_repo / "artifacts" / "claims.json").write_text(json.dumps(only_epoch))
     assert cli.main(["verify", "tb2"]) == 1
     assert "no claim reads the artifacts that differ" in capsys.readouterr().out
+    (sandbox_repo / "artifacts" / "claims.json").unlink()
+    assert cli.main(["verify", "tb2"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == [
+        "claims not compared: artifacts/claims.json does not exist",
+        "E2-VERIFY: FAIL 1 problems",
+    ]
 
 
-def test_verify_cli_without_claimcheck(
+def test_verify_cli_without_a_usable_claimcheck(
     sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Whatever claimcheck lacks or raises, verify says so and its verdict is the last line."""
     e2.analyze()
     path = sandbox_repo / "artifacts" / "e2" / "tb2" / "results.json"
     path.write_text(path.read_text().replace('"n_entries": 3', '"n_entries": 4'))
-    monkeypatch.setattr(cli, "CLAIMCHECK", sandbox_repo / "tools" / "claimcheck.py")
-    assert cli.main(["verify", "tb2"]) == 1
-    out = capsys.readouterr().out
-    assert "claims not compared: tools/claimcheck.py is not in this copy" in out
+    entry = {
+        "id": "t.entries",
+        "artifact": "artifacts/e2/tb2/results.json",
+        "pointer": "/sets/primary/n_entries",
+        "format": "d",
+        "value": "3",
+        "artifact_sha256": "0" * 64,
+    }
+    registry = {"schema": "noise-floor/claims/1", "generator": "g.py", "claims": [entry]}
+    (sandbox_repo / "artifacts" / "claims.json").write_text(json.dumps(registry))
+    copy = sandbox_repo / "tools" / "claimcheck.py"
+    monkeypatch.setattr(claims, "CLAIMCHECK", copy)
+
+    def last_two() -> list[str]:
+        assert cli.main(["verify", "tb2"]) == 1
+        return capsys.readouterr().out.splitlines()[-2:]
+
+    assert last_two() == [
+        "claims not compared: tools/claimcheck.py is not in this copy",
+        "E2-VERIFY: FAIL 1 problems",
+    ]
+    real = (REPO / "tools" / "claimcheck.py").read_text()
+    copy.parent.mkdir()
+    copy.write_text(real.replace("def load_registry(", "def load_claims_registry("))
+    assert last_two() == [
+        "claims not compared: tools/claimcheck.py has no load_registry",
+        "E2-VERIFY: FAIL 1 problems",
+    ]
+    copy.write_text(
+        real + "\n\ndef resolve_pointer(doc, pointer):\n    raise RuntimeError('boom')\n"
+    )
+    assert last_two() == ["claims not compared: RuntimeError: boom", "E2-VERIFY: FAIL 1 problems"]
+    copy.write_text(real)
+    assert last_two() == [
+        "claims on the artifacts that differ: 0 unchanged, 1 CHANGED",
+        "E2-VERIFY: FAIL 1 problems",
+    ]
 
 
 def test_builds_from_raw_fetches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
