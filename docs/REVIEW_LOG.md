@@ -234,3 +234,46 @@ Deferred parts, with the reason each waits:
 - REPRO-8 (new CI job and CLAUDE.md edit): A new CI job or an every-push trigger conflicts with D-015, Raj's instruction on CI scope, until he approves; and CLAUDE.md changes only on Raj's instruction. make verify ships in PKG 9, and the approval request goes in Needs Raj.
 - HYG-03 (separate CI step, Dependabot): Putting secrets-scan into make ci meets rule 6 without changing the workflow's shape (D-015). Dependabot must never cover pip or uv, because uv.lock is pinned; for actions it is enabled only if Raj asks. SHA pinning is optional in PKG 9.
 - CODE-06 part (evalstats bounds subcommand): report already renders the policy bounds and gains --status-col and --ambiguous in PKG 7. A separate subcommand would add CLI surface and a required README line for little gain.
+
+## 2026-12-23: preliminary release review of eb85572 (G12; verdict BLOCK)
+
+An independent reviewer read eb85572 before the last packages merged. Its verdict was not banked
+as artifacts/review/latest.json; the final release review reads the final commit. Blocking:
+
+- B4: G10 passed a hand-typed number in a validation summary whose source was not banked:
+  `tools/validity_summary.py --check` printed "nothing banked yet" and exited 0, which G10 read
+  as a reproduction. Fixed (e637a8f, cdfee48, 5b4350b, 391113d, 2f2e254): `--check` fails on a
+  summary with no banked source and writing refuses while one exists; G10 accounts for every
+  artifact a claim cites and holds what a derived check copies from the bank; the G6 summary
+  recounts its failed fits, which G6 checks; G8 requires E3 bounds from exactly the boards
+  (D-062).
+- B5: G5 and G10 did not re-derive the coverage and MCSE fields of the E0 coverage artifacts, so
+  an edited coverage with its count unchanged passed every check. Fixed (847608d, a45a10a,
+  c283035, d5ed4ad): G5 re-derives each cell's coverage and MCSE from its counts, holds each
+  cell's params and position to its frozen grid, refuses stray coverage files, and re-derives
+  each cross-check's absolute difference (D-062).
+- B6: README.md still offered a cap raise as a route to G7 and said the rank intervals hold for
+  every entry at once, claims that CORRECTIONS.md withdraws (D-057, D-051). Fixed (d6eec54,
+  4a6398d): README says that no cap the brief allows lets the slice reach G7's count, and that
+  the intervals are built to hold at once, with the caveat on their critical value.
+
+New, non-blocking:
+
+- N24: README.md said E0 part 2 was paused; it resumed on 2026-12-23. Fixed (0740f6e).
+- N25: docs/examples/ci-gate.yml ran `evalstats gate`, which the CLI did not have. Fixed
+  (9c2728b).
+- N26: `make verify` ended with `VERIFY: PASS` when the cross-checks were skipped, and
+  docs/INTEGRITY.md section 9 left the cross-check step out. Fixed (9d22095, 07b76da).
+- N27: STATUS.md's G13 row said 24 references were verified; citecheck verifies 31. Fixed in the
+  STATUS.md update before the final review.
+
+Still open and logged: N2, N17, N18, REPRO-4.
+
+Changes under `src/` from the audit round's base (9f4b700) to the final packages, none of them in
+the analysis-code pin, which stays b6b0e09229761233, and with `uv.lock` unchanged (D-047 item 3):
+in evalstats, `__init__.py`, `__main__.py`, `adapters/inspect.py`, `cli.py`, `gate.py`,
+`multiplicity.py`, `passk.py`, `plan.py`, `rank_studentized.py`, `readers.py`, and `report.py`;
+in noisefloor, `claims.py`, `claude_arm.py`, `client.py`, `demo.py`, `e0_crosscheck.py`,
+`e0_validity.py`, `orchestrate.py`, `reanalysis/__main__.py`, `reanalysis/e2.py`,
+`reanalysis/report.py`, `report.py`, and `sandbox.py`. No study row comes from this checkout's
+`src/` (D-046 items 2 to 4).
