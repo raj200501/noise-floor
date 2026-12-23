@@ -94,8 +94,8 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 - Readers and command line: a header separated by tabs or semicolons gets a hint that names the
   fix (`read_results` reads a `.tsv` file as tab-separated), and the error for a compressed
   Inspect log gives the conversion Inspect accepts, `inspect log convert <log> --to json
-  --output-dir <dir>`; on the command line, every option's help gives its default, and a command
-  run without an input names the missing input once (D-071).
+  --output-dir <dir>`; on the command line, every option has help text that names its default, if
+  it has one, and a command run without an input names the missing input once (D-071, D-072).
 - Package metadata: project URLs, keywords, and classifiers; the deprecated license classifier
   is dropped (the license is the SPDX expression MIT); the package page is docs/evalstats.md,
   which describes the library alone, instead of the research project's README.

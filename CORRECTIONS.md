@@ -4,6 +4,23 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Corrected (a check of the D-071 fixes, D-072): CHANGELOG.md said that every command-line
+  option's help gives its default. At 36047de only the options that had no help text named their
+  defaults; many others with a default, such as `report --level` and every `--seed`, did not.
+  Every option's help now names its default unless it already describes it, and the line says
+  that an option names its default if it has one; D-071 item 3 is corrected in place. No number
+  changed.
+- Changed (a check of the D-071 fixes, D-072): docs/REPORT.md's deviation from prereg 0005's
+  sentence that no commit changes `src/` while E0 part 2 runs named the commits of D-045 and
+  D-047. Those of D-071 and D-072 also changed files under `src/` outside the analysis-code pin,
+  and it now names them. No number changed.
+- Corrected (a check of the D-071 fixes, D-072): two entries below, of this date, misdescribed
+  their sources, and each is corrected in place. The entry on the Inspect conversion command said
+  that docs/REPORT.md now says to read `<dir>`, as docs/evalstats.md already did; neither says
+  it. The entry on tools/review.py's docstring and D-069 item 2 said that they called a run
+  caught afterwards "if" its review is committed and truthfully dated; they said "only if", and
+  D-069 item 2 named no escape but a review that is never committed or is misdated. No number
+  changed.
 - Corrected (first-visit audit of f286b22): README.md's safeguards said that every
   preregistration was committed before its data existed and that `make prereg-verify` checks that
   order, and What it adds said that a hash chain fixes each analysis plan before its data. The
@@ -25,11 +42,12 @@ Dated entries for every changed or withdrawn claim, newest first.
   message for a compressed Inspect log gave the conversion as `inspect log convert --to json`,
   which Inspect refuses: it needs the log's path and `--output-dir`. They, and the Inspect
   reader's docstring (and so docs/api/evalstats.md), now give `inspect log convert <log> --to json
-  --output-dir <dir>` and say to read `<dir>`, as docs/evalstats.md already did. No number
-  changed.
+  --output-dir <dir>`, as docs/evalstats.md already did, and all but docs/REPORT.md also say to
+  read `<dir>`. No number changed.
 - Corrected (first-visit audit of f286b22, D-071): tools/review.py's docstring and D-069 item 2
-  said that a reviewer run that skips the logging steps is caught afterwards if its review is
-  committed and truthfully dated. G12 counted only the reviews dated on the day of the review it
+  said that a reviewer run that skips the logging steps is caught afterwards only if its review is
+  committed and truthfully dated, and D-069 item 2 named no escape but a review that is never
+  committed or is misdated. G12 counted only the reviews dated on the day of the review it
   checks, and only against the runs logged that day, so such a run escaped on a day that logged a
   run whose review was never committed (2026-12-23) and on any earlier day. G12 now also counts
   against the daily cap and counts reviews by content; both texts say what still escapes.

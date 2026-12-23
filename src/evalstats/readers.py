@@ -300,7 +300,10 @@ def _check_columns(
             "read_results (the command line reads .tsv files as tab-separated)"
         )
     elif len(columns) == 1 and ";" in columns[0]:  # a spreadsheet export from some locales
-        hint = "the header is separated by semicolons: save the file with commas as separators"
+        hint = (
+            "the header is separated by semicolons: save the file with commas as separators "
+            "under a .csv name, or with tabs under a .tsv name"
+        )
     elif missing == [run]:
         hint = (
             "name the run column with --run-col (run= in Python), or pass --run-col '' "

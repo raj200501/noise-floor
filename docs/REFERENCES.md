@@ -25,8 +25,10 @@ year can differ from the year the page shows.
    Results: Calibrated Inference for Small-Sample AI Evaluation with evalstats.” 2026.
    https://arxiv.org/abs/2609.35815
    Checked 2026-12-23 (HTTP 200, sha256 cdaf4efb5dae): arXiv abstract page (citation_* tags and
-   abstract) and the PyPI JSON record for evalstats 0.3.4.
-   Also read: https://pypi.org/pypi/evalstats/0.3.4/json.
+   abstract), the PyPI JSON record for evalstats 0.3.4, and the docstring of compare() in the
+   evalstats 0.3.4 wheel.
+   Also read: https://pypi.org/pypi/evalstats/0.3.4/json,
+   https://files.pythonhosted.org/packages/18/6a/47b2b41b307f2f8596f49252525fa9cb09ed78e9099cf8c9212da2fda371/evalstats-0.3.4-py3-none-any.whl.
 
 3. `bates-lme4-2015`: Bates, Douglas; Mächler, Martin; Bolker, Ben; Walker, Steve. “Fitting
    Linear Mixed-Effects Models Using lme4.” 2015.

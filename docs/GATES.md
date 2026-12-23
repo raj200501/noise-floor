@@ -271,7 +271,9 @@ to HEAD or an ancestor differing only in `artifacts/review/`, `STATUS.md`, `docs
 non-blocking issue has an id, B or N and a number or an audit prefix (CODE-, DOCS-, ENG-, FI-,
 HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so neither the word "None" (N42) nor a gate,
 study, or decision name such as G13 or D-068 passes (D-069), and a list item of docs/REVIEW_LOG.md,
-indented at most three spaces and outside code blocks and HTML comments, opens with it; the
+indented at most three spaces and outside code blocks and HTML comments, opens with it (a comment
+that opens a line, or opens a list item or block quote and stays open past its line, hides every
+line through the one holding `-->`, or to the end of the log if none does; D-072); the
 reviewed commit's usage ledgers log a review run on the UTC day of the review's `date`, and the
 reviews dated that day (each committed version of latest.json and this review, counted by
 content, so one review committed twice counts once and two different reviews count twice)

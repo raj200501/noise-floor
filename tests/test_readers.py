@@ -224,6 +224,8 @@ def test_a_header_with_another_separator_names_the_fix(tmp_path: Path) -> None:
     assert len(read_results(write(tmp_path / "runs.tsv", tabs))) == 1
     with pytest.raises(SchemaError, match=r"separated by semicolons: save the file with commas"):
         read_results(write(tmp_path / "semi.csv", "model;task;run;outcome\na;t1;0;1\n"))
+    with pytest.raises(SchemaError, match=r"or with tabs under a \.tsv name"):
+        read_results(write(tmp_path / "semi.tsv", "model;task;run;outcome\na;t1;0;1\n"))
 
 
 def test_directories_and_other_types_say_what_to_use(tmp_path: Path) -> None:

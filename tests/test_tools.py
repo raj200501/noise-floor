@@ -726,11 +726,18 @@ def test_g12_matches_whole_review_ids() -> None:
         # D-071: text after a comment on its line is part of an HTML block, not a list item.
         "# Review log\n\n<!-- note -->- N99: after a comment\n",
         "# Review log\n\n<!--\nhidden\n-->- N99: after a comment\n",
+        "# Review log\n\n<!-- TODO: tidy\n\n- N99: after an unclosed comment\n",
+        "- <!-- note\n  - N99: inside a comment that opens an item\n  -->\n",
     )
     for text in hidden:  # D-069: what renders no list item is not an entry
         assert not ship_check.id_listed("N99", text) and not review.id_listed("N99", text), text
     assert ship_check.id_listed("N99", "+ N99: a list item\n")
-    for text in ("- N99: an item <!-- note -->\n", "<!-- note -->\n- N99: after a comment line\n"):
+    listed = (
+        "- N99: an item <!-- note -->\n",
+        "<!-- note -->\n- N99: after a comment line\n",
+        "- <!-- status: open --> N99: an item\n",
+    )
+    for text in listed:
         assert ship_check.id_listed("N99", text) and review.id_listed("N99", text), text
     assert review.id_listed("N99", "```\ncode\n```\n\n- N99: after the block\n")
     ids = ("B7", "N12", "REPRO-4", "SEC-11", "STATS-2", "HYG-17", "NEXT-1")

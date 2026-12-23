@@ -173,6 +173,28 @@ class UsageError(ValueError):
     """An option the command cannot run with (exit code 2, as for an argparse error)."""
 
 
+class _HelpFormatter(argparse.HelpFormatter):
+    """Help that names each option's default, unless the help already describes it (D-072).
+
+    Flags, and options without a default (None) or with an empty one, have none to name. A list
+    default is shown as it is typed, space-separated.
+    """
+
+    def _get_help_string(self, action: argparse.Action) -> str | None:
+        default = action.default
+        if (
+            not action.option_strings
+            or "default" in (action.help or "")
+            or default is None
+            or default is argparse.SUPPRESS
+            or isinstance(default, bool)
+            or default == []
+        ):
+            return action.help
+        shown = " ".join(map(str, default)) if isinstance(default, list) else str(default)
+        return f"{action.help or ''} (default: {shown.replace('%', '%%')})"
+
+
 def _note(message: str) -> None:
     warnings.warn(message, _Note, stacklevel=2)
 
@@ -295,7 +317,9 @@ def _positive_int(text: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per command
     """Build the top-level argument parser."""
-    parser = argparse.ArgumentParser(prog="evalstats", description=DESCRIPTION, epilog=EPILOG)
+    parser = argparse.ArgumentParser(
+        prog="evalstats", description=DESCRIPTION, epilog=EPILOG, formatter_class=_HelpFormatter
+    )
     parser.add_argument("--version", action="version", version=f"evalstats {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     seed_help = "bootstrap seed (fixed, so reruns match)"
@@ -306,7 +330,13 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
     )
     for name, help_text in SUBCOMMANDS.items():
         epilog = {"gate": GATE_EPILOG, "score": SCORE_EPILOG}.get(name)
-        p = sub.add_parser(name, help=help_text, description=help_text, epilog=epilog)
+        p = sub.add_parser(
+            name,
+            help=help_text,
+            description=help_text,
+            epilog=epilog,
+            formatter_class=_HelpFormatter,
+        )
         if name == "compare":
             _add_input(p, required=True)
             p.add_argument("--a", required=True, help="first model")
@@ -345,14 +375,14 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 type=int,
                 nargs="+",
                 default=[50, 100, 200, 500],
-                help="task counts for the MDE table (default: %(default)s)",
+                help="task counts for the MDE table",
             )
             p.add_argument(
                 "--runs",
                 type=int,
                 nargs="+",
                 default=[1, 3, 5],
-                help="runs per task for the MDE table (default: %(default)s)",
+                help="runs per task for the MDE table",
             )
             p.add_argument("--effect", type=float, help="also report tasks needed for this effect")
             p.add_argument(

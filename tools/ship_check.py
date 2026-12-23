@@ -282,11 +282,19 @@ def full_commit_id(cwd: Path, ref: str) -> bool:
 
 
 def outside_code(text: str) -> str:
-    """``text`` without HTML comments and fenced code blocks, which render no list item."""
-    # A comment becomes filler on its own lines, so text after it does not start a line (D-071).
-    text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", "x", m.group()), text, flags=re.S)
-    kept, fence = [], ""
+    """``text`` without HTML comments and fenced code blocks, which render no list item.
+
+    A comment that opens a line starts an HTML block, which runs through the line holding
+    ``-->`` (to the end of the text if no line does), and no line of it counts, not even text
+    after the comment (D-071). A comment that opens a list item or block quote and does not
+    close on its line is treated the same way. Any other comment renders nothing and is
+    removed, so ``- <!-- note --> N9`` still opens with N9.
+    """
+    kept, fence, comment = [], "", False
     for line in text.splitlines():
+        if comment:
+            comment = "-->" not in line
+            continue
         m = LOG_FENCE.match(line)
         if fence:
             if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
@@ -295,7 +303,12 @@ def outside_code(text: str) -> str:
         if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
             fence = m.group(1)
             continue
-        kept.append(line)
+        block = re.match(r"[ ]{0,3}((?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+|>[ \t]?)*)<!--", line)
+        if block:
+            comment = "-->" not in line
+            if comment or not block.group(1):
+                continue
+        kept.append(re.sub(r"<!--.*?-->", "", line))
     return "\n".join(kept)
 
 

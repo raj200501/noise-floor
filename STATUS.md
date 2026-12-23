@@ -22,7 +22,7 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 
 | Gate | Status | Evidence / next step |
 |------|--------|----------------------|
-| G1 Build and tests | PASS | 2,166 tests pass with none skipped here, where R and lme4 are installed (this row first said 2,138, the count at dc0effa, before 07aa96b and the fixes of D-071 added tests); `make prepush` passes CI's job on a fresh clone on Python 3.12 and 3.11 before each push (3.11 without R, as on CI's runners, so the R tests skip there); line coverage 97.0% at the fast ship-check of ba23b1d |
+| G1 Build and tests | PASS | 2,167 tests pass with none skipped here, where R and lme4 are installed (this row first said 2,138, the count at dc0effa, before 07aa96b and the fixes of D-071 and D-072 added tests); `make prepush` passes CI's job on a fresh clone on Python 3.12 and 3.11 before each push (3.11 without R, as on CI's runners, so the R tests skip there); line coverage 97.0% at the fast ship-check of ba23b1d |
 | G2 Static quality | PASS | ruff, ruff format, mypy --strict clean; 11 `type: ignore`, each with a reason |
 | G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12, with claimcheck, freshness, and prereg-verify (D-064); G3 pins ci.yml and the Makefile by SHA-256 and reads the Makefile through make's own database as a second check (D-069, D-070); `make prepush` runs CI's job on both before every push (D-061) |
 | G4 Offline demo | PASS | runs in a network namespace in seconds, no model calls, matches golden |
@@ -34,7 +34,7 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 | G10 Claim integrity | PASS | claimcheck passes 267 claims and freshness re-derives 295 live numbers; 11 cited artifacts: 8 compared by 7 derived checks, 1 recounted by G5, 2 pinned |
 | G11 Preregistration integrity | PASS | 6 preregistrations frozen; 7 artifacts predated by their plans |
 | G12 Independent review | FAIL | release review of 87ced15 (artifacts/review/latest.json): BLOCK on B7 to B10, B8 to B10 fixed with tests and B7 with a CORRECTIONS.md entry (docs/REVIEW_LOG.md); two checks of those fixes found defects, now fixed (D-069, D-070); the second pass needs a run logged and committed on a UTC day with none logged, 2026-12-24 or later, and covers one review; a day's reviews may outnumber neither its logged runs nor the daily cap (D-007, D-069, D-070, D-071) |
-| G13 Documentation | PASS | README per section 11; REPORT 7,561 words a reader sees (code blocks and comments not counted, N47) and 7,979 counted with its claim markers, under the cap of 8,000 (D-069), with all sections; 32 references verified (31 before the first-visit audit of f286b22 added the PyPI evalstats paper) |
+| G13 Documentation | PASS | README per section 11; REPORT 7,563 words a reader sees (code blocks and comments not counted, N47) and 7,981 counted with its claim markers, under the cap of 8,000 (D-069), with all sections; 32 references verified (31 before the first-visit audit of f286b22 added the PyPI evalstats paper) |
 | G14 Hygiene | FAIL | secrets-scan clean; cash_usd = 0; `make budget` reports 2 review runs on 2026-12-23 against the daily cap of 1, both logged afterwards with the times they ran (D-068, Needs Raj item 10); tree clean |
 
 ## Now
@@ -55,8 +55,10 @@ logged run covers one review, G3 pins the Makefile too, and the records and mess
 wrong are corrected. A final first-visit audit of main at f286b22 (four finders, each checked by
 a verifier) found the README silent on two failing gates, overstating when the preregistrations
 were frozen, and missing the other library named evalstats; a conversion command Inspect refuses;
-and a gap in G12's count on a day over the cap. All are fixed (D-071; docs/REVIEW_LOG.md). No
-file in the analysis-code pin changed (b6b0e09229761233), and `uv.lock` did not change.
+and a gap in G12's count on a day over the cap. All are fixed (D-071; docs/REVIEW_LOG.md). A check
+of those fixes found a help claim that held for only some options, two kinds of comment G12's log
+check read wrongly, and records that misquoted their sources; all are fixed (D-072). No file in
+the analysis-code pin changed (b6b0e09229761233), and `uv.lock` did not change.
 
 E0 part 2 runs in a worktree at 40daf13 that reproduces environment c1569b433f0f5a99 (driver
 resumed 07:10:59 UTC, 4 workers, group e1-het, 395 of 500 datasets committed at 19:22 UTC); rows

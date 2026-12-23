@@ -1034,17 +1034,22 @@
       "retrieved": "2026-12-23",
       "content_sha256": "cdaf4efb5daeabdbfa0343470a3a9af54fe0a3515f545041a70abfb2dc61c478",
       "verified": true,
-      "note": "Title, author, and year (citation_date 2026/09/20) from the citation_title, citation_author, and citation_date tags of the abs page; the id and title from the hint were right. The abstract says the paper packages its recommendations into evalstats, an open-source Python package at github.com/ianarawjo/evalstats. The PyPI JSON record for evalstats 0.3.4 (HTTP 200, listed in also_read) names author \"Ian Arawjo\", Homepage and Repository github.com/ianarawjo/evalstats, summary \"Statistically sane analysis methods for comparing AI model and prompt performance.\", files uploaded 2026-11-15; its description links https://arxiv.org/abs/2609.35815 as the paper and its Citation section asks users to cite a BibTeX entry titled as above. The record has no license field and no author_email. The pypi.org/project HTML page was not fetched.",
+      "note": "Title, author, and year (citation_date 2026/09/20) from the citation_title, citation_author, and citation_date tags of the abs page; the id and title from the hint were right. The abstract says the paper packages its recommendations into evalstats, an open-source Python package at github.com/ianarawjo/evalstats. The PyPI JSON record for evalstats 0.3.4 (HTTP 200, listed in also_read) names author \"Ian Arawjo\", Homepage and Repository github.com/ianarawjo/evalstats, summary \"Statistically sane analysis methods for comparing AI model and prompt performance.\", files uploaded 2026-11-15; its description links https://arxiv.org/abs/2609.35815 as the paper and its Citation section asks users to cite a BibTeX entry titled as above. The record has no license field and no author_email. The pypi.org/project HTML page was not fetched. The evalstats 0.3.4 wheel (listed in also_read; its sha256 is the digest the PyPI record gives for it) was downloaded on 2026-12-23 and read without importing it: the docstring of compare() in evalstats/api.py says that with design \"auto\", the default for single-factor comparisons, groups that share items are analyzed by compare()'s default engine, which assumes paired items, and groups whose items are disjoint raise a ValueError unless design=\"unpaired\" is passed.",
       "also_read": [
         {
           "url": "https://pypi.org/pypi/evalstats/0.3.4/json",
           "http_status": 200,
           "content_sha256": "b311ce4bfe8f05e888f510ea2370044c0d85c6a92c76d912adc6594c4e30d625"
+        },
+        {
+          "url": "https://files.pythonhosted.org/packages/18/6a/47b2b41b307f2f8596f49252525fa9cb09ed78e9099cf8c9212da2fda371/evalstats-0.3.4-py3-none-any.whl",
+          "http_status": 200,
+          "content_sha256": "9d0a7517a9f93ca243ec5e50a076ecce322d6e21af664b87be84f65a17d28ec6"
         }
       ],
       "summary": {
         "text": "The paper presents guidance and tooling for statistical analysis of LLM judge scores and small-sample AI evaluations, and packages its recommended methods (calibrated confidence intervals, hypothesis tests, and judge-bias corrections via prediction-powered inference) in the open-source Python package evalstats. Its abstract reports Monte Carlo simulations on samples of fewer than 100 items and warns against bootstrap confidence intervals for them.",
-        "based_on": "arXiv abstract page (citation_* tags and abstract) and the PyPI JSON record for evalstats 0.3.4",
+        "based_on": "arXiv abstract page (citation_* tags and abstract), the PyPI JSON record for evalstats 0.3.4, and the docstring of compare() in the evalstats 0.3.4 wheel",
         "unconfirmed": [
           "The simulation results and the claim that raw LLM judge scores inflate false positives, which are stated in the abstract only; I did not open the PDF.",
           "That the 0.3.4 package implements every method the paper describes."
@@ -1156,7 +1161,7 @@
       "references": [
         "arawjo-evalstats-2026"
       ],
-      "how": "one citation-checker agent; the arXiv abstract page and the PyPI JSON record fetched once each with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)', reading the citation_* tags, the abstract, and the record's name, author, homepage, upload dates, and description."
+      "how": "one citation-checker agent; the arXiv abstract page and the PyPI JSON record fetched once each with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)', reading the citation_* tags, the abstract, and the record's name, author, homepage, upload dates, and description. Same day, after a check of the D-071 fixes: the evalstats 0.3.4 wheel, downloaded during the first-visit audit, was banked in also_read with its hash, and the note records the docstring of compare() read from it, the basis for CORRECTIONS.md's statement that the package compares models on shared items with paired methods by default (D-072)."
     }
   ]
 }

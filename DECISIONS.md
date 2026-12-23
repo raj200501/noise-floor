@@ -1847,8 +1847,8 @@ are the contract readings behind the fixes:
    leaves room. On 2026-12-23, which logs two runs and banks one review (the preliminary review
    of eb85572 was not committed), the cap of one leaves no room. This item first said that any
    such run is caught, though one logged run then covered any number of reviews on its day, and
-   then that a committed, truthfully dated review is caught, which held only on the day of the
-   review being checked and only while that day's reviews outnumbered its logged runs.
+   then that such a run is caught afterwards only if its review is committed and truthfully
+   dated, which left out the last two cases (D-072 corrects how this note first put it).
 3. Issue ids. An id is B or N and a number, or one of the audit round's prefixes (CODE-, DOCS-,
    ENG-, FI-, HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so a gate, study, decision, or
    work-package name such as G13, E1, TB2, D-068, or P3 is not taken for an issue. A
@@ -1957,16 +1957,19 @@ are the contract readings behind the fixes:
    that the leaderboards' data were public before their plan (prereg/0001's scouting pass); the
    other library named evalstats on PyPI (Arawjo) is under Related work, checked and banked in
    artifacts/citecheck.json, and the What it adds bullet it overlaps is removed; Key results moves
-   up to follow the Quickstart, closer to the order of section 11 of the brief; study ids,
-   decision ids, and E3's counts are glossed; the Quickstart says how to run the demo without uv;
-   and the Inspect conversion command is one Inspect accepts. DECISIONS.md D-058 is corrected in
-   place.
+   up to follow the Quickstart, ahead of the usage guide as section 11 of the brief orders them,
+   though now also ahead of What it is, which section 11 lists first (this item first said that
+   the move brought the README closer to the order of section 11; D-072); study ids, decision ids,
+   and E3's counts are glossed; the Quickstart says how to run the demo without uv; and the
+   Inspect conversion command is one Inspect accepts. DECISIONS.md D-058 is corrected in place.
 3. Library and command line, outside the analysis-code pin: the Inspect reader's error and
-   docstring give that conversion command; every command-line option's help gives its default; a
-   command run without an input names it once; a header separated by tabs or semicolons gets a
-   hint that names the fix; the API reference lists classmethods (`EvalResults.from_frame`,
-   `from_records`) and the readers' module docstrings; and example 04 says what to install when no
-   GLMM backend is present.
+   docstring give that conversion command; every command-line option has help text, and the
+   options that had none now name their defaults (this item first said that every option's help
+   gives its default, though many options with a default, such as `report --level` and every
+   `--seed`, do not name it; D-072); a command run without an input names it once; a header
+   separated by tabs or semicolons gets a hint that names the fix; the API reference lists
+   classmethods (`EvalResults.from_frame`, `from_records`) and the readers' module docstrings; and
+   example 04 says what to install when no GLMM backend is present.
 4. G12's count (REC-1, REC-2). Reviews are counted by content, so two different reviews of one
    commit with the same `date` count twice and one review committed twice counts once; and the
    reviews dated a day may outnumber neither the runs the reviewed commit logs that day nor the
@@ -1988,3 +1991,43 @@ are the contract readings behind the fixes:
    b6b0e09229761233, and `uv.lock` is unchanged. As in D-047 item 3, these commits depart from
    prereg 0005's sentence that no commit changes `src/` while E0 part 2 runs; E0 part 2's rows
    still come only from the frozen worktree.
+
+## D-072 2026-12-23 A check of the D-071 fixes: what it changes
+1. A code finder and a prose finder read 36047de, the fixes of D-071, each followed by a verifier
+   that tried to refute every finding and corrected the proposed fixes where they were wrong. All
+   ten findings were confirmed; the verifiers' wording is used where it differs, and
+   docs/REVIEW_LOG.md lists them. None changes a banked result or a reported number.
+2. Command line. D-071 item 3 said that every option's help gives its default, but only the
+   options that had no help text gained one; many others with a default, such as
+   `report --level` and every `--seed`, did not name it. A help formatter in `evalstats/cli.py`
+   now adds the default to every option's help that does not already describe it (flags and
+   options without a default have none to name, and a list default is shown as it is typed),
+   with a test over every subcommand; D-071 item 3 and the CHANGELOG are corrected. The hint for
+   a header read as one column with semicolons in it said to save the file with commas, which
+   fails for a `.tsv` file, read with tabs; it now names commas under a `.csv` name or tabs under
+   a `.tsv` name.
+3. G12's list items. D-071 replaced each HTML comment with filler, so `- <!-- note --> N9: ...`
+   stopped opening with N9, though CommonMark renders an item that does (failing closed); and a
+   comment that never closes still hid nothing, so an id after it counted though nothing after
+   it renders (a false pass, older than D-071). `outside_code` in tools/review.py and
+   tools/ship_check.py now reads comments as CommonMark does: a line that opens with a comment,
+   or a list item or block quote that opens with one and stays open past its line, starts an HTML
+   block that runs through the line holding `-->` (to the end of the log if none does), and no
+   line of it counts; any other comment is removed. Checked against markdown-it on generated
+   logs, one kind of false pass remains: an unclosed comment that opens an item, followed by an
+   unindented code fence. docs/GATES.md's G12 contract now states this reading, which makes it
+   stricter.
+4. Records. Two CORRECTIONS.md entries of this date misdescribed their sources and are corrected
+   in place, with a new entry that says what they first said; D-069 item 2's note, D-071 items 2
+   and 3, and the review log's D-071 section are corrected in place with notes. CORRECTIONS.md's
+   statement that the other library named evalstats compares models on shared items with paired
+   methods by default rested on its 0.3.4 wheel, read during the audit but not banked; the
+   wheel's hash and the docstring of its `compare()` are now in artifacts/citecheck.json.
+5. Changes under `src/`: `evalstats/cli.py` (the help formatter) and `evalstats/readers.py` (the
+   hint). Neither is in the analysis-code pin, which stays b6b0e09229761233, and `uv.lock` is
+   unchanged. As in D-047 item 3 and D-071 item 6, this commit departs from prereg 0005's
+   sentence that no commit changes `src/` while E0 part 2 runs; E0 part 2's rows still come only
+   from the frozen worktree. The verifier of the help finding advised narrowing the claim
+   instead; the hint changes `src/` in any case, so the formatter adds no further departure.
+   docs/REPORT.md's statement of this deviation named D-045 and D-047 only; it now names D-071
+   and this decision too.

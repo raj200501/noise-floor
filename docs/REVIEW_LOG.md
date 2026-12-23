@@ -490,8 +490,8 @@ Confirmed and fixed:
   badge), and STATUS.md's test count predated D-070.
 - First impression: Key results came after the usage guide; E1's row called the Claude slice
   pending; E2, E3, and decision ids were not glossed; E3's counts did not say that they come
-  before sampling error; STATUS.md had no key to its ids; and the latest commit subject led with
-  a decision id.
+  before sampling error; STATUS.md had no key to its ids; and the latest commit subject ended with
+  a decision id (this entry first said "led with").
 - Trial: the Inspect conversion command in the README, the report, and the error messages is one
   Inspect refuses; `make demo` from the Quickstart's venv needs uv and can replace that venv; the
   API reference left out `EvalResults.from_frame` and the readers' module docstrings; example 04
@@ -506,11 +506,42 @@ Confirmed and fixed:
   that is not UTF-8 stopped the count for good; both are fixed with tests. G3's messages called
   the pinned files "the reviewed file", "used" meant "logged" in three records, four records
   cited D-069 alone, a `-` cleanup line was called a hardening, a docstring said any `define`
-  is refused, and the CHANGELOG said `rank`'s JSON counts the emptied tasks; each is corrected.
+  is refused, and the CHANGELOG said `rank` counts the emptied tasks, which only its summary line
+  does, not its JSON (this entry first said that the CHANGELOG said `rank`'s JSON counts them);
+  each is corrected.
 
 Refuted: that CITATION.cff's release date must change now (CLAIMS-6); Raj's tag sets it (Needs
 Raj item 6).
 
 Changes under `src/` in this round: `evalstats/cli.py`, `evalstats/readers.py`, and
 `evalstats/adapters/inspect.py`; the analysis-code pin stays b6b0e09229761233, and `uv.lock` is
+unchanged.
+
+## 2026-12-23: check of the D-071 fixes (read-only; not a G12 review; D-072)
+
+A code finder and a prose finder read 36047de, the fixes of the final first-visit audit, and a
+verifier tried to refute each finding and corrected the proposed fixes where they were wrong.
+All were confirmed, and none changes a banked result or a reported number. Fixed:
+
+- Command line: the CHANGELOG and D-071 said that every option's help gives its default, but
+  only the options that had no help text gained one. A help formatter now names every option's
+  default unless its help already describes it, with a test over every subcommand. The hint for
+  a semicolon-separated header named a fix that fails for a `.tsv` file, which is read with
+  tabs; it now names both.
+- G12's list items: D-071's comment filler made `- <!-- note --> N9: ...` stop opening with N9,
+  though it renders as an item that does, and a comment that never closes still hid nothing, so
+  an id after it counted though nothing after it renders. Comments are now read as CommonMark
+  reads them, with tests, and docs/GATES.md states the reading.
+- Records: two CORRECTIONS.md entries misquoted their sources (REPORT.md and docs/evalstats.md
+  on reading `<dir>`, and "only if" quoted as "if"); this log's D-071 section misquoted the
+  CHANGELOG and said the commit subject led with a decision id; D-071 item 2 said the README
+  moved closer to the brief's order; REPORT's deviation from prereg 0005 did not name D-071; and
+  CORRECTIONS.md rested a statement on a wheel that was read but not banked, which
+  artifacts/citecheck.json now banks. Each is corrected, the records with notes of what they
+  first said.
+
+The verifier of the help finding advised narrowing the claim instead of changing `src/`; the
+semicolon hint changes `src/` in any case, so the formatter adds no further departure from
+prereg 0005 (D-072 item 5). Changes under `src/` in this round: `evalstats/cli.py` and
+`evalstats/readers.py`; the analysis-code pin stays b6b0e09229761233, and `uv.lock` is
 unchanged.

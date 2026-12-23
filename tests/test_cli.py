@@ -1,3 +1,4 @@
+import argparse
 import json
 import math
 import os
@@ -1141,6 +1142,33 @@ def test_every_option_has_help_and_a_missing_input_is_named_once(
     tabs.write_text("model\ttask\trun\toutcome\na\tt1\t0\t1\nb\tt1\t0\t0\n")
     code, _, err = _run(["rank", str(tabs)], capsys)
     assert code == 1 and "separated by tabs" in err and "--model-col" not in err
+
+
+def test_every_option_with_a_default_names_it_in_its_help() -> None:
+    subparsers = cli.build_parser()._subparsers
+    assert subparsers is not None
+    unnamed = []
+    for name, sub in subparsers._group_actions[0].choices.items():
+        formatter = sub._get_formatter()
+        for action in sub._actions:
+            default = action.default
+            if (
+                not action.option_strings
+                or default is None
+                or default is argparse.SUPPRESS
+                or isinstance(default, bool)
+                or default == []
+            ):
+                continue  # a flag, or an option with no default to name
+            text = formatter._expand_help(action)
+            values = default if isinstance(default, list) else [default]
+            if "default" not in text or not all(str(v) in text for v in values):
+                unnamed.append((name, action.option_strings, text))
+    assert unnamed == []  # D-072
+    report = subparsers._group_actions[0].choices["report"].format_help()
+    assert "confidence level (default: 0.95)" in " ".join(report.split())
+    power = subparsers._group_actions[0].choices["power"].format_help()
+    assert "(default: 50 100 200 500)" in " ".join(power.split())
 
 
 def test_marginal_ranks_warn_on_stderr_and_keep_the_json(
