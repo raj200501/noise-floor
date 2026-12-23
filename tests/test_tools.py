@@ -499,6 +499,7 @@ def _g6_repo(
         "analysis_code": code,
         "datasets": datasets,
         "bias": bias,
+        "failed_fits": sum(1 for d in datasets if d["error"]),  # as noisefloor.recovery banks it
     }
     (root / "artifacts" / "g6").mkdir(parents=True)
     (root / "artifacts" / "g6" / "recovery.json").write_text(json.dumps(artifact))
@@ -519,6 +520,18 @@ def _g6_repo(
     git("add", "-A")
     git("commit", "-q", "-m", "bank")
     return root
+
+
+def test_g6_recounts_failed_fits(tmp_path: Path) -> None:
+    import json
+
+    root = _g6_repo(tmp_path / "r", ["task", "harness"])
+    path = root / "artifacts" / "g6" / "recovery.json"
+    data = json.loads(path.read_text())
+    for stated in (7, "0", None):
+        path.write_text(json.dumps({**data, "failed_fits": stated}))
+        with pytest.raises(ship_check.GateError, match="failed_fits"):
+            ship_check.g6(_ctx(root))
 
 
 def test_g6_checks_components_config_and_coverage(tmp_path: Path) -> None:

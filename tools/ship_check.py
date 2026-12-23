@@ -1441,6 +1441,10 @@ def g6(ctx: Ctx) -> str:
         )
         parts.append(f"{name} {cov:.3f}")
     failed = sum(1 for d in datasets if d.get("error"))
+    need(
+        type(data.get("failed_fits")) is int and data["failed_fits"] == failed,
+        f"failed_fits {data.get('failed_fits')} but {failed} datasets have an error",
+    )
     head = f"{len(datasets)} datasets ({failed} failed fits); coverage "
     return head + ", ".join(parts)[:90]
 
@@ -1573,10 +1577,13 @@ def g8(ctx: Ctx) -> str:
         boards.append(board)
     bounds = load_json(rel(ctx, "artifacts/e3/bounds.json"))
     sources = {str(e.get("source")) for e in bounds.get("entries", [])}
-    missing = [b for b in boards if b not in sources]
-    need(not missing, f"E3 bounds missing for {', '.join(missing)}")
+    need(
+        sources == set(boards),
+        f"E3 bounds sources {sorted(sources)} differ from the boards {sorted(boards)}",
+    )
     # Each public board's E3 entry is the policy question (q3) of that board's results.json,
-    # which the full mode recomputes from the snapshot, so no E3 number stands on its own (D-040).
+    # which the full mode recomputes from the snapshot; G10 fails on any entry from no verified
+    # board (D-040, D-062).
     for entry in bounds.get("entries", []):
         board = str(entry.get("source"))
         results = load_json(rel(ctx, f"artifacts/e2/{board}/results.json"))
