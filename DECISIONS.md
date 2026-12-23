@@ -1618,3 +1618,28 @@ recorded before the merge.
    these: the README and REPORT packages, the command-line package (which adds `gate`), and a
    polish pass. The lead rewrites the E0 part 2 status passages, which wave 2's rules reserve for
    the lead.
+4. Interpretations the wave 1 fixers made, recorded before their fixes reach main:
+   - Gate (narrows D-059 item 10): the gate refuses only the bootstrap at the designs a failing
+     paired E0 cell covers (today P-small-boot, twenty or fewer paired tasks). Any other method
+     at such a design runs with `paired_difference`'s UnsupportedDesignWarning and a note naming
+     the cell, as prereg 0005's rule has failing cells warn, so a failing `cluster_t` cell from
+     E0 part 2 cannot make the gate refuse its default method. D-055 item 2's "the smallest
+     regression a pass rules out" is read in the interval's sense: on a pass the gate prints the
+     interval's lower end (larger regressions are ruled out at the one-sided level, not adjusted
+     across candidates), and beside it the smallest detectable regression as a power statement
+     (detected with the requested power; a smaller one can pass). `power` must lie in [0.5, 1),
+     so that the reported regression is detected at least half the time.
+   - Readers (extends D-059 item 9): run labels keep their text in CSV and TSV (`007` stays
+     `007`), as model and task ids do.
+   - Validity text (refines D-059 item 1): where no passing cell shares the failing cell's
+     design, the warning says that no validated alternative exists there and gives the design
+     (runs per task and logit intercept).
+   - Claude-arm guard (within D-050 item 3): only a refused Read of the canary file itself, by
+     its exact absolute path, counts as confined; other refusals leave the verdict untested.
+   - Cross-check reproduction: `e0_crosscheck --check` uses D-040 item 3's comparison (names,
+     tolerances, and reference implementations exact; values within 1e-6, relative or absolute).
+   - Sandbox: SECURITY.md states that the kernel keyring is not isolated; enforcing it (a seccomp
+     filter for the keyring calls) would be a design change beyond D-049 and is not built.
+   - Citations: five banked reference records (summaries, notes, one title) were corrected
+     before any of that text appeared in README.md or docs/REPORT.md, so no CORRECTIONS entry is
+     needed for them.
