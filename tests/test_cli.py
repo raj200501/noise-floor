@@ -960,7 +960,8 @@ def test_input_errors_say_what_to_pass(tmp_path: Path, capsys: pytest.CaptureFix
     frame.to_csv(path, index=False)
     code, _, err = _run(["rank", str(path)], capsys)
     assert code == 1 and "missing columns: model, run" in err
-    assert "the file's columns are entry, task, trial, outcome" in err
+    assert "entry, task, trial, outcome" in err  # the file's own columns, named once
+    assert err.count("entry, task, trial, outcome") == 1
     assert "--model-col" in err and "--run-col ''" in err
     argv = ["rank", str(path), "--model-col", "entry", "--run-col", "trial", "--n-boot", "200"]
     assert cli.main(argv) == 0

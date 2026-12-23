@@ -263,19 +263,28 @@ def _file_columns(path: Path) -> list[str]:
 
 
 def _explain_columns(message: str, path: Path, args: argparse.Namespace) -> str:
-    """Add the file's own columns and the flags that name columns to a missing-column error."""
-    if not message.startswith("missing column"):
+    """Add the file's own columns and the flags that name columns to a missing-column error.
+
+    ``read_results`` already names the file's columns and the flags (``... missing columns:
+    a, b (the file has ...); name the columns with ...``); other sources give the bare schema
+    message (``missing columns: a, b``). Either way, add only what the message lacks.
+    """
+    _, sep, tail = message.partition("missing columns:")
+    if not sep and not message.startswith("missing column"):
         return message
-    columns = _file_columns(path)
-    listed = f"; the file's columns are {', '.join(columns)}" if columns else ""
-    missing = [m.strip() for m in message.partition(":")[2].split(",")]
-    run = ""
-    if args.run_col and args.run_col in missing:
-        run = f" (--run-col '' numbers the runs in row order when there is no {args.run_col!r})"
-    return (
-        f"{message}{listed}; name your columns with --model-col, --task-col, --run-col, and "
-        f"--outcome-col{run}"
-    )
+    if not sep:
+        _, sep, tail = message.partition(":")
+    missing = [m.strip() for m in tail.split("(")[0].split(";")[0].split(",") if m.strip()]
+    extra = ""
+    if "(the file has" not in message:
+        columns = _file_columns(path)
+        if columns:
+            extra += f"; the file's columns are {', '.join(columns)}"
+    if "--model-col" not in message:
+        extra += "; name your columns with --model-col, --task-col, --run-col, and --outcome-col"
+    if args.run_col and args.run_col in missing and "--run-col ''" not in message:
+        extra += f" (--run-col '' numbers the runs in row order when there is no {args.run_col!r})"
+    return f"{message}{extra}"
 
 
 def _load(args: argparse.Namespace) -> EvalResults:
