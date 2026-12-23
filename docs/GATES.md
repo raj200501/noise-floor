@@ -193,7 +193,9 @@ two validation summaries and their text tables, `artifacts/e0/summary-0005.json`
 PASS line names the files it compared); `python -m noisefloor.e0_validity --check` (D-059:
 `src/evalstats/data/validity.json`, the library's warnings, and `artifacts/headline_cells.json`);
 `python -m noisefloor.e0_crosscheck --check` (the rows of `checks` in
-`artifacts/e0/crosscheck.json`); and `python -m noisefloor.reanalysis --verify` (each board's
+`artifacts/e0/crosscheck.json`); `tools/readme_excerpt.py --check`
+(`artifacts/demo/readme-excerpt.txt`, the synthetic demo output that README.md quotes, rebuilt
+from the demo fixture); and `python -m noisefloor.reanalysis --verify` (each board's
 `results.json`, recomputed from the pinned snapshots, and the boards' entries of
 `artifacts/e3/bounds.json`, recomputed from those results; G8's full mode runs it too).
 

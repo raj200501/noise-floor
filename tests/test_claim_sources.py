@@ -48,6 +48,7 @@ PRINTS = {
     "validation summaries": "VALIDITY-SUMMARY: nothing banked yet",
     "E0 validity outputs": "e0 validity: outputs current",
     "E0 cross-checks": "claim e0.crosschecks: 22 -> 22 (unchanged)\n" + CROSSCHECK_PASS,
+    "README excerpt": "README-EXCERPT: PASS artifacts/demo/readme-excerpt.txt",
     "E2 results and E3 bounds": "E2-VERIFY: PASS",
 }
 
@@ -169,7 +170,7 @@ def test_g10_runs_every_derived_check_and_accounts_for_every_cited_artifact(
     evidence, ran = _g10(monkeypatch, root, grids=("artifacts/e0/coverage.json",))
     assert ran == [["uv", "run", "--no-sync", *c.cmd] for c in ship_check.DERIVED_CHECKS]
     assert evidence.endswith(
-        "5 cited artifacts: 3 compared by 6 derived checks, 1 recounted by G5, 1 pinned"
+        "5 cited artifacts: 3 compared by 7 derived checks, 1 recounted by G5, 1 pinned"
     )
     problems, how = ship_check.claim_sources(
         _ctx(root), {"artifacts/e2/noise_floor.json": "noise floor"}
@@ -218,7 +219,7 @@ def test_g10_fails_when_a_claim_cites_a_summary_that_no_check_compared(
     both = "VALIDITY-SUMMARY: PASS compared artifacts/g6/summary.json, artifacts/g6/summary.txt"
     evidence, _ = _g10(monkeypatch, root, prints={"validation summaries": both})
     assert evidence.endswith(
-        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+        "1 cited artifacts: 1 compared by 7 derived checks, 0 recounted by G5, 0 pinned"
     )
 
 
@@ -277,7 +278,7 @@ def test_g10_fails_on_a_primary_record_that_a_claim_does_not_pin(
     root = _root(tmp_path, [_claim("a", path, digest), _claim("b", path, digest)])
     evidence, _ = _g10(monkeypatch, root)
     assert evidence.endswith(
-        "1 cited artifacts: 0 compared by 6 derived checks, 0 recounted by G5, 1 pinned"
+        "1 cited artifacts: 0 compared by 7 derived checks, 0 recounted by G5, 1 pinned"
     )
     # Shown by a from= block alone, no claim pins it.
     root = _root(tmp_path, [], readme=f"# Doc\n\n```text from={path}\n{{}}\n```\n")
@@ -341,7 +342,7 @@ def test_g10_passes_on_the_boards_bounds_entries_alone(
     root = _root(tmp_path, [_claim("e3.x", BOUNDS)])
     evidence, _ = _g10(monkeypatch, root)
     assert evidence.endswith(
-        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+        "1 cited artifacts: 1 compared by 7 derived checks, 0 recounted by G5, 0 pinned"
     )
 
 
@@ -366,7 +367,7 @@ def test_g10_fails_on_a_crosscheck_key_that_no_check_recomputes(
     _write(root / CROSSCHECK, json.dumps(_crosscheck(python="3.13.0rc1")))
     evidence, _ = _g10(monkeypatch, root)
     assert evidence.endswith(
-        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+        "1 cited artifacts: 1 compared by 7 derived checks, 0 recounted by G5, 0 pinned"
     )
 
 
@@ -410,7 +411,7 @@ def test_g10_counts_the_files_that_from_blocks_show(
     both = "VALIDITY-SUMMARY: PASS compared artifacts/g6/summary.json, artifacts/g6/summary.txt"
     evidence, _ = _g10(monkeypatch, root, prints={"validation summaries": both})
     assert evidence.endswith(
-        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+        "1 cited artifacts: 1 compared by 7 derived checks, 0 recounted by G5, 0 pinned"
     )
 
 
@@ -474,6 +475,14 @@ def test_each_derived_check_reads_the_line_its_tool_prints(
     found = e2.Verification(["tb2: recomputed results differ"], {})
     out = printed(lambda: reanalysis.main(["--verify"]))
     assert CHECKS["E2 results and E3 bounds"].compared(out) == []
+    # The README's quoted demo output: a fresh report run, then a stale banked file.
+    excerpt = load("readme_excerpt")
+    out = printed(lambda: excerpt.main(["--check"]))
+    assert CHECKS["README excerpt"].compared(out) == ["artifacts/demo/readme-excerpt.txt"]
+    monkeypatch.setattr(excerpt, "OUT", _write(tmp_path / "demo" / "stale.txt", "stale\n"))
+    monkeypatch.setattr(excerpt, "REPO", tmp_path)
+    out = printed(lambda: excerpt.main(["--check"]))
+    assert out.startswith("README-EXCERPT: FAIL") and CHECKS["README excerpt"].compared(out) == []
 
 
 def test_each_derived_check_covers_the_files_its_tool_compares() -> None:

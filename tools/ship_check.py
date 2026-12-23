@@ -327,6 +327,12 @@ DERIVED_CHECKS = (
         r"E0-CROSSCHECK: PASS .+",
     ),
     DerivedCheck(
+        "README excerpt",
+        ("python", "tools/readme_excerpt.py", "--check"),
+        ("artifacts/demo/readme-excerpt.txt",),
+        r"README-EXCERPT: PASS artifacts/demo/readme-excerpt\.txt",
+    ),
+    DerivedCheck(
         "E2 results and E3 bounds",
         ("python", "-m", "noisefloor.reanalysis", "--verify"),
         (
