@@ -22,16 +22,24 @@ When the init exits, or is killed with the process that launched the sandbox, th
 kills every process left in the namespace.
 
 So, besides those device nodes and the /proc entries of its own processes, the command
-can write only to ``workspace``, its private ``/tmp``, and ``/dev/shm``; it cannot
-remount the read-only binds, leave the chroot, or create namespaces; it sees,
-and can signal, only processes of its own PID namespace; and its only network is
-loopback. Its environment is an allowlist (:func:`scrubbed_env`), with
+can write to the file system only in ``workspace``, its private ``/tmp``, and
+``/dev/shm``; it cannot remount the read-only binds, leave the chroot, or create
+namespaces; it sees, and can signal, only processes of its own PID namespace; and its
+only network is loopback. Its environment is an allowlist (:func:`scrubbed_env`), with
 ``GIT_CONFIG_NOSYSTEM=1`` and ``GIT_CONFIG_GLOBAL=/dev/null``.
 
-Limits: the host's top-level directories other than ``/run`` stay readable through the
-read-only binds, so files that the launching user's uid may read, and Unix sockets and
-FIFOs under those directories, stay reachable; and the sandbox is no boundary against a
-kernel exploit.
+Limits:
+
+- The host's top-level directories other than ``/run``, ``/sys``, ``/tmp``, ``/proc``,
+  and ``/dev`` stay readable through the read-only binds, so files that the launching
+  user's uid may read, and Unix sockets and FIFOs under those directories, stay reachable.
+- The kernel keyring is not isolated: nothing refuses ``add_key``, ``keyctl``, or
+  ``request_key``. The command keeps the session keyring of the process that launched
+  it, so it can read, add, change, and remove the keys in it. It can link into that
+  keyring, and then read, any keyring that grants the launching uid the link permission,
+  as that uid's user and user-session keyrings do. Where ``/sbin/request-key`` is
+  installed, ``request_key`` makes the kernel run it on the host, outside the sandbox.
+- The sandbox is no boundary against a kernel exploit.
 """
 
 from __future__ import annotations
@@ -70,7 +78,9 @@ PR_SET_NO_NEW_PRIVS = 38
 PR_CAP_AMBIENT = 47
 PR_CAP_AMBIENT_CLEAR_ALL = 4
 CAP_VERSION_3 = 0x20080522  # _LINUX_CAPABILITY_VERSION_3: two 32-bit words per set
-SYS_MOUNT_SETATTR = 442  # mount_setattr(2), Linux 5.12+, one number on every architecture
+# mount_setattr(2), Linux 5.12+: the same number on x86_64, aarch64, and the other
+# architectures with the unified syscall table (alpha and MIPS differ)
+SYS_MOUNT_SETATTR = 442
 AT_FDCWD = -100
 AT_RECURSIVE = 0x8000
 MOUNT_ATTR_RDONLY = 0x1
@@ -91,7 +101,8 @@ def scrubbed_env(
     variables of ``base``. Everything else is dropped, so tokens, API keys, proxies,
     ``SSH_AUTH_SOCK``, cloud credentials, git configuration passed through the environment
     (``GIT_CONFIG_COUNT``, ``GIT_CONFIG_KEY_*``, ``GIT_CONFIG_VALUE_*``), askpass helpers,
-    and URLs with passwords never reach the command, whatever their names. Sets
+    and URLs with passwords never reach the command through its environment, whatever
+    their names (the kernel keyring is another route; see the module's limits). Sets
     ``GIT_CONFIG_NOSYSTEM=1``, ``GIT_CONFIG_GLOBAL=/dev/null``, ``NOISEFLOOR_SANDBOXED=1``,
     and, given a workspace, ``HOME`` (the workspace) and ``TMPDIR`` (the private /tmp).
     """
@@ -119,6 +130,7 @@ def available() -> bool:
         try:
             probe = subprocess.run(
                 sandboxed(["true"], probe_ws, default_ro_paths()),
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 env=scrubbed_env({"PATH": "/usr/bin:/bin"}, probe_ws),
                 timeout=60,
@@ -177,7 +189,10 @@ def run(
     timeout: float | None = None,
     env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``cmd`` in the sandbox and capture its output."""
+    """Run ``cmd`` in the sandbox and capture its output.
+
+    Its standard input is /dev/null, so it never reads the launcher's (a terminal included).
+    """
     if not available():
         raise SandboxUnavailableError(
             "the sandbox cannot be built here (user, PID, IPC, network, and mount "
@@ -187,6 +202,7 @@ def run(
     ws.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
         sandboxed(cmd, ws, default_ro_paths()),
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=timeout,

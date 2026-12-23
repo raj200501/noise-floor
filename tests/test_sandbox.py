@@ -66,7 +66,8 @@ def test_sandbox_confines_writes_network_and_env(work: Path) -> None:
     assert out["secrets"] == [] and out["git"] == ["1", "/dev/null"]
 
 
-# Every escape this probe tries worked before D-049 (SEC-1, SEC-4); nothing here writes
+# Most escapes this probe tries worked before D-049 (SEC-1, SEC-4); creating a user
+# namespace did not, because the kernel refuses that inside a chroot. Nothing here writes
 # outside the workspace if the sandbox holds, and a sysctl is only opened, never written.
 CONFINE = r"""
 import ctypes, errno, json, os, signal, sys
@@ -219,6 +220,54 @@ def test_the_init_reaps_orphans_and_returns_the_exit_status(work: Path) -> None:
     assert killed.returncode == 128 + signal.SIGTERM
     missing = sandbox.run(["nf-no-such-command"], work, timeout=60, env=PATH_ONLY)
     assert missing.returncode == 127 and "cannot start nf-no-such-command" in missing.stderr
+
+
+LAUNCH = """
+import sys
+from noisefloor import sandbox
+probe = (
+    "import json, os; st = os.fstat(0); "
+    "print(json.dumps({'tty': os.isatty(0), 'rdev': st.st_rdev, 'read': os.read(0, 64).decode()}))"
+)
+env = {"PATH": "/usr/bin:/bin"}
+res = sandbox.run([sys.executable, "-c", probe], sys.argv[1], timeout=60, env=env)
+sys.stdout.write(res.stdout)
+sys.stderr.write(res.stderr)
+sys.exit(res.returncode)
+"""
+
+
+@needs_ns
+def test_the_command_reads_nothing_from_the_launchers_stdin(work: Path) -> None:
+    # The launcher's stdin holds synthetic keystrokes, as a terminal would; the command gets
+    # /dev/null instead, so it cannot read what is typed where the run was started.
+    launched = subprocess.run(
+        [sys.executable, "-c", LAUNCH, str(work)],
+        input="synthetic keystrokes\n",
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert launched.returncode == 0, launched.stderr
+    out = json.loads(launched.stdout)
+    assert out == {"tty": False, "rdev": os.stat("/dev/null").st_rdev, "read": ""}
+
+
+def test_the_probe_and_the_command_get_dev_null_as_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[object] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(kwargs.get("stdin"))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(sandbox.sys, "platform", "linux")
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    sandbox.run(["true"], tmp_path / "ws")
+    assert seen == [subprocess.DEVNULL, subprocess.DEVNULL]  # available()'s probe, the command
 
 
 E2E = """
