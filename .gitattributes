@@ -1,0 +1,4 @@
+# Integrity checks verify files by the SHA-256 of their exact bytes (the preregistration chain,
+# the brief, the claim registry, the demo fixture, and the snapshot and figure manifests), so Git
+# must never convert line endings: every platform checks out the bytes that were committed.
+* -text
