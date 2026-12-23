@@ -34,10 +34,12 @@ Provenance differs from file to file; each kind of file records what is listed h
   preregistration and the E0 cell that checked the method behind each headline number.
   `method_pilots/` (exploratory, synthetic data): each pilot's command, design, and settings in
   `manifest.json`; the rows carry their seeds.
-- Pilot runs in `pilot/`: each run row has a provenance block with the git commit and dirty flag,
-  the configuration hash, the model repository, revision, file, and SHA-256, the runtime, the
-  platform, and the sandbox. `pilot/e1-dry-batches.jsonl` lists the dry run's batches and has no
-  such block.
+- Pilot runs in `pilot/` (exploratory, not preregistered: the pilot p1, the screenings s2 and s3,
+  and the E1 dry run, all on this project's procedurally generated mock tasks): each run row has
+  a provenance block with the git commit and dirty flag, the configuration hash, the model
+  repository, revision, file, and SHA-256, the runtime, the platform, and the sandbox. The dry
+  run's rows carry `"exploratory": true`; the p1, s2, and s3 rows carry `"phase": "pilot"`
+  instead. `pilot/e1-dry-batches.jsonl` lists the dry run's batches and has no such block.
 - `demo/readme-excerpt.txt` (synthetic data): an abridged `evalstats report` run on
   fixtures/demo/synthetic_results.csv, written by tools/readme_excerpt.py; `make reproduce`
   checks that it is current.

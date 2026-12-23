@@ -80,8 +80,9 @@ stay in the local work directories and are not committed.
 
 ## Test fixtures
 
-- `tests/fixtures/tb2/`: two trimmed job-level `result.json` files from the Terminal-Bench 2.0
-  dataset above (Apache-2.0), with the canary GUID; see the README there.
+- `tests/fixtures/tb2/`: two job-level `result.json` files from the Terminal-Bench 2.0 dataset
+  above, at the same revision (Apache-2.0), retrieved 2026-10-23 and trimmed as the README there
+  describes; that README carries the canary GUID.
 - `tests/fixtures/adapters/`: Inspect logs written by Inspect itself with its mock model, and
   Harbor and SWE-bench files in the real formats with mock contents; each directory's README
   says how its files were produced. All outcomes in them are mock data.

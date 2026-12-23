@@ -2059,3 +2059,19 @@ are the contract readings behind the fixes:
 6. Steps 10 to 14 of docs/PLAN.md's banking day (the launch) do not apply in this round (D-059
    item 16), and step 9's end time belonged to a launch night: the release follows the banking,
    the review of G12, and the full ship-check.
+
+## D-074 2026-12-23 A pre-review audit, stopped part way: what it changes
+1. Four read-only auditors with the G12 reviewer's lenses read 35d765e, and a verifier per lens
+   tried to refute each finding. Raj asked to wrap up before every verdict was in: the fixes below
+   are the confirmed findings, and the rest stay open in docs/REVIEW_LOG.md.
+2. prereg 0001 breaks score ties by entry name, but `e2.py` compares floating-point scores, so at
+   TB2's exact ties that differ in the last digit, rounding set the order and the adjacent pairs
+   there differ from the plan's. The verifier recounted with exact fractions: no reported count,
+   claim, or noise-floor number changes. REPORT reports it as a deviation, and the order is fixed
+   at E2's next banking, with the matching re-ranking for E3's counts.
+3. Two REPORT sentences kept the joint-error claim that the D-051 correction withdrew; both now
+   say the rank intervals are built to control error jointly, with a CORRECTIONS.md entry.
+4. Records: docs/DATA.md gives the TB2 test fixture its own retrieval date and says which file
+   carries the canary; STATUS's usage line counts the E1 dry run; artifacts/README.md labels the
+   pilot runs exploratory. `src/noisefloor/pilot.py`'s docstring says its rows carry
+   `"exploratory": true`, which they do not; it is fixed with the next change under `src/`.

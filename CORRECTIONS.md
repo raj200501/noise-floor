@@ -4,6 +4,13 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Corrected (a pre-review audit, D-074): docs/REPORT.md kept, in two sentences, the claim that
+  the D-051 entry below withdraws. Its rank-confidence method said that the rank intervals
+  control the error over all comparisons, and its limitations said that only the rank intervals
+  control error jointly. Both now say that the rank intervals are built to control it, and the
+  limitation adds that their critical value leaves out the standard errors' sampling error. The
+  D-051 entry said that the method section then said only that the intervals are built to hold
+  at once, which was not true of these two sentences until now. No number changed.
 - Corrected (a check of the D-071 fixes, D-072): CHANGELOG.md said that every command-line
   option's help gives its default. At 36047de only the options that had no help text named their
   defaults; many others with a default, such as `report --level` and every `--seed`, did not.

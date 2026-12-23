@@ -545,3 +545,41 @@ semicolon hint changes `src/` in any case, so the formatter adds no further depa
 prereg 0005 (D-072 item 5). Changes under `src/` in this round: `evalstats/cli.py` and
 `evalstats/readers.py`; the analysis-code pin stays b6b0e09229761233, and `uv.lock` is
 unchanged.
+
+## 2026-12-23: pre-review audit of 35d765e (read-only; not a G12 review; stopped part way; D-074)
+
+Four auditors read 35d765e with the reviewer's lenses, each followed by a verifier. Raj asked
+to wrap up before the verifiers of the prereg and gate lenses returned, so those findings are
+listed as reported, not verified.
+
+- STATS-8 (blocking as found): prereg 0001 breaks score ties by entry name, but TB2's order
+  follows floating-point rounding at exact ties. Confirmed; no reported number changes. Not
+  fixed: reported as a deviation in REPORT, and the order is fixed at E2's next banking (D-074).
+- STATS-9 (blocking as found): two REPORT sentences kept the withdrawn joint-error claim of the
+  rank intervals. Confirmed. Fixed (D-074), with a CORRECTIONS.md entry.
+- HYG-15: docs/DATA.md gave the TB2 test fixture no retrieval date of its own. Confirmed. Fixed.
+- HYG-16: STATUS's usage line left out the E1 dry run's 48 runs. Confirmed. Fixed.
+- HYG-17: artifacts/README.md did not label the pilot runs exploratory, and pilot.py's docstring
+  says the rows carry `"exploratory": true`. Confirmed. The README is fixed; the docstring waits
+  for the next change under `src/`.
+- CODE-13 (reported, not verified): G13's first-screen checks can be met by the badge SVGs and
+  the synthetic Quickstart excerpt, and full mode compares badge files that `make report` never
+  writes. Not fixed.
+- CODE-14 (reported, not verified): G2 reads only top-level ruff excludes and mypy overrides in
+  pyproject.toml, not `[tool.ruff.lint]` excludes, `[tool.mypy]` `ignore_errors`, or separate
+  ruff and mypy config files. Not fixed.
+- CODE-15 (reported, not verified): G1 reads only coverage's `source` and `omit`, so
+  `[tool.coverage.report]` exclusions, a `.coveragerc`, or pragmas could raise line coverage.
+  Not fixed.
+- SEC-9 (reported, not verified): the secrets scan reads blobs in git history but not commit or
+  annotated tag messages. Not fixed.
+- HYG-18 (reported, not verified): `make budget` sums signed cash entries, so a charge offset by
+  a negative row reads as zero. Not fixed.
+- DOCS-12 (reported, not verified): REPORT's deviation from prereg 0005's `src/` rule names
+  D-045, D-047, D-071, and D-072, but commits of D-065, D-066, and D-068 to D-070 also changed
+  `src/` after G6 started. Not fixed.
+- REPRO-12 (reported, not verified): the E0 cross-checks appear under prereg 0003 and
+  coverage.json in README's key results, but no plan fixed them and they carry no exploratory
+  label. Not fixed.
+- REPRO-13 (reported, not verified): prereg-verify and G11 read only an artifact's `prereg`
+  field, not its `amendment` field. No current violation. Not fixed.
