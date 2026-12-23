@@ -26,7 +26,7 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 | G2 Static quality | PASS | ruff, ruff format, mypy --strict clean; 11 `type: ignore`, each with a reason |
 | G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12, with claimcheck, freshness, and prereg-verify (D-064); G3 pins ci.yml and the Makefile by SHA-256 and reads the Makefile through make's own database as a second check (D-069, D-070); `make prepush` runs CI's job on both before every push (D-061) |
 | G4 Offline demo | PASS | runs in a network namespace in seconds, no model calls, matches golden |
-| G5 Library validity | FAIL | part 1 passes; E0 part 2 (0005) resumed 2026-12-23 in its recorded environment (a worktree at 40daf13, D-046), group e1-het at 395 of 500 committed at 19:22 UTC; banked when the driver ends |
+| G5 Library validity | FAIL | part 1 passes; E0 part 2 (0005) resumed 2026-12-23 in its recorded environment (a worktree at 40daf13, D-046), group e1-het at 415 of 500 committed at 20:09 UTC; banked when the driver ends |
 | G6 Orchestrator validity | FAIL | 0006 frozen; all 200 rows written in one environment from a clean `src/`; banked with E0 part 2 |
 | G7 Factorial study | FAIL | 0004 frozen; local arm after G5 and G6 pass (needs the pinned llama-server build or a 0004 amendment, D-045); the Claude slice ends 2026-12-26T04:21:42Z and cannot reach 150 runs at any allowed cap, so G7 passes only with an end-date amendment by Raj, a deviation (D-057) |
 | G8 Leaderboards and bounds | FAIL | E2 and both reports done; E3 on E1 comes with the E1 analysis, after the Claude slice ends |
@@ -61,7 +61,7 @@ check read wrongly, and records that misquoted their sources; all are fixed (D-0
 the analysis-code pin changed (b6b0e09229761233), and `uv.lock` did not change.
 
 E0 part 2 runs in a worktree at 40daf13 that reproduces environment c1569b433f0f5a99 (driver
-resumed 07:10:59 UTC, 4 workers, group e1-het, 395 of 500 datasets committed at 19:22 UTC); rows
+resumed 07:10:59 UTC, 4 workers, group e1-het, 415 of 500 datasets committed at 20:09 UTC); rows
 are copied here at check-ins and nothing is banked before the driver ends. This container is
 reclaimed when the session ends, which stops the driver; Needs Raj item 1 says how it resumes.
 
