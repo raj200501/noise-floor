@@ -982,6 +982,9 @@ def g5(ctx: Ctx) -> str:
         plan = planned[cid]
         for key in ("method", "interval_type", "nominal"):
             need(cell.get(key) == plan.get(key), f"cell {cid} {key} differs from prereg")
+        # The bank copies the grid's params, or an empty object; claims cite tasks and runs.
+        same = cell.get("params", {}) == plan.get("params", {})
+        need(same, f"cell {cid} params differ from prereg")
         reps = int(cell["replicates"])
         floor = MIN_REPS_RESAMPLING if cell["interval_type"] in RESAMPLING_TYPES else MIN_REPS
         need(reps >= max(floor, int(plan.get("replicates", 0))), f"cell {cid}: {reps} replicates")

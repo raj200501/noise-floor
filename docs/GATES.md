@@ -49,7 +49,9 @@ dead proxies (evidence says `env-only`), plus `UV_OFFLINE=1`, `NOISEFLOOR_OFFLIN
   (D-026): `{"prereg": "prereg/NNNN-....md", "cells": [{"cell", "method", "interval_type",
   "nominal", "replicates", "covered", "coverage", "mcse"}]}`. Each artifact cites its own grid,
   lists exactly that grid's cells, each once, and its first commit comes strictly after the
-  grid's (D-017).
+  grid's (D-017). Each cell's `method`, `interval_type`, `nominal`, and `params` equal its grid
+  entry's, as the bank copies them (`params` is an empty object when the grid gives none; claims
+  cite a cell's task and run counts from it).
 - Every listed cell's `replicates` and `covered` are JSON integers with 0 <= covered <=
   replicates, and its `coverage` and `mcse` are exactly what pinned `noisefloor.e0.summarize`
   writes from them: coverage = covered / replicates, then mcse = sqrt(coverage (1 - coverage) /

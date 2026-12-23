@@ -339,3 +339,36 @@ def test_g5_refuses_a_cell_listed_twice(tmp_path: Path, monkeypatch: pytest.Monk
     copy = {"covered": 450, **ship_check.e0_summary(450, 500)}
     edit(e0 / "coverage-0005.json", lambda cells: cells.insert(0, {**cells[0], **copy}))
     assert g5_error(tmp_path) == "artifacts/e0/coverage-0005.json lists G-e1-task more than once"
+
+
+def test_g5_requires_the_grids_params(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claims read task and run counts from a cell's banked params, copied from the grid."""
+    e0 = two_grids(tmp_path / "edited", monkeypatch)
+    edit(e0 / "coverage.json", lambda cells: cells[0]["params"].update(n_tasks=21))
+    assert g5_error(tmp_path / "edited") == "cell S-a params differ from prereg"
+    e0 = two_grids(tmp_path / "dropped", monkeypatch)
+    edit(e0 / "coverage-0005.json", lambda cells: cells[1].pop("params"))
+    assert g5_error(tmp_path / "dropped") == "cell G-e1-day params differ from prereg"
+    # A grid cell with no params is banked with an empty object (noisefloor.e0.cells_from_grid).
+    root = tmp_path / "none"
+    e0 = two_grids(root, monkeypatch)
+    grid = root / "prereg" / "0003-grid.md"
+    text = grid.read_text().replace(', "params": {"n_tasks": 20, "runs": 1}', "")
+    assert text != grid.read_text()
+    grid.write_text(text)
+    edit(e0 / "coverage.json", lambda cells: cells[0].update(params={}))
+    assert g5_error(root).endswith("names no headline cells")  # after the cells
+
+
+def test_every_banked_e0_cell_carries_its_grids_params() -> None:
+    """The real artifacts, each against the frozen grid it cites."""
+    ctx = ship_check.Ctx(REPO, REPO, REPO, True, {}, [])
+    checked = 0
+    for prereg, art in ship_check.e0_grids(ctx):
+        if (REPO / art).exists():  # coverage-0005.json once E0 part 2 banks
+            grid = {c["cell"]: c for c in ship_check.prereg_block(ctx, prereg, "e0-grid")}
+            for cell in json.loads((REPO / art).read_text())["cells"]:
+                plan = grid[cell["cell"]]
+                assert cell.get("params", {}) == plan.get("params", {}), cell["cell"]
+                checked += 1
+    assert checked >= len(part1_cells()) > 0
