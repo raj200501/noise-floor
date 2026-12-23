@@ -688,6 +688,47 @@ def raw_covered(
     return sum(covered(rows[i]) for i in range(reps))
 
 
+def e0_summary(covered: int, reps: int) -> dict[str, float | None]:
+    """``coverage`` and ``mcse`` as pinned ``noisefloor.e0.summarize`` banks them (a test pins it).
+
+    Every kind of cell gets the same arithmetic from its two counts: coverage = covered /
+    replicates, then mcse = sqrt(coverage * (1 - coverage) / replicates). The kinds differ only
+    in what counts as covered, which :func:`raw_covered` recounts. Prereg 0005's grouped cells
+    are summarized the same way, though ``noisefloor.recovery`` writes their raw lines. With no
+    replicates both values are NaN, which ``noisefloor.e0_run.bank`` writes as null.
+    """
+    if reps == 0:
+        return {"coverage": None, "mcse": None}
+    c = covered / reps
+    return {"coverage": c, "mcse": math.sqrt(c * (1 - c) / reps)}
+
+
+def check_e0_summary(art: str, cell: dict[str, Any]) -> None:
+    """A banked E0 cell's ``coverage`` and ``mcse``, re-derived from its counts (review B5).
+
+    ``replicates`` and ``covered`` must be JSON integers with 0 <= covered <= replicates, as the
+    bank writes them, and ``coverage`` and ``mcse`` exactly :func:`e0_summary`'s, floats or both
+    null. No tolerance: the check repeats the bank's double-precision operations in the same
+    order, and JSON keeps every bit of a float, so equal counts give an equal value. A tolerance
+    would admit a change of one unit in the last place, which moves a coverage printed at three
+    decimals when it sits on a tie, as it does at 2,000 replicates for every odd covered count.
+    """
+    cid, reps, covered = cell.get("cell"), cell.get("replicates"), cell.get("covered")
+    if not (type(reps) is int and type(covered) is int and 0 <= covered <= reps):
+        raise GateError(
+            f"{art} cell {cid}: covered {json.dumps(covered)} of {json.dumps(reps)} replicates "
+            "are not counts"
+        )
+    for key, want in e0_summary(covered, reps).items():
+        got = cell.get(key)
+        same = got is None if want is None else (type(got) is float and got == want)
+        need(
+            same,
+            f"{art} cell {cid}: banked {key} {json.dumps(got)}, re-derived {json.dumps(want)} "
+            f"(covered {covered} of {reps} replicates)",
+        )
+
+
 PART1_HEADLINE_RE = re.compile(r"Headline cells \([^)]*\):(.*?)\.\s+Every headline cell", re.S)
 
 
@@ -909,8 +950,15 @@ def g5(ctx: Ctx) -> str:
         mine = {str(c["cell"]): c for c in block}
         need(len(mine) == len(block), f"cell ids repeat in {prereg}")
         need(not set(mine) & set(planned), "cell ids repeat across the frozen grids")
-        got = {str(c["cell"]): c for c in data.get("cells", [])}
+        listed = data.get("cells", [])
+        ids = [str(c["cell"]) for c in listed]
+        twice = sorted({i for i in ids if ids.count(i) > 1})
+        # Claims read a cell by its position, so every listed entry is checked, once per id.
+        need(not twice, f"{art} lists {', '.join(twice[:3])} more than once")
+        got = dict(zip(ids, listed, strict=True))
         need(set(got) == set(mine), f"{art} cells differ from the frozen grid of {prereg}")
+        for cell in listed:
+            check_e0_summary(art, cell)
         planned.update(mine)
         cells.update(got)
         truths.update(grouped_truths(ctx, prereg, block))

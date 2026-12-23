@@ -47,8 +47,21 @@ dead proxies (evidence says `env-only`), plus `UV_OFFLINE=1`, `NOISEFLOOR_OFFLIN
   base grid, and amendments of it (front matter `amends: NNNN`). The base grid's cells are banked
   in `artifacts/e0/coverage.json`, each amendment's in its own `artifacts/e0/coverage-NNNN.json`
   (D-026): `{"prereg": "prereg/NNNN-....md", "cells": [{"cell", "method", "interval_type",
-  "nominal", "replicates", "covered"}]}`. Each artifact cites its own grid, lists exactly that
-  grid's cells, and its first commit comes strictly after the grid's (D-017).
+  "nominal", "replicates", "covered", "coverage", "mcse"}]}`. Each artifact cites its own grid,
+  lists exactly that grid's cells, each once, and its first commit comes strictly after the
+  grid's (D-017).
+- Every listed cell's `replicates` and `covered` are JSON integers with 0 <= covered <=
+  replicates, and its `coverage` and `mcse` are exactly what pinned `noisefloor.e0.summarize`
+  writes from them: coverage = covered / replicates, then mcse = sqrt(coverage (1 - coverage) /
+  replicates), as floats, or both null when replicates is 0 (`e0_run bank` writes NaN as null).
+  This holds for every kind of cell in both grids, an amendment's grouped GLMM and local-arm cells
+  included (`noisefloor.recovery` writes their raw lines, and `e0_run bank` summarizes them the
+  same way): the kinds differ only in what counts as covered, which the recount below checks. The
+  comparison has no tolerance, because G5 repeats the bank's double-precision operations in the
+  same order and JSON keeps every bit of a float. A tolerance would admit a change of one unit in
+  the last place, which moves a coverage printed at three decimals when it sits on a tie, as it
+  does at 2,000 replicates for every odd covered count. A failure names the artifact, the cell,
+  the field, and the banked and re-derived values (review B5).
 - `artifacts/e0/raw/<cell>.jsonl` holds one line per replicate (`i`, `truth`, `lo`, `hi`,
   `estimate`, `hit`); G5 recounts each cell's coverage from it and requires the banked count to
   match. A replicate with a missing bound counts as not covered. The line counted for an index

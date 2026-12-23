@@ -913,7 +913,8 @@ def test_g5_hands_each_grouped_cell_its_fixed_truth(
         ("coverage.json", "prereg/0003-grid.md", base),
         ("coverage-0005.json", "prereg/0005-glmm.md", glmm),
     ):
-        banked = [{**c, "covered": c["replicates"]} for c in cells]
+        # Every replicate covered: coverage 1 and MCSE 0, as floats, as the bank writes them.
+        banked = [{**c, "covered": c["replicates"], "coverage": 1.0, "mcse": 0.0} for c in cells]
         extra = stamps if art != "coverage.json" else {}
         (e0 / art).write_text(json.dumps({"prereg": prereg, "cells": banked, **extra}))
     seen: dict[str, object] = {}
