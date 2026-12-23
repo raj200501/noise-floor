@@ -1483,3 +1483,117 @@ The name evalstats on PyPI belongs to an unrelated project, so `pip install eval
 that project. The distribution name is recorded in `uv.lock`, which the analysis-code pin covers,
 so it does not change in this round: the documents install from this repository's URL and say
 why, and the name is Raj's decision (Needs Raj). The import name stays `evalstats`.
+
+## D-059 2026-12-23 Merging the first wave of audit packages: interpretations they made
+
+Each package was built in its own worktree and checked by a separate verifier before its commits
+were applied here as Raj. These are the interpretations the packages made beyond D-048 to D-058,
+recorded before the merge.
+
+1. Validity text (D-054 item 1). A named alternative must have passed at the same design: the
+   same E0 method and nominal level, and every cell parameter except the resampling count. A
+   cell at another design cannot vouch for a method, so where no passing cell shares the design
+   the text says that no validated alternative exists there and gives the design (runs per task
+   and logit intercept; for grouped GLMM and local-arm cells, 16 runs per task and model and the
+   planted intercept from prereg 0005's recovery configuration; for sampling cells, the
+   intercept only). `contrast_difference` and `cluster_robust_mean` failures name more tasks, as
+   `cluster_t` does; a `rank_confidence` failure names no alternative, because more tasks does
+   not address ties between entries (D-051). The part 1 bootstrap cell keeps its committed text,
+   so regenerating from the part 1 cells gives no diff. `validity.json` does not change.
+2. Reproduction (D-052). `e0_crosscheck --check` also fails when the order of the checks or a
+   tolerance differs from the banked file. Where statsmodels or R is missing it prints SKIPPED
+   and exits 0; a SKIPPED check never counts as a pass in ship-check. README's reproduction text
+   names the configuration where byte equality was checked, and the CORRECTIONS entry for
+   artifacts/README.md's former provenance claim (DOCS-04) comes with the documents package.
+3. Claude-arm guard (D-050). The smoke run now makes two exploratory agent runs (the confinement
+   probe, then the pilot task) and counts both against the daily cap; it passes only when the
+   probe reports confined and the login is exactly `none`, and an untested probe does not pass.
+   The `confined` and `confinement` fields sit at the top level of the banked smoke record,
+   outside `record["claude"]`, so `child_record` and its definition of clean are unchanged and no
+   exclusion reads them. The guard also reads the `managed-settings.d` drop-in files beside each
+   managed settings file. The stream check also refuses `user` and `stream_event` events before
+   init. The child environment also drops values that carry URL credentials (a proxy with a
+   password must be configured another way), every `GIT_CONFIG*` name, `DOCKER_AUTH_CONFIG`,
+   `KUBECONFIG`, and names containing `CREDENTIAL`; the former blanket exemption for secret-like
+   `ANTHROPIC_*` and `CLAUDE_*` names is gone. Workspace-scoped tool rules still wait for Raj
+   (Needs Raj).
+4. Sandbox (D-049). Besides the properties D-049 lists, the sandbox mounts a minimal `/dev`
+   instead of binding the host's, covers every non-process top-level `/proc` entry read-only,
+   makes its binds recursively read-only, nosuid, and nodev through `mount_setattr` (Linux 5.12 or
+   later; on an older kernel it refuses to run), starts the command in a new session, empties the
+   inheritable, permitted, and effective capability sets, and guards against running as PID 1.
+   `available()` builds a whole sandbox, so the preflight exercises every property. It merges
+   before any E1 launch commit (D-048 item 2).
+5. Command line (D-055). A closed output pipe (`evalstats rank ... | head`) exits 0. `--policy`
+   offers `as_scored`, `exclude`, and `fail`; the optimistic scoring is covered by the bounds. A
+   report on one entry renders its score and exits 0 instead of refusing. JSON keeps `robust` in
+   the library's sense and adds `robust_and_supported`, the quantity the report's count uses.
+   Cautions go into the printed text and JSON `cautions`; status-count notes go to stderr and JSON
+   `notes`. The caution that rank intervals may conflict with pairwise tests appears only with
+   three or more entries and some interval narrower than all ranks. The GLMM fallback's warning
+   says its intervals are approximate and have no coverage check, with no comparison to lme4.
+6. Studentized ranks (D-051). A pairwise variance counts as zero at or below a tolerance scaled to
+   the scores and task count, and a pair whose per-task differences are constant contributes
+   zero to the maximum, as in `rank.py`. A Romano-Wolf step-down over one-sided pairwise
+   hypotheses appears only as an extra exploratory reanalysis column. The calibration covers the
+   simultaneous designs only (not the grid's marginal cell), and its SWE-bench Verified
+   simulation uses the grid's 484 tasks while the real board has 454 complete tasks; the artifact
+   says both. It runs from committed code with the default BLAS threads, because with one thread
+   one banked critical value differs in its last digits and the script's exact-reproduction check
+   stops it by design (D-052 item 1).
+7. Citations (rule 11). The arXiv id of Madaan and others was found by a title query to the arXiv
+   API, then its abstract page was opened and banked; only the opened page is hashed. The
+   tau-bench title is banked as the page shows it. Each entry records what it rests on (abstract
+   page, full text, or the ACL Anthology page).
+8. CI and the scan (D-053). `make ci` now runs the secrets scan, which reads every object in the
+   history and reports INCOMPLETE on a shallow clone, so ci.yml's checkout uses full history; it
+   sets `persist-credentials: false` because no step pushes. Pinning the actions to commit SHAs
+   is Raj's (Needs Raj). The scan's generic unquoted pattern requires a digit or one of `/ + ~ =
+   -` in the value, so identifier-only assignments do not match. Ship-check's clean environment
+   removes every variable the scan treats as a secret name, which only strengthens the gate.
+9. Readers (CODE-10). The id columns (model, task, run) treat only an empty cell as missing, so
+   ids such as "NA" stay text; every other column, the outcome included, keeps pandas' default
+   missing-value list. A header line that starts with `#` is skipped as a comment, JSON Lines are
+   read as UTF-8, and a URL string is refused with a clear error instead of being fetched.
+   `evalstats.concat` combines results and refuses a run that appears twice.
+10. Regression gate (NEXT-01, D-055 item 2). With `mover_wilson`, the one-sided p-value inverts
+   the MOVER interval, so the decision matches the printed interval; `cluster_t` and `bootstrap`
+   use the paired t p-value, and the output notes that a bootstrap interval can disagree near
+   zero. With several candidates the smallest detectable regression uses the level of Holm's
+   first step. Whether a decision holds when ambiguous runs count as successes is answered by
+   rerunning the gate under that scoring. `bca` is not offered (E0 has no paired bca cell), and a
+   method whose paired cell failed at the design (today, the bootstrap with twenty or fewer
+   paired tasks) is refused as a usage error. The draft workflow is docs/examples/ci-gate.yml.
+11. pass@k and pass^k (NEXT-03). With the Wilson-type methods at k above one, each task counts
+   as one run, so those intervals are conservative by construction; at k equal to one the results
+   equal `score_interval` and `paired_difference`. Every interval at k above one is exploratory
+   until a frozen coverage grid checks it (a proposed preregistration 0007; not written in this
+   round).
+12. Run-budget planner (NEXT-05, STATS-7). `allocate` minimizes the paired t test's exact
+   detectable effect (noncentral t). The per-task cost is paid once per task and shared by the
+   models; the per-run cost is paid for every run of every model. Defaults: at least twenty tasks
+   (the smallest checked design), at most fifty runs per task, two models. Above a noncentrality
+   of ten thousand, power uses the chi-square limit of the t distribution, where SciPy's
+   noncentral t is inaccurate.
+13. Demo (FI-04). The demo prints the planted truth beside what the data resolve; every new line
+   carries a synthetic tag.
+14. Packaging (HYG-09, DOCS-03). The sdist ships only the library; `readme` points to a package
+   page, docs/evalstats.md; CITATION.cff's release date is this round's and Raj sets it again
+   when he tags a release; the regression test for the PyPI-name install command scans the
+   user-facing documents, not the records that quote past text; the distribution test runs `uv
+   build` offline first and online only if that fails.
+15. Merge order. Raj asked on 2026-12-23 to finish this round and publish main. Every package
+   passed its own tests, and the full suite passes on all fifteen combined; the verifiers found
+   no blocking issue, and their should-fix items are applied as follow-up commits as each fix
+   arrives. The integration itself adds four changes: the command line's column hint adds only
+   what the reader's message lacks; the smoke test expects the confinement verdict;
+   `make reproduce` checks the figures and reports with `--check` instead of rewriting them and
+   also checks the validity outputs; and ship-check's derived checks include the validity check.
+16. E1 does not launch in this round. E0 part 2 is not banked (prereg 0004 starts the arms only
+   after G5 and G6 pass). The llama-server rebuilt here from the pinned source and flags has a
+   different digest from the pin (the build's download of web-interface assets now fails its own
+   check, so it was built without them), so a launch needs a frozen amendment of prereg 0004
+   that replaces the pin, a deviation. The pinned model files were downloaded and match their
+   hashes. And the E1 analysis
+   waits for the Claude slice's end point, which only Raj's machine records. D-048 item 4 is
+   decided: no launch this round.
