@@ -121,16 +121,26 @@ crosscheck:
 # Every offline check an outsider can run, in one command. It runs every step, then reports.
 VERIFY_STEPS := reproduce crosscheck claimcheck freshness citecheck prereg-verify secrets-scan
 
+# A step that exits 0 but prints "...: SKIPPED (<why>)" (the cross-checks without their backends)
+# does not fail verify, and the last line names it and why instead of a bare PASS (review N26).
 verify:
-	@failed=""; \
+	@failed=""; skipped=""; dir=$$(mktemp -d); \
 	for step in $(VERIFY_STEPS); do \
 		echo "== make $$step"; \
-		$(MAKE) --no-print-directory $$step || failed="$$failed $$step"; \
+		{ $(MAKE) --no-print-directory $$step; echo $$? > "$$dir/code"; } | tee "$$dir/out"; \
+		if [ "$$(cat "$$dir/code")" != 0 ]; then failed="$$failed $$step"; continue; fi; \
+		why=$$(sed -n 's/^.*: SKIPPED (\(.*\))$$/\1/p' "$$dir/out" | head -n 1); \
+		if [ -n "$$why" ]; then \
+			case $$step in crosscheck) what="the E0 cross-checks";; *) what="make $$step";; esac; \
+			skipped="$$skipped; $$what, skipped ($$why)"; \
+		fi; \
 	done; \
+	rm -rf "$$dir"; \
 	if [ "$$(git rev-parse --show-toplevel 2>/dev/null)" != "$(CURDIR)" ]; then \
 		echo "not a git clone: prereg-verify and secrets-scan need one, with full history"; \
 	fi; \
-	if [ -z "$$failed" ]; then echo "VERIFY: PASS"; else echo "VERIFY: FAIL$$failed"; exit 1; fi
+	if [ -n "$$failed" ]; then echo "VERIFY: FAIL$$failed"; exit 1; fi; \
+	if [ -n "$$skipped" ]; then echo "VERIFY: PASS except$${skipped#;}"; else echo "VERIFY: PASS"; fi
 
 ship-check:
 	$(TOOL) tools/ship_check.py
