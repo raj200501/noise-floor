@@ -88,8 +88,10 @@ CLAUDE_RUNTIME = {
     "billing": "Raj's Claude plan; total_cost_usd is logged as plan_equivalent_usd, never cash",
 }
 CLAUDE_SANDBOX = (
-    "host process; Claude Code --restricted with file tools only, confined to a disposable "
-    "workspace outside the repository; no shell, code execution, or web tools (D-019)"
+    "host process in a disposable workspace outside the repository; Claude Code --restricted "
+    "with file tools only (bare tool names as allow rules), whose confinement to the workspace "
+    "is the CLI's documented --restricted behavior, checked by the smoke run's canary (D-050); "
+    "no shell, code execution, or web tools (D-019)"
 )
 # What noisefloor.sandbox does for a local-model batch. Runs banked before D-049 carry the
 # earlier string, "unshare user+net+mount namespaces, read-only root, chroot (D-012)".
