@@ -994,14 +994,16 @@ def test_derived_artifacts_named_in_claims_have_checks() -> None:
 
     claims = json.loads((TOOLS.parent / "artifacts" / "claims.json").read_text())["claims"]
     cited = {c["artifact"] for c in claims}
-    checked = {name for name, _ in ship_check.DERIVED_CHECKS}
+    covered = {path for check in ship_check.DERIVED_CHECKS for path in check.covers}
     for derived in ("artifacts/e2/noise_floor.json", "artifacts/method_pilots/summary.json"):
-        assert derived not in cited or derived in checked
-    # The two validation summaries are rebuilt by one command, named "validation summaries".
-    commands = {name: cmd for name, cmd in ship_check.DERIVED_CHECKS}
-    assert commands["validation summaries"] == ["python", "tools/validity_summary.py", "--check"]
+        assert derived not in cited or derived in covered
+    # The two validation summaries and their tables are rebuilt by one command, which names the
+    # files it compared (G10 accounts for each cited artifact; tests/test_claim_sources.py).
+    commands = {check.name: check for check in ship_check.DERIVED_CHECKS}
+    summaries = commands["validation summaries"]
+    assert summaries.cmd == ("python", "tools/validity_summary.py", "--check")
     for derived in ("artifacts/e0/summary-0005.json", "artifacts/g6/summary.json"):
-        assert derived not in cited or "validation summaries" in commands
+        assert derived in summaries.covers
 
 
 def test_no_em_dash_in_any_authored_file() -> None:

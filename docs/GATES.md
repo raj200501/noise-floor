@@ -181,15 +181,41 @@ network; `docs/api/` is generated (says so) and names everything in `evalstats._
 ## G10 Claim integrity
 README.md and docs/REPORT.md exist; the `claimcheck` and `freshness` make targets name both;
 both targets pass. They read `artifacts/claims.json` and `docs/claims_exempt.toml` (docs/INTEGRITY.md).
-The committed rebuild checks of the derived artifacts that claims cite pass:
-`tools/noise_floor.py --check`, `python -m noisefloor.method_pilots --check`,
-`tools/validity_summary.py --check` (D-039; it covers the two validation summaries and their text
-tables, `artifacts/e0/summary-0005.txt` and `artifacts/g6/summary.txt`, D-043), and
-`python -m noisefloor.e0_validity --check` (D-059; it covers `src/evalstats/data/validity.json`,
-the library's warnings, and `artifacts/headline_cells.json`). The other derived
-files are covered elsewhere: the E3
-bounds by G8's tie to the recomputed results, and the cross-checks and leaderboard reports by
-G1's tests (D-040).
+
+Derived checks (`DERIVED_CHECKS`): in both modes G10 runs each committed command that rebuilds
+derived files from banked ones and compares them, and each must exit 0 and print no SKIPPED line
+(a skipped check compared nothing; as G1 fails when R-backed tests skip, the cross-checks need
+statsmodels, R with lme4, and rpy2): `tools/noise_floor.py --check`
+(`artifacts/e2/noise_floor.json`); `python -m noisefloor.method_pilots --check`
+(`artifacts/method_pilots/summary.json`); `tools/validity_summary.py --check` (D-039, D-043: the
+two validation summaries and their text tables, `artifacts/e0/summary-0005.json` and `.txt`,
+`artifacts/g6/summary.json` and `.txt`; an output whose source is not banked fails it, and its
+PASS line names the files it compared); `python -m noisefloor.e0_validity --check` (D-059:
+`src/evalstats/data/validity.json`, the library's warnings, and `artifacts/headline_cells.json`);
+`python -m noisefloor.e0_crosscheck --check` (`artifacts/e0/crosscheck.json`); and
+`python -m noisefloor.reanalysis --verify` (each board's `results.json` and
+`artifacts/e3/bounds.json`, recomputed from the pinned snapshots; G8's full mode runs it too).
+
+Claim sources (review B4): every file that numbers in the documents come from, that is the
+`artifact` of each entry of `artifacts/claims.json` and the file of each `from=artifacts/<file>`
+block in README.md or docs/REPORT.md, is accounted for in one of three ways:
+- a derived check above compared it in this run: the check printed its PASS line, which for
+  `tools/validity_summary.py` must name the file (a check that printed "nothing banked yet"
+  compared nothing);
+- it is the coverage artifact of a frozen E0 grid (`e0_grids`), which G5 checks against raw
+  data: it recounts each cell's covered count from its raw lines and holds its method, interval
+  type, nominal level, and replicates to the frozen grid (SHIP-CHECK passes only if G5 does). A
+  claim on another field of it, such as a cell's params, is held only as far as G5 holds that
+  field;
+- it is a primary record that nothing can re-derive, listed with its reason in `PRIMARY_RECORDS`
+  (the two E2 fetch manifests, written once from raw fetches that are not committed), and every
+  claim on it carries the file's sha256 as its `artifact_sha256`.
+
+A cited file with none of these fails G10, which names it and where it is cited, so a newly
+claimed artifact needs an entry first. tests/test_claim_sources.py shows that G10 runs every
+derived check and reads the line its tool prints, and that G5 recounts the artifact of every grid
+`e0_grids` lists. The leaderboard reports, which no claim cites, are checked by `make reproduce`
+and by G1's tests (D-040).
 
 ## G11 Preregistration integrity
 At least one `prereg/NNNN-*.md`; each touched by exactly one commit; every artifact JSON with a

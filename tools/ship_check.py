@@ -258,16 +258,99 @@ def id_listed(issue_id: str, text: str) -> bool:
     )
 
 
-# Derived artifacts that claims cite, with the command that rebuilds and compares each (G10).
+@dataclass(frozen=True)
+class DerivedCheck:
+    """A committed command that rebuilds derived files from banked ones and compares them (G10).
+
+    ``covers`` lists the files it can rebuild and compare. A run compared them only if a line of
+    its stdout matches ``passed`` in full; when that pattern has a ``files`` group, the line
+    names the files compared (separated by ``", "``) and only those count. A run that printed
+    SKIPPED or "nothing banked yet" compared nothing (review B4).
+    """
+
+    name: str
+    cmd: tuple[str, ...]
+    covers: tuple[str, ...]
+    passed: str
+
+    def compared(self, stdout: str) -> list[str]:
+        """The files of ``covers`` that a run with this stdout compared."""
+        for line in stdout.splitlines():
+            found = re.fullmatch(self.passed, line.strip())
+            if found is None:
+                continue
+            named = found.groupdict().get("files")
+            if named is None:
+                return list(self.covers)
+            return [path for path in named.split(", ") if path in self.covers]
+        return []
+
+
+# Derived artifacts that claims cite, with the committed command that rebuilds and compares each
+# (G10; rule 1; D-039). G10 runs every one in both modes; each must exit 0 and print no SKIPPED
+# line: the cross-checks need statsmodels, R with lme4, and rpy2, which G1's tests need too.
 DERIVED_CHECKS = (
-    ("artifacts/e2/noise_floor.json", ["python", "tools/noise_floor.py", "--check"]),
-    (
-        "artifacts/method_pilots/summary.json",
-        ["python", "-m", "noisefloor.method_pilots", "--check"],
+    DerivedCheck(
+        "noise floor",
+        ("python", "tools/noise_floor.py", "--check"),
+        ("artifacts/e2/noise_floor.json",),
+        r"NOISE-FLOOR: PASS artifacts/e2/noise_floor\.json",
     ),
-    ("validation summaries", ["python", "tools/validity_summary.py", "--check"]),
-    ("E0 validity outputs", ["python", "-m", "noisefloor.e0_validity", "--check"]),
+    DerivedCheck(
+        "method pilots",
+        ("python", "-m", "noisefloor.method_pilots", "--check"),
+        ("artifacts/method_pilots/summary.json",),
+        r"method pilots: summary current",
+    ),
+    DerivedCheck(
+        "validation summaries",
+        ("python", "tools/validity_summary.py", "--check"),
+        (
+            "artifacts/e0/summary-0005.json",
+            "artifacts/e0/summary-0005.txt",
+            "artifacts/g6/summary.json",
+            "artifacts/g6/summary.txt",
+        ),
+        r"VALIDITY-SUMMARY: PASS compared (?P<files>.+)",
+    ),
+    DerivedCheck(
+        "E0 validity outputs",
+        ("python", "-m", "noisefloor.e0_validity", "--check"),
+        ("src/evalstats/data/validity.json", "artifacts/headline_cells.json"),
+        r"e0 validity: outputs current",
+    ),
+    DerivedCheck(
+        "E0 cross-checks",
+        ("python", "-m", "noisefloor.e0_crosscheck", "--check"),
+        ("artifacts/e0/crosscheck.json",),
+        r"E0-CROSSCHECK: PASS .+",
+    ),
+    DerivedCheck(
+        "E2 results and E3 bounds",
+        ("python", "-m", "noisefloor.reanalysis", "--verify"),
+        (
+            "artifacts/e2/tb2/results.json",
+            "artifacts/e2/epoch-swebench/results.json",
+            "artifacts/e3/bounds.json",
+        ),
+        r"E2-VERIFY: PASS",
+    ),
 )
+SKIPPED_RE = re.compile(r"\bSKIPPED\b")
+# Primary records that claims may cite though nothing can re-derive them, each with the reason.
+# Every claim on one must carry the file's sha256, its pin in artifacts/claims.json (review B4).
+PRIMARY_RECORDS = {
+    "artifacts/e2/tb2/manifest.json": (
+        "the fetch record of the Terminal-Bench 2.0 snapshot (the submissions fetched and the "
+        "hashes of their files), written once from a raw fetch that is not committed"
+    ),
+    "artifacts/e2/epoch-swebench/manifest.json": (
+        "the fetch record of the SWE-bench Verified snapshot (the logs that could not be "
+        "downloaded), written once from a raw fetch that is not committed"
+    ),
+}
+CLAIMS_FILE = "artifacts/claims.json"
+CLAIM_DOCS = ("README.md", "docs/REPORT.md")
 
 
 def need(cond: bool, evidence: str) -> None:
@@ -1495,14 +1578,106 @@ def g9(ctx: Ctx) -> str:
     )
 
 
+def _claimcheck() -> ModuleType:
+    """tools/claimcheck.py, whose scanner finds the ``from=`` blocks that claimcheck reads."""
+    name = "ship_check_claimcheck"
+    spec = importlib.util.spec_from_file_location(name, REPO / "tools" / "claimcheck.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # its dataclasses look their module up there
+    spec.loader.exec_module(module)
+    return module
+
+
+def _cited_key(value: Any) -> str:
+    """A cited path in one spelling (``./artifacts/x`` and ``artifacts/x`` name one file)."""
+    return Path(value).as_posix() if isinstance(value, str) and value else ""
+
+
+def cited_artifacts(root: Path, claims: list[Any]) -> dict[str, str]:
+    """Each file that numbers in the documents come from, with the first place citing it.
+
+    These are the ``artifact`` of every entry of artifacts/claims.json, and the file of every
+    ``from=`` block in the documents claimcheck reads (:data:`CLAIM_DOCS`), shown verbatim.
+    """
+    out: dict[str, str] = {}
+    for claim in claims:
+        key = _cited_key(claim.get("artifact")) if isinstance(claim, dict) else ""
+        if key:
+            out.setdefault(key, f"claim {claim.get('id')}")
+    scan = _claimcheck().scan_document
+    for doc in CLAIM_DOCS:
+        path = root / doc
+        if path.is_file():
+            for fence in scan(path.read_text(encoding="utf-8"), doc).fences:
+                key = _cited_key(fence.source)
+                if key:
+                    out.setdefault(key, f"{doc}:{fence.line}")
+    return out
+
+
+def claim_sources(ctx: Ctx, compared: dict[str, str]) -> tuple[list[str], dict[str, str]]:
+    """How each cited artifact (:func:`cited_artifacts`) is accounted for, and which are not.
+
+    Each must be (a) compared in this run by a derived check (``compared`` maps a file to the
+    check that compared it); (b) the coverage artifact of a frozen E0 grid (:func:`e0_grids`),
+    which G5 checks against raw data: it recounts each cell's covered count from
+    artifacts/e0/raw/<cell>.jsonl and holds its method, interval type, nominal level, and
+    replicates to the frozen grid (a claim on another field, such as a cell's params, is held
+    only as far as G5 holds that field); or (c) a primary record of :data:`PRIMARY_RECORDS` that
+    every claim on it pins with the file's sha256. Returns the problems, one per artifact that
+    is none of these (review B4), and how each other one is accounted for.
+    """
+    claims = load_json(rel(ctx, CLAIMS_FILE)).get("claims")
+    need(isinstance(claims, list), f"{CLAIMS_FILE} has no claims list")
+    gated: set[str] | None = None
+    problems: list[str] = []
+    how: dict[str, str] = {}
+    for path, where in sorted(cited_artifacts(ctx.clone, claims).items()):
+        if path in compared:
+            how[path] = compared[path]
+            continue
+        if gated is None:
+            try:
+                gated = {art for _, art in e0_grids(ctx)}
+            except GateError as exc:
+                raise GateError(f"the E0 grids whose artifacts G5 recounts: {exc}") from exc
+        if path in gated:
+            how[path] = "G5"
+        elif path in PRIMARY_RECORDS:
+            pins = {
+                c.get("artifact_sha256")
+                for c in claims
+                if isinstance(c, dict) and _cited_key(c.get("artifact")) == path
+            }
+            if rel(ctx, path).is_file() and pins == {sha256_file(rel(ctx, path))}:
+                how[path] = "primary record"
+            else:
+                problems.append(
+                    f"{path} ({where}): a primary record that is not pinned (every claim on it "
+                    f"must carry its sha256 in {CLAIMS_FILE})"
+                )
+        else:
+            checks = [c.name for c in DERIVED_CHECKS if path in c.covers]
+            problems.append(
+                f"{path} ({where}): "
+                + (
+                    f"{checks[0]} compared nothing for it"
+                    if checks
+                    else "no derived check, gate, or primary record re-derives it"
+                )
+            )
+    return problems, how
+
+
 def g10(ctx: Ctx) -> str:
     need_setup(ctx)
-    for doc in ("README.md", "docs/REPORT.md"):
+    for doc in CLAIM_DOCS:
         need(rel(ctx, doc).exists(), f"missing {doc}")
     for target in ("claimcheck", "freshness"):
         rule = makefile_rule(ctx, target)
         need(
-            "README.md" in rule and "docs/REPORT.md" in rule,
+            all(doc in rule for doc in CLAIM_DOCS),
             f"make {target} does not cover README.md and docs/REPORT.md",
         )
     res = make(ctx, "claimcheck", timeout=900)
@@ -1510,13 +1685,27 @@ def g10(ctx: Ctx) -> str:
     res2 = make(ctx, "freshness", timeout=3600)
     need(res2.code == 0, f"make freshness: {tail(res2.out)}")
     # Derived artifacts that claims cite must be what their committed scripts make of the
-    # banked sources (rule 1; D-039), not only internally consistent with the documents.
-    for name, cmd in DERIVED_CHECKS:
-        res3 = run(ctx, f"derived-{name}", ["uv", "run", "--no-sync", *cmd], timeout=1800)
-        need(res3.code == 0, f"{name} does not reproduce: {tail(res3.stdout or res3.out)}")
+    # banked sources (rule 1; D-039), not only internally consistent with the documents. A check
+    # that printed SKIPPED compared nothing, so it fails here, as a skipped R test fails G1.
+    compared: dict[str, str] = {}
+    for check in DERIVED_CHECKS:
+        cmd = ["uv", "run", "--no-sync", *check.cmd]
+        res3 = run(ctx, f"derived-{check.name}", cmd, timeout=1800)
+        need(res3.code == 0, f"{check.name} does not reproduce: {tail(res3.stdout or res3.out)}")
+        skipped = [ln.strip() for ln in res3.out.splitlines() if SKIPPED_RE.search(ln)]
+        if skipped:
+            raise GateError(f"{check.name} compared nothing: {skipped[0]}")
+        compared.update(dict.fromkeys(check.compared(res3.stdout), check.name))
+    # Every file that numbers in the documents come from was re-derived in this run, or is a
+    # primary record pinned by its hash (review B4).
+    problems, how = claim_sources(ctx, compared)
+    need(not problems, "; ".join(problems))
+    by_g5 = sum(v == "G5" for v in how.values())
+    pinned = sum(v == "primary record" for v in how.values())
     return (
-        f"claimcheck: {tail(res.stdout)[:50]}; freshness: {tail(res2.stdout)[:50]}; "
-        f"{len(DERIVED_CHECKS)} derived artifacts reproduce"
+        f"claimcheck: {tail(res.stdout)[:40]}; freshness: {tail(res2.stdout)[:40]}; "
+        f"{len(how)} cited artifacts: {len(how) - by_g5 - pinned} compared by "
+        f"{len(DERIVED_CHECKS)} derived checks, {by_g5} recounted by G5, {pinned} pinned"
     )
 
 
