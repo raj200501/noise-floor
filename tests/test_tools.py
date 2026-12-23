@@ -104,36 +104,98 @@ def test_budget_reads_turns_where_the_client_logs_them() -> None:
     assert not budget.check(CAPS, [run, usage(cap + 1)])[1]
 
 
-def test_billing_guard_detects_env(monkeypatch: pytest.MonkeyPatch) -> None:
+FAKE_VALUE = "FAKE-VALUE-not-a-secret"  # synthetic; the doctor never prints a value
+
+
+@pytest.fixture
+def claude_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty home and no repository or managed settings; returns the home directory."""
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(doctor.CLIENT, "REPO", tmp_path / "repo")
+    monkeypatch.setattr(doctor.CLIENT, "MANAGED_SETTINGS", ())
     for name in list(doctor.os.environ):
-        if name.startswith("ANTHROPIC_") or name.startswith("CLAUDE_CODE_USE_"):
+        if name.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_")) or name == "CLAUDE_CONFIG_DIR":
             monkeypatch.delenv(name)
-    monkeypatch.setattr(doctor, "CLAUDE_SETTINGS_FILES", ())
+    return home
+
+
+def test_billing_guard_detects_env(claude_settings: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert doctor.billing_guard_findings() == []
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
     assert doctor.billing_guard_findings() == ["CLAUDE_CODE_USE_BEDROCK"]
+    assert doctor.billing_guard_findings({"ANTHROPIC_API_KEY": "x"}, []) == ["ANTHROPIC_API_KEY"]
 
 
-def test_routing_findings_names_overrides_and_settings_env_blocks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_doctor_guard_reads_env_blocks_helpers_and_claude_config_dir(
+    claude_settings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import json
 
-    for name in list(doctor.os.environ):
-        if name.startswith("ANTHROPIC_") or name.startswith("CLAUDE_CODE_USE_"):
-            monkeypatch.delenv(name)
-    settings = tmp_path / "settings.json"
-    monkeypatch.setattr(doctor, "CLAUDE_SETTINGS_FILES", (settings,))
+    from noisefloor import client
+
+    user = claude_settings / ".claude" / "settings.json"
+    block = {"ANTHROPIC_API_KEY": FAKE_VALUE, "ANTHROPIC_BASE_URL": FAKE_VALUE}
+    user.write_text(
+        json.dumps(
+            {"awsCredentialExport": FAKE_VALUE, "env": {**block, "CLAUDE_CODE_USE_BEDROCK": "1"}}
+        )
+    )
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "settings.json").write_text(json.dumps({"apiKeyHelper": FAKE_VALUE}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    found = doctor.billing_guard_findings()
+    assert found == [
+        f"awsCredentialExport in {user}",
+        f"ANTHROPIC_API_KEY in the env block of {user}",
+        f"ANTHROPIC_BASE_URL in the env block of {user}",
+        f"CLAUDE_CODE_USE_BEDROCK in the env block of {user}",
+        f"apiKeyHelper in {config / 'settings.json'}",
+    ]
+    assert FAKE_VALUE not in "\n".join(found)
+    files = doctor.settings_files()
+    assert files[-2:] == [config / "settings.json", config / "settings.local.json"]
+    # The doctor runs the client's own check, so the two cannot drift apart.
+    assert found == client.billing_guard_findings(doctor.os.environ, files)
+
+
+def test_routing_findings_names_overrides_and_settings_env_blocks(
+    claude_settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
     assert doctor.routing_findings() == []
     monkeypatch.setenv("ANTHROPIC_DEFAULT_HAIKU_MODEL", "x")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")  # the billing guard's, not repeated here
-    settings.write_text(
-        json.dumps({"env": {"ANTHROPIC_BASE_URL": "x", "DISABLE_AUTOUPDATER": "1"}})
-    )
+    settings = claude_settings / ".claude" / "settings.local.json"
+    block = {"ANTHROPIC_BASE_URL": "x", "ANTHROPIC_MODEL": "x", "DISABLE_AUTOUPDATER": "1"}
+    settings.write_text(json.dumps({"env": block}))
     assert doctor.routing_findings() == [
         "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        f"ANTHROPIC_BASE_URL in {settings}",
+        f"ANTHROPIC_MODEL in the env block of {settings}",
     ]
+    assert doctor.billing_guard_findings() == [
+        "ANTHROPIC_API_KEY",
+        f"ANTHROPIC_BASE_URL in the env block of {settings}",
+    ]
+
+
+def test_client_imports_only_the_standard_library() -> None:
+    # tools/doctor.py loads src/noisefloor/client.py by path and runs before `make setup`.
+    import ast
+
+    tree = ast.parse((TOOLS.parent / "src" / "noisefloor" / "client.py").read_text())
+    names = {
+        a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+    }
+    names |= {
+        n.module.split(".")[0]
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.module and n.level == 0
+    }
+    assert names and names <= set(sys.stdlib_module_names) | {"__future__"}
 
 
 def test_cap_share_is_the_smaller_and_floors_claude_caps() -> None:

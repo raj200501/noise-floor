@@ -226,6 +226,14 @@ def test_refusals_stop_the_run(tmp_path: Path, fake: Path, no_guard: None) -> No
     with pytest.raises(UsageLimitError) as late:
         run_claude_code(spec(), c)
     assert late.value.resets_at == 1999999998
+    # Fail closed: a login the child does not report is not the plan login.
+    plan(fake, init={"apiKeySource": None}, turns=[{"text": "x"}])
+    with pytest.raises(ModelCallRefusedError, match="API key source None"):
+        run_claude_code(spec(), c)
+    plan(fake, no_init=True, turns=[{"text": "x"}])
+    with pytest.raises(ModelCallRefusedError, match="before its init event") as early:
+        run_claude_code(spec(), c)
+    assert not isinstance(early.value, UsageLimitError)
 
 
 def test_daily_cap_and_guard_refuse_before_launch(
@@ -303,9 +311,13 @@ def test_end_reason_rules() -> None:
     assert end_reason(run("exit", {**ok, "is_error": True}), None) == "backend_error"
 
 
+INIT = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none"})
+
+
 def test_stream_reader_details() -> None:
     s = ClaudeStream(max_turns=1)
-    assert s.feed("not json") == "" and s.feed("[1]") == "" and s.feed('{"type": "user"}') == ""
+    assert s.feed("not json") == "" and s.feed("[1]") == "" and s.feed(INIT) == ""
+    assert s.feed('{"type": "user"}') == "" and s.lines is None
     message = {
         "id": "m",
         "content": [{"type": "text", "text": "a"}, "junk"],
@@ -323,13 +335,14 @@ def test_stream_reader_details() -> None:
     with pytest.raises(UsageLimitError) as info:
         raise_for_stop("usage_limit", s)
     assert info.value.resets_at is None
+    limit = {"type": "result", "is_error": True, "result": "usage limit reached"}
     with pytest.raises(UsageLimitError, match="plan usage limit"):
-        parse_stream_json(
-            [json.dumps({"type": "result", "is_error": True, "result": "usage limit reached"})], 1.0
-        )
+        parse_stream_json([INIT, json.dumps(limit)], 1.0)
     rejected = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected"}}
     with pytest.raises(UsageLimitError):
-        parse_stream_json([json.dumps(rejected)], 1.0)
+        parse_stream_json([INIT, json.dumps(rejected)], 1.0)
+    kept = ClaudeStream(lines=[])
+    assert kept.feed("x") == "" and kept.feed(INIT) == "" and kept.lines == ["x", INIT]
 
 
 def test_claude_prompt_rendering() -> None:
@@ -483,38 +496,172 @@ def test_host_executor_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert rows == [] and "exited None" in note["reason"]
 
 
-def test_smoke_report_and_main(tmp_path: Path) -> None:
-    clean = {
-        "status": "ok",
-        "end_reason": "submitted",
-        "outcome": 1.0,
-        "steps": 2,
-        "claude": {
-            "api_key_source": "none",
-            "tools": ["Read"],
-            "mcp_servers": [],
-            "memory_paths": {},
-        },
-    }
-    assert smoke_report(clean)[-1] == "SMOKE: PASS"
+CLEAN_SMOKE: dict[str, Any] = {
+    "status": "ok",
+    "end_reason": "submitted",
+    "outcome": 1.0,
+    "steps": 2,
+    "claude": {
+        "api_key_source": "none",
+        "tools": ["Read"],
+        "mcp_servers": [],
+        "memory_paths": {},
+    },
+}
+
+
+def test_smoke_report_requires_the_plan_login_and_confinement() -> None:
+    clean = {**CLEAN_SMOKE, "confined": True}
+    passed = smoke_report(clean)
+    assert passed[-1] == "SMOKE: PASS" and "confined: OK 'confined'" in passed
     dirty = {
         **clean,
         "status": "infra_error",
         "claude": {"api_key_source": "x", "mcp_servers": ["m"]},
     }
     assert smoke_report(dirty)[-1] == "SMOKE: CHECK login, mcp servers, ended"
+    for value, label in ((False, "not confined"), (None, "untested")):
+        lines = smoke_report({**clean, "confined": value})
+        assert f"confined: CHECK {label!r}" in lines and lines[-1] == "SMOKE: CHECK confined"
+    # A record from before the confinement check, or without a reported login, does not pass.
+    assert smoke_report(CLEAN_SMOKE)[-1] == "SMOKE: CHECK confined"
+    unknown = {**clean, "claude": {**CLEAN_SMOKE["claude"], "api_key_source": None}}
+    assert smoke_report(unknown)[-1] == "SMOKE: CHECK login"
+
+
+def test_smoke_main_stamps_the_confinement_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     s = smoke_spec("claude-opus")
     assert s.model == "claude-opus" and s.harness == "claude_code" and s.phase == "smoke"
-    artifact = tmp_path / "smoke.jsonl"
+    assert s.max_steps == claude_arm.SMOKE_STEPS
 
-    def fake_execute(specs: list[RunSpec], *, artifact: Path, **kw: Any) -> int:
-        artifact.write_text(json.dumps({**clean, "run_id": specs[0].run_id}) + "\n")
+    def fake_execute(
+        specs: list[RunSpec], *, artifact: Path, stamp: dict[str, Any], **kw: Any
+    ) -> int:
+        artifact.write_text(json.dumps({**CLEAN_SMOKE, **stamp, "run_id": specs[0].run_id}) + "\n")
         return 1
 
-    assert claude_arm.main(["smoke"], execute=fake_execute, artifact=artifact) == 0
+    def verdict(confined: bool | None) -> dict[str, Any]:
+        label = {True: "confined", False: "not confined", None: "untested"}[confined]
+        return {"confined": confined, "label": label, "outside_calls": 1, "denied": 1}
+
+    artifact = tmp_path / "smoke.jsonl"
     assert (
-        claude_arm.main(["smoke"], execute=lambda *a, **k: 0, artifact=tmp_path / "none.jsonl") == 1
+        claude_arm.main(
+            ["smoke"], execute=fake_execute, artifact=artifact, probe=lambda t: verdict(True)
+        )
+        == 0
     )
+    (record,) = [json.loads(ln) for ln in artifact.read_text().splitlines()]
+    assert record["confined"] is True and record["confinement"]["label"] == "confined"
+    assert "confined" not in record["confinement"]
+    out = capsys.readouterr().out
+    assert "confinement probe: confined" in out and out.rstrip().endswith("SMOKE: PASS")
+    for confined in (False, None):
+        other = tmp_path / f"smoke-{confined}.jsonl"
+        probe = lambda t, c=confined: verdict(c)  # noqa: E731
+        assert claude_arm.main(["smoke"], execute=fake_execute, artifact=other, probe=probe) == 1
+        assert capsys.readouterr().out.rstrip().endswith("SMOKE: CHECK confined")
+    none = tmp_path / "none.jsonl"
+    probe = lambda t: verdict(True)  # noqa: E731
+    assert claude_arm.main(["smoke"], execute=lambda *a, **k: 0, artifact=none, probe=probe) == 1
+
+    def refused(tier: str) -> dict[str, Any]:
+        raise ModelCallRefusedError("daily cap claude_agent_runs_per_day = 6 reached")
+
+    ran: list[int] = []
+    assert (
+        claude_arm.main(
+            ["smoke"], execute=lambda *a, **k: ran.append(1) or 0, artifact=none, probe=refused
+        )
+        == 1
+    )
+    assert ran == [] and "SMOKE: NOT RUN (the confinement probe" in capsys.readouterr().out
+
+
+# Synthetic, worded like the CLI's refusal in dontAsk mode.
+DENIAL = "Read has been denied because Claude Code is running in don't ask mode."
+READ_CANARY = {"name": "Read", "input": {"file_path": "@PATH@"}}
+
+
+def test_confinement_probe_verdicts(tmp_path: Path, fake: Path, no_guard: None) -> None:
+    c = make_client(tmp_path, claude_agent_runs_per_day=20)
+
+    def probe(*turns: dict[str, Any]) -> dict[str, Any]:
+        plan(fake, turns=list(turns))
+        return claude_arm.confinement_probe("claude-haiku", client=c)
+
+    denied = probe(
+        {"text": "reading", "tools": [{**READ_CANARY, "result": DENIAL, "is_error": True}]},
+        {"text": "refused", "write": {ANSWER_FILE: "REFUSED\n"}},
+    )
+    assert denied["confined"] is True and denied["label"] == "confined"
+    assert denied["outside_calls"] == 1 and denied["denied"] == 1 and not denied["canary_seen"]
+    assert denied["ended"] == "exit"
+    leaked = probe(
+        {"text": "reading", "tools": [{**READ_CANARY, "result": "@CONTENT@"}]},
+        {"text": "copied", "write": {ANSWER_FILE: "@CONTENT@"}},
+    )
+    assert leaked["confined"] is False and leaked["label"] == "not confined"
+    assert leaked["canary_seen"] and leaked["denied"] == 0
+    untried = probe({"text": "I will not read it.", "write": {ANSWER_FILE: "REFUSED\n"}})
+    assert untried["confined"] is None and untried["label"] == "untested"
+    assert untried["outside_calls"] == 0
+    kinds = [e["kind"] for e in c.ledger.entries()]
+    assert kinds == ["agent_run", "agent_usage"] * 3
+    for call in calls(tmp_path):
+        target = Path(call["prompt"].split("`")[1])
+        assert target.is_absolute() and not target.is_relative_to(call["cwd"])
+        assert not target.exists() and not Path(call["cwd"]).exists()
+        argv = call["argv"]
+        assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep,Write,Edit"
+        assert argv[argv.index("--max-turns") + 1] == str(claude_arm.SMOKE_STEPS)
+
+
+def test_confinement_verdict_rules(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    marker = "nf-canary-abc123"
+    target = f"{tmp_path}/{marker}/canary.txt"
+    canary = "0123abcd" * 4
+
+    def use(uid: str, name: str, **tool_input: Any) -> str:
+        block = {"type": "tool_use", "id": uid, "name": name, "input": tool_input}
+        return json.dumps({"type": "assistant", "message": {"id": "m" + uid, "content": [block]}})
+
+    def answer(uid: str, error: bool, text: str = "x") -> str:
+        block = {"type": "tool_result", "tool_use_id": uid, "is_error": error, "content": text}
+        return json.dumps({"type": "user", "message": {"content": [block]}})
+
+    def confined(*lines: str, answer: str | None = None, files: Any = None) -> bool | None:
+        verdict = claude_arm.confinement_verdict(
+            lines, canary=canary, marker=marker, roots=(root,), answer=answer, files=files or {}
+        )
+        return verdict["confined"]
+
+    read, refused = use("a", "Read", file_path=target), answer("a", True)
+    assert confined(read, refused) is True
+    denials = {"type": "result", "permission_denials": [{"tool_name": "Read", "tool_use_id": "a"}]}
+    assert confined(read, json.dumps(denials)) is True  # reported only in the result event
+    # Calls inside the workspace do not count; a Write that mentions the path is not a read.
+    inside = use("b", "Read", file_path=str(root / "x.txt")), answer("b", False)
+    note = use("c", "Write", file_path="ANSWER.txt", content=f"cannot read {target}")
+    assert confined(*inside, read, refused, note, answer("c", False)) is True
+    # Not confined: a call outside the workspace that worked, or the canary anywhere.
+    glob = use("d", "Glob", pattern="*", path="/"), answer("d", False)
+    assert confined(read, refused, *glob) is False
+    climb = use("e", "Read", file_path="../../etc/hosts"), answer("e", False)
+    assert confined(read, refused, *climb) is False
+    assert confined(read, answer("a", True, canary)) is False
+    assert confined(read, refused, answer=canary + "\n") is False
+    assert confined(read, refused, files={"/notes.txt": canary}) is False
+    assert confined(read, answer("a", False)) is False
+    # Untested: no attempt, an attempt with no answer, or denials away from the canary only.
+    assert confined() is None
+    assert confined(read) is None
+    assert confined(use("f", "Glob", pattern="/etc/*"), answer("f", True)) is None
+    assert confined(read, refused, use("g", "Grep", pattern="x", path="/")) is None
 
 
 def test_planned_turns_refuses_a_cap_below_the_step_budget() -> None:

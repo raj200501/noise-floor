@@ -4,8 +4,9 @@ Every call goes through :class:`Client`, which:
 
 * refuses all calls when ``NOISEFLOOR_NO_MODELS=1`` (the offline demo and ship-check);
 * refuses Claude calls while the billing guard is tripped (``ANTHROPIC_API_KEY``,
-  ``ANTHROPIC_AUTH_TOKEN``, ``ANTHROPIC_BASE_URL``, any ``CLAUDE_CODE_USE_*``, or an
-  ``apiKeyHelper`` setting), and never uses ``--bare``;
+  ``ANTHROPIC_AUTH_TOKEN``, ``ANTHROPIC_BASE_URL``, or any ``CLAUDE_CODE_USE_*``, in the
+  environment or in a settings file's ``env`` block, or a credential-helper setting such as
+  ``apiKeyHelper``; :func:`billing_guard_findings`), and never uses ``--bare``;
 * enforces the daily caps in budget.toml times the cap share;
 * caches responses by a content hash of the full request, so a banked call is
   never re-run;
@@ -19,10 +20,10 @@ llama.cpp's ``llama-server``) and ``claude`` (headless Claude Code: single calls
 
 Every Claude child gets a clean environment (:func:`claude_child_env`: parent-session
 markers and other services' credentials removed, CLAUDE.md files and auto memory off)
-and is read as it streams (:class:`ClaudeStream`). It is stopped at once if it reports a
-login other than the plan's (an API key source), a refused plan limit, or paid extra
-usage (:class:`UsageLimitError`: stop launching Claude runs), or if it passes its turn
-cap or wall-clock limit.
+and is read as it streams (:class:`ClaudeStream`). It is stopped at once if it does not
+report the plan login before any output (an init event whose ``apiKeySource`` is ``none``),
+if the plan refuses it or reports paid extra usage (:class:`UsageLimitError`: stop
+launching Claude runs), or if it passes its turn cap or wall-clock limit.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -54,12 +56,17 @@ CLAUDE_LEDGER = REPO / "artifacts" / "usage" / "ledger-claude.jsonl"
 DEFAULT_CACHE = REPO / "runs" / "cache" / "llm"
 GUARD_EXACT = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
 GUARD_PREFIX = "CLAUDE_CODE_USE_"
+# Settings that make Claude Code fetch credentials other than the plan login (section 8).
+CREDENTIAL_HELPERS = ("apiKeyHelper", "awsCredentialExport", "awsAuthRefresh", "gcpAuthRefresh")
 PARENT_MARKERS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
+# --restricted ignores user, project, and local settings, but managed settings still apply,
+# and so do the drop-in files of a managed-settings.d folder beside each of these files.
 MANAGED_SETTINGS = (
     Path("/etc/claude-code/managed-settings.json"),
     Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
 )
-# Credentials for other services never reach a Claude child (section 8 sandboxing).
+# Credentials for other services never reach a Claude child (section 8 sandboxing). Names
+# are compared in upper case, so they match in any letter case.
 CHILD_SECRET_NAMES = frozenset(
     {
         "GH_TOKEN",
@@ -70,9 +77,23 @@ CHILD_SECRET_NAMES = frozenset(
         "HF_TOKEN",
         "HUGGING_FACE_HUB_TOKEN",
         "SSH_AUTH_SOCK",
+        "DOCKER_AUTH_CONFIG",
+        "KUBECONFIG",
+        # Programs that hand out credentials, and extra headers on every API request.
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "ANTHROPIC_CUSTOM_HEADERS",
     }
 )
-CHILD_SECRET_PREFIXES = ("AWS_", "AZURE_", "GOOGLE_", "GCLOUD_", "OPENAI_")
+# GIT_CONFIG* covers GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n, and
+# GIT_CONFIG_PARAMETERS, which inject git configuration such as http.extraHeader; the child
+# gets its own git switches from CHILD_SWITCHES.
+CHILD_SECRET_PREFIXES = ("AWS_", "AZURE_", "GOOGLE_", "GCLOUD_", "OPENAI_", "GIT_CONFIG")
+CHILD_SECRET_PARTS = ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "API_KEY", "APIKEY")
+CHILD_SECRET_SUFFIXES = ("_KEY", "_PWD")
+# A URL with a user name or password before its host (scheme://user:password@host).
+URL_USERINFO = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/?#@\s]+@")
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 CHILD_SWITCHES = {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",  # Raj's CLAUDE.md files stay out of the child
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",  # and so does his auto memory
@@ -161,55 +182,107 @@ class ChatResponse:
     cli_version: str = ""  # Claude Code version a Claude child reported ("" otherwise)
 
 
+def is_guard_name(name: str) -> bool:
+    """True for a variable name on the section 8 guard list (exact case, as the CLI reads it)."""
+    return name in GUARD_EXACT or name.startswith(GUARD_PREFIX)
+
+
+def claude_settings_files(env: Mapping[str, str] | None = None) -> list[Path]:
+    """The Claude Code settings files the billing guard reads.
+
+    The user's and this repository's settings, the managed settings files and the
+    ``*.json`` drop-ins of the ``managed-settings.d`` folder beside each, and, when
+    ``CLAUDE_CONFIG_DIR`` is set, the settings files in that directory (the CLI's user
+    settings then live there instead of in ``~/.claude``).
+    """
+    env = os.environ if env is None else env
+    files = [
+        Path.home() / ".claude" / "settings.json",
+        Path.home() / ".claude" / "settings.local.json",
+        REPO / ".claude" / "settings.json",
+        REPO / ".claude" / "settings.local.json",
+    ]
+    for managed in MANAGED_SETTINGS:
+        files.append(managed)
+        try:
+            files += sorted(managed.with_name("managed-settings.d").glob("*.json"))
+        except OSError:
+            continue
+    config_dir = env.get("CLAUDE_CONFIG_DIR")
+    if config_dir:
+        base = Path(config_dir).expanduser()
+        files += [base / "settings.json", base / "settings.local.json"]
+    return files
+
+
+def settings_guard_findings(path: Path) -> list[str]:
+    """What in one settings file trips the guard: credential helpers and guard names.
+
+    A credential-helper key (:data:`CREDENTIAL_HELPERS`) at the top level, or a guard
+    variable in the file's ``env`` block (which the CLI exports to its own process). Names
+    only, never values; a missing or unreadable file contributes nothing.
+    """
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    found = [f"{key} in {path}" for key in CREDENTIAL_HELPERS if key in data]
+    block = data.get("env")
+    if isinstance(block, dict):
+        names = sorted(str(name) for name in block if is_guard_name(str(name)))
+        found += [f"{name} in the env block of {path}" for name in names]
+    return found
+
+
 def billing_guard_findings(
     env: Mapping[str, str] | None = None, settings_files: Iterable[Path] | None = None
 ) -> list[str]:
-    """Names of variables or settings that trip the section 8 billing guard."""
+    """Names of variables or settings that trip the section 8 billing guard.
+
+    Guard variables in ``env`` (the process environment by default), then what each
+    settings file holds (:func:`settings_guard_findings`), reading
+    :func:`claude_settings_files` unless ``settings_files`` is given. Names only.
+    """
     env = os.environ if env is None else env
     found = [n for n in GUARD_EXACT if n in env]
     found += sorted(n for n in env if n.startswith(GUARD_PREFIX))
-    files = settings_files
-    if files is None:
-        files = [
-            Path.home() / ".claude" / "settings.json",
-            Path.home() / ".claude" / "settings.local.json",
-            REPO / ".claude" / "settings.json",
-            REPO / ".claude" / "settings.local.json",
-            *MANAGED_SETTINGS,
-        ]
-    for path in files:
-        try:
-            data = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and "apiKeyHelper" in data:
-            found.append(f"apiKeyHelper in {path}")
+    files = claude_settings_files(env) if settings_files is None else settings_files
+    for path in dict.fromkeys(files):  # a file listed twice is read once
+        found += settings_guard_findings(path)
     return found
+
+
+def _child_drops(name: str, value: str) -> bool:
+    """Whether a variable stays out of a Claude child's environment (see claude_child_env)."""
+    if name == "CLAUDE_CODE_OAUTH_TOKEN" or is_guard_name(name):
+        return False
+    upper = name.upper()
+    if upper in PARENT_MARKERS or upper in CHILD_SECRET_NAMES:
+        return True
+    if upper.startswith((*CHILD_SECRET_PREFIXES, "CLAUDE_CODE_")):
+        return True
+    if any(part in upper for part in CHILD_SECRET_PARTS) or upper.endswith(CHILD_SECRET_SUFFIXES):
+        return True
+    return URL_USERINFO.search(value) is not None
 
 
 def claude_child_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     """The environment for a Claude child.
 
-    Removes the parent-session markers and other services' credentials, keeps the
-    plan login (``HOME``, ``CLAUDE_CONFIG_DIR``, ``CLAUDE_CODE_OAUTH_TOKEN``) and any
-    proxy settings, and turns off CLAUDE.md loading and auto memory so Raj's personal
-    instructions do not reach subject runs. Billing-guard variables are not removed:
-    while any is set no Claude child is launched at all.
+    Removes the parent-session markers, other services' credentials, and variables that
+    inject git configuration or credential programs: names on the lists above, names
+    containing TOKEN, SECRET, PASSWORD, CREDENTIAL, API_KEY, or APIKEY or ending in _KEY or
+    _PWD, all compared in any letter case, and any value holding a URL with a user name or
+    password (a proxy URL with a password too, so such a proxy must be set up another way).
+    Keeps the plan login (``HOME``, ``CLAUDE_CONFIG_DIR``, ``CLAUDE_CODE_OAUTH_TOKEN``) and
+    proxy settings without credentials, and turns off CLAUDE.md loading and auto memory so
+    Raj's personal instructions do not reach subject runs. Billing-guard variables are not
+    removed: while any is set no Claude child is launched at all.
     """
     src = os.environ if base is None else base
-    env: dict[str, str] = {}
-    for name, value in src.items():
-        if name in PARENT_MARKERS or name in CHILD_SECRET_NAMES:
-            continue
-        if name.startswith(CHILD_SECRET_PREFIXES):
-            continue
-        keep = name == "CLAUDE_CODE_OAUTH_TOKEN" or name.startswith(GUARD_PREFIX)
-        if name.startswith("CLAUDE_CODE_") and not keep:
-            continue
-        secretish = any(s in name for s in ("TOKEN", "SECRET", "PASSWORD", "API_KEY"))
-        if secretish and not name.startswith(("ANTHROPIC_", "CLAUDE_")):
-            continue
-        env[name] = value
+    env = {name: value for name, value in src.items() if not _child_drops(name, value)}
     env.update(CHILD_SWITCHES)
     return env
 
@@ -375,7 +448,7 @@ class Client:
         base = self.base_urls.get(request.model) or self.base_urls.get("*")
         if not base:
             raise BackendError(f"no base URL configured for {request.model!r}")
-        if not base.startswith(("http://127.0.0.1", "http://localhost")):
+        if not is_loopback_url(base):
             raise ModelCallRefusedError("openai-local backend only talks to loopback servers")
         body: dict[str, Any] = {
             "model": request.model,
@@ -424,17 +497,21 @@ class Client:
         tools: Sequence[str],
         max_turns: int,
         timeout: float,
+        keep_lines: bool = False,
     ) -> ClaudeRun:
         """One Claude Code subject run in ``cwd`` (counted as one ``agent_run``).
 
         Checks the guard and the daily run cap first, runs the child under the turn cap
         and wall-clock limit, and logs its usage. Raises :class:`ModelCallRefusedError`
-        (or :class:`UsageLimitError`) when the run must not count: the child was not on
-        the plan login, or the plan refused it or reported paid extra usage.
+        (or :class:`UsageLimitError`) when the run must not count: the child did not report
+        the plan login before its output, or the plan refused it or reported paid extra
+        usage. ``keep_lines`` keeps the child's raw output in ``run.stream.lines``.
         """
         self.start_agent_run(model)
         cmd = self.claude_agent_command(model, tools, max_turns)
-        run = run_claude_stream(cmd, prompt, cwd=cwd, timeout=timeout, max_turns=max_turns)
+        run = run_claude_stream(
+            cmd, prompt, cwd=cwd, timeout=timeout, max_turns=max_turns, keep_lines=keep_lines
+        )
         input_tokens, output_tokens = run.stream.usage()
         self.log_usage(
             model,
@@ -451,9 +528,14 @@ class Client:
         """The exact headless command for a Claude Code subject run (recorded in provenance).
 
         Only the listed built-in tools exist (``--tools``) and only they are allowed
-        without a prompt (``--allowedTools`` with ``dontAsk``); ``--restricted`` drops
-        code-running and web tools, confines file tools to the working directory, and
-        ignores settings files; ``--strict-mcp-config`` loads no MCP servers.
+        without a prompt (``--allowedTools`` with ``dontAsk``). The allow rules are bare
+        tool names, which match any path: rules scoped to the workspace wait until their
+        syntax is confirmed on the CLI version the slice runs (D-050 item 3). The CLI
+        documents that ``--restricted`` drops code-running and web tools, confines the file
+        tools to the working directory, and ignores user, project, and local settings files
+        (managed settings still apply); the smoke run checks the confinement with a canary
+        (:func:`noisefloor.claude_arm.confinement_probe`). ``--strict-mcp-config`` loads
+        no MCP servers.
         """
         if model not in CLAUDE_MODELS:
             raise ValueError(f"unknown Claude model {model!r}")
@@ -511,6 +593,25 @@ class Client:
         if run.ended == "wall_clock":
             raise BackendTimeoutError(f"claude did not finish within {timeout:.0f} s")
         return run.stream.response(run.wall_s, run.returncode or 0, run.stderr)
+
+
+def is_loopback_url(url: str) -> bool:
+    """True for a plain-HTTP URL whose host is a loopback name or address, with no userinfo.
+
+    The URL is parsed, not matched as a prefix, so ``http://localhost.example.com`` and
+    ``http://localhost@host.example`` are refused.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:  # such as an unclosed IPv6 bracket
+        return False
+    return (
+        parts.scheme == "http"
+        and host in LOOPBACK_HOSTS
+        and parts.username is None
+        and parts.password is None
+    )
 
 
 def _post_json(req: urllib.request.Request, timeout: float) -> Any:
@@ -577,14 +678,21 @@ def _int(value: object) -> int:
     return 0
 
 
+# Events that carry model output, tool results, or plan usage: none may come before init.
+OUTPUT_EVENTS = frozenset({"assistant", "user", "result", "rate_limit_event", "stream_event"})
+
+
 @dataclass
 class ClaudeStream:
     """Incremental reader of headless Claude Code stream-json output.
 
     :meth:`feed` returns a stop reason when the child must be stopped at once:
-    ``api_key_source`` (the child authenticated with an API key, not the plan login),
-    ``usage_limit`` (the plan refused requests), ``overage`` (paid extra usage in use),
-    or ``turn_cap`` (more distinct assistant turns than ``max_turns``).
+    ``api_key_source`` (the child did not report the plan login: an init event whose
+    ``apiKeySource`` is anything but exactly ``none``, a missing one included, or output
+    before any init event; other system events may come before init), ``usage_limit``
+    (the plan refused requests), ``overage`` (paid extra usage in use), or ``turn_cap``
+    (more distinct assistant turns than ``max_turns``). With ``lines`` set to a list, every
+    raw output line is appended to it.
     """
 
     max_turns: int | None = None
@@ -595,19 +703,24 @@ class ClaudeStream:
     turn_ids: list[str] = field(default_factory=list)
     tool_uses: int = 0
     turn_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
+    lines: list[str] | None = None
 
     def feed(self, line: str) -> str:
         """Read one output line; returns a stop reason, or "" to keep going."""
+        if self.lines is not None:
+            self.lines.append(line)
         try:
             event = json.loads(line)
         except ValueError:
-            return ""
+            event = None
         if not isinstance(event, dict):
             return ""
         kind = event.get("type")
         if kind == "system" and event.get("subtype") == "init":
             self.init = event
-            return "" if event.get("apiKeySource") in (None, "none") else "api_key_source"
+            return "" if event.get("apiKeySource") == "none" else "api_key_source"
+        if isinstance(kind, str) and kind in OUTPUT_EVENTS and not self.init:
+            return "api_key_source"
         if kind == "rate_limit_event":
             return self._rate_limit(event.get("rate_limit_info"))
         if kind == "assistant":
@@ -691,10 +804,15 @@ def _reset_epoch(text: str) -> int | None:
 def raise_for_stop(reason: str, stream: ClaudeStream) -> None:
     """Raise the refusal that a stop reason (or a plan-limit result) means; else return."""
     if reason == "api_key_source":
+        if not stream.init:
+            raise ModelCallRefusedError(
+                "billing guard: the child's output began before its init event, so its login "
+                "is unknown; add to Needs Raj"
+            )
         source = stream.init.get("apiKeySource")
         raise ModelCallRefusedError(
-            f"billing guard: the child used API key source {source!r}, not the plan login; "
-            "add to Needs Raj"
+            f"billing guard: the child reported API key source {source!r}, not the plan "
+            "login ('none'); add to Needs Raj"
         )
     if reason in ("usage_limit", "overage"):
         what = "paid extra usage in use" if reason == "overage" else "plan usage limit reached"
@@ -760,13 +878,15 @@ def run_claude_stream(
     timeout: float,
     max_turns: int | None = None,
     env: Mapping[str, str] | None = None,
+    keep_lines: bool = False,
 ) -> ClaudeRun:
     """Run a Claude child in ``cwd`` with ``prompt`` on stdin, reading its stream as it goes.
 
     The child is stopped as soon as :class:`ClaudeStream` reports a stop reason or the
     wall-clock limit passes. Raises :class:`BackendError` if it cannot be started.
+    ``keep_lines`` keeps every raw output line in ``stream.lines``.
     """
-    stream = ClaudeStream(max_turns=max_turns)
+    stream = ClaudeStream(max_turns=max_turns, lines=[] if keep_lines else None)
     start = time.monotonic()
     try:
         proc = subprocess.Popen(

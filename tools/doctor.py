@@ -3,7 +3,9 @@
 
 Detects what this machine can run and which model backends are usable, then
 prints a report. It never prints secret values: environment variables are
-reported by name only. Standard library only, so it runs before `make setup`.
+reported by name only. Standard library only, so it runs before `make setup`:
+the billing guard is the client wrapper's own (src/noisefloor/client.py, which
+imports only the standard library), loaded by path.
 
 Exit status is 0 whenever the report was produced; usability is in the output.
 Use `--json` for machine-readable output (consumed by the client wrapper).
@@ -12,6 +14,7 @@ Use `--json` for machine-readable output (consumed by the client wrapper).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import platform
@@ -19,23 +22,31 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
-
-# Section 8 billing guard: any of these makes the Claude backend unusable.
-BILLING_GUARD_EXACT = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
-BILLING_GUARD_PREFIX = "CLAUDE_CODE_USE_"
 FREE_TIER_KEYS = ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "GITHUB_MODELS_TOKEN")
-CLAUDE_SETTINGS_FILES = (
-    Path.home() / ".claude" / "settings.json",
-    Path.home() / ".claude" / "settings.local.json",
-    REPO / ".claude" / "settings.json",
-    REPO / ".claude" / "settings.local.json",
-    Path("/etc/claude-code/managed-settings.json"),
-    Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
-)
+
+
+def _load_client() -> ModuleType:
+    """src/noisefloor/client.py as a module of its own, without the package installed."""
+    name = "_noisefloor_client_for_doctor"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, REPO / "src" / "noisefloor" / "client.py")
+    if spec is None or spec.loader is None:
+        raise ImportError("cannot load src/noisefloor/client.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses look up their defining module here
+    spec.loader.exec_module(module)
+    return module
+
+
+# Section 8 billing guard: the client's check, so `make doctor` and the client agree.
+CLIENT = _load_client()
 
 
 def _run(cmd: list[str], timeout: float = 10.0) -> tuple[int, str]:
@@ -47,31 +58,36 @@ def _run(cmd: list[str], timeout: float = 10.0) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
-def billing_guard_findings() -> list[str]:
-    """Names of variables or settings that trip the section 8 billing guard."""
-    found = [name for name in BILLING_GUARD_EXACT if name in os.environ]
-    found += sorted(n for n in os.environ if n.startswith(BILLING_GUARD_PREFIX))
-    for path in CLAUDE_SETTINGS_FILES:
-        try:
-            data = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and "apiKeyHelper" in data:
-            found.append(f"apiKeyHelper in {path}")
-    return found
+def settings_files(env: Mapping[str, str] | None = None) -> list[Path]:
+    """The Claude settings files both checks read, `$CLAUDE_CONFIG_DIR`'s included."""
+    return list(CLIENT.claude_settings_files(env))
 
 
-def routing_findings() -> list[str]:
-    """Settings the billing guard does not cover that could route or remap Claude models.
+def billing_guard_findings(
+    env: Mapping[str, str] | None = None, files: Iterable[Path] | None = None
+) -> list[str]:
+    """Names of variables or settings that trip the section 8 billing guard.
 
-    ``ANTHROPIC_*`` variables outside the guard's list (such as alias overrides), and ``env``
-    blocks in Claude settings files that set ``ANTHROPIC_*`` or ``CLAUDE_CODE_USE_*`` names. Names
-    only, never values. The Claude slice's runbook asks for none (docs/PLAN.md, D-036).
+    The client's check (`noisefloor.client.billing_guard_findings`): guard variables in the
+    environment or in a settings file's `env` block, and credential-helper settings
+    (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`). Names only.
     """
-    found = sorted(
-        n for n in os.environ if n.startswith("ANTHROPIC_") and n not in BILLING_GUARD_EXACT
-    )
-    for path in CLAUDE_SETTINGS_FILES:
+    return list(CLIENT.billing_guard_findings(env, files))
+
+
+def routing_findings(
+    env: Mapping[str, str] | None = None, files: Iterable[Path] | None = None
+) -> list[str]:
+    """Settings outside the billing guard that could route or remap Claude models.
+
+    `ANTHROPIC_*` variables outside the guard's list (such as alias overrides), in the
+    environment or in a settings file's `env` block; guard names are the billing guard's row
+    (D-050 revises D-037 item 3). Names only, never values. The Claude slice's runbook asks
+    for none (docs/PLAN.md, D-036).
+    """
+    env = os.environ if env is None else env
+    found = sorted(n for n in env if n.startswith("ANTHROPIC_") and not CLIENT.is_guard_name(n))
+    for path in dict.fromkeys(settings_files(env) if files is None else files):
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -79,9 +95,11 @@ def routing_findings() -> list[str]:
         block = data.get("env") if isinstance(data, dict) else None
         if isinstance(block, dict):
             names = [
-                str(k) for k in block if str(k).startswith(("ANTHROPIC_", BILLING_GUARD_PREFIX))
+                str(k)
+                for k in block
+                if str(k).startswith("ANTHROPIC_") and not CLIENT.is_guard_name(str(k))
             ]
-            found += [f"{name} in {path}" for name in sorted(names)]
+            found += [f"{name} in the env block of {path}" for name in sorted(names)]
     return found
 
 

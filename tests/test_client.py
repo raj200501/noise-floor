@@ -12,13 +12,20 @@ from noisefloor import client as cl
 from noisefloor.client import (
     BackendError,
     ChatRequest,
+    ClaudeStream,
     Client,
     Ledger,
     ModelCallRefusedError,
     billing_guard_findings,
+    claude_child_env,
     effective_caps,
     parse_stream_json,
+    raise_for_stop,
 )
+
+# A synthetic settings value: the guard must name what it finds and never print a value.
+FAKE_VALUE = "FAKE-VALUE-not-a-secret"
+INIT = {"type": "system", "subtype": "init", "model": "claude-fake-1", "apiKeySource": "none"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -157,6 +164,7 @@ def fake_claude(tmp_path: Path, events: list[dict[str, Any]]) -> str:
 
 def test_claude_single_call_and_caps(tmp_path: Path, no_guard: None) -> None:
     events = [
+        INIT,
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "4"}]}},
         {
             "type": "result",
@@ -193,6 +201,7 @@ def test_claude_backend_failures(tmp_path: Path, no_guard: None) -> None:
 
 def test_parse_stream_json_variants() -> None:
     text = [
+        json.dumps(INIT),
         json.dumps(
             {
                 "type": "assistant",
@@ -204,8 +213,11 @@ def test_parse_stream_json_variants() -> None:
     assert parse_stream_json(text, 1.0).text == "a"
     with pytest.raises(BackendError, match="no result"):
         parse_stream_json(["", "garbage"], 1.0, 1, "boom")
+    error = json.dumps({"type": "result", "is_error": True, "result": "x"})
     with pytest.raises(BackendError, match="error"):
-        parse_stream_json([json.dumps({"type": "result", "is_error": True, "result": "x"})], 1)
+        parse_stream_json([json.dumps(INIT), error], 1)
+    with pytest.raises(ModelCallRefusedError, match="before its init event"):
+        parse_stream_json(text[1:], 1.0)
 
 
 def test_guard_and_caps_helpers(tmp_path: Path) -> None:
@@ -235,3 +247,175 @@ def test_ledger_count_today(tmp_path: Path) -> None:
     ledger.append({"kind": "single_call"})
     assert ledger.count_today("agent_run") == 1
     assert ledger.count_today("agent_run", day="1999-01-01") == 0
+
+
+def write_json(path: Path, data: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_guard_flags_settings_env_blocks_and_credential_helpers(tmp_path: Path) -> None:
+    a = write_json(tmp_path / "a.json", {"env": {"ANTHROPIC_API_KEY": FAKE_VALUE, "TZ": "UTC"}})
+    b = write_json(tmp_path / "b.json", {"env": {"ANTHROPIC_BASE_URL": FAKE_VALUE}})
+    c = write_json(
+        tmp_path / "c.json", {"env": {"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_MODEL": "x"}}
+    )
+    d = write_json(
+        tmp_path / "d.json", {"awsCredentialExport": FAKE_VALUE, "awsAuthRefresh": FAKE_VALUE}
+    )
+    e = write_json(tmp_path / "e.json", {"gcpAuthRefresh": FAKE_VALUE, "env": ["not", "a", "map"]})
+    f = write_json(tmp_path / "f.json", ["not", "a", "map"])
+    found = billing_guard_findings({}, [a, b, c, d, e, f, tmp_path / "missing.json"])
+    assert found == [
+        f"ANTHROPIC_API_KEY in the env block of {a}",
+        f"ANTHROPIC_BASE_URL in the env block of {b}",
+        f"CLAUDE_CODE_USE_BEDROCK in the env block of {c}",
+        f"awsCredentialExport in {d}",
+        f"awsAuthRefresh in {d}",
+        f"gcpAuthRefresh in {e}",
+    ]
+    assert FAKE_VALUE not in "\n".join(found)
+
+
+def test_guard_reads_claude_config_dir_and_managed_drop_ins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, config = tmp_path / "home", tmp_path / "config"
+    managed = tmp_path / "etc" / "managed-settings.json"
+    for folder in (home, config, managed.parent / "managed-settings.d"):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(cl, "REPO", tmp_path / "repo")
+    monkeypatch.setattr(cl, "MANAGED_SETTINGS", (managed,))
+    assert billing_guard_findings({}) == []
+    helper = write_json(config / "settings.json", {"apiKeyHelper": FAKE_VALUE})
+    local = write_json(
+        config / "settings.local.json", {"env": {"ANTHROPIC_AUTH_TOKEN": FAKE_VALUE}}
+    )
+    drop_in = write_json(
+        managed.parent / "managed-settings.d" / "10-mdm.json",
+        {"env": {"CLAUDE_CODE_USE_VERTEX": "1"}},
+    )
+    on_drop_in = f"CLAUDE_CODE_USE_VERTEX in the env block of {drop_in}"
+    assert billing_guard_findings({}) == [on_drop_in]
+    found = billing_guard_findings({"CLAUDE_CONFIG_DIR": str(config)})
+    assert found == [
+        on_drop_in,
+        f"apiKeyHelper in {helper}",
+        f"ANTHROPIC_AUTH_TOKEN in the env block of {local}",
+    ]
+    assert FAKE_VALUE not in "\n".join(found)
+    # A config directory that is the user one is read once.
+    write_json(home / ".claude" / "settings.json", {"apiKeyHelper": FAKE_VALUE})
+    twice = billing_guard_findings({"CLAUDE_CONFIG_DIR": str(home / ".claude")})
+    assert twice == [f"apiKeyHelper in {home / '.claude' / 'settings.json'}", on_drop_in]
+
+
+def test_stream_check_fails_closed() -> None:
+    assistant = {"type": "assistant", "message": {"content": [{"type": "text", "text": "4"}]}}
+    result = {"type": "result", "subtype": "success", "result": "4", "usage": {}}
+    rate = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}
+    for early in (assistant, result, rate):
+        stream = ClaudeStream()
+        assert stream.feed(json.dumps(early)) == "api_key_source"
+        with pytest.raises(ModelCallRefusedError, match="before its init event"):
+            raise_for_stop("api_key_source", stream)
+    bare = {k: v for k, v in INIT.items() if k != "apiKeySource"}
+    for source in ({}, {"apiKeySource": None}, {"apiKeySource": "None"}, {"apiKeySource": "x"}):
+        stream = ClaudeStream()
+        assert stream.feed(json.dumps({**bare, **source})) == "api_key_source"
+        with pytest.raises(ModelCallRefusedError, match="API key source"):
+            raise_for_stop("api_key_source", stream)
+    # Other system events may come first; init need not be the first line.
+    hook = {"type": "system", "subtype": "hook_started", "hook_name": "SessionStart"}
+    odd = {"type": ["not", "a", "name"]}
+    stream = ClaudeStream()
+    events = (hook, odd, INIT, assistant, rate, result)
+    assert [stream.feed(json.dumps(e)) for e in events] == [""] * len(events)
+    lines = [json.dumps(e) for e in (hook, INIT, assistant, result)]
+    assert parse_stream_json(lines, 1.0).text == "4"
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://example.com",
+        "http://localhost.example.com:8080",
+        "http://127.0.0.1.nip.io",
+        "https://127.0.0.1",
+        "http://user:pw@127.0.0.1",
+        "http://localhost@evil.example:80",
+        "ftp://127.0.0.1",
+        "http://[::1",
+    ],
+)
+def test_local_backend_refuses_urls_off_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_guard: None, base: str
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(cl, "_post_json", lambda request, timeout: sent.append(request.full_url))
+    with pytest.raises(ModelCallRefusedError, match="loopback"):
+        make_client(tmp_path, base).chat(req())
+    assert sent == []
+
+
+def test_local_backend_accepts_loopback_urls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_guard: None
+) -> None:
+    sent: list[str] = []
+    reply = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {}}
+
+    def post(request: Any, timeout: float) -> Any:
+        sent.append(request.full_url)
+        return reply
+
+    monkeypatch.setattr(cl, "_post_json", post)
+    bases = (
+        "http://127.0.0.1:8080/v1",
+        "http://localhost:9",
+        "http://[::1]:9",
+        "http://LOCALHOST:9",
+    )
+    for n, base in enumerate(bases):
+        assert make_client(tmp_path / str(n), base).chat(req(seed=n)).text == "ok"
+    assert [url.split("/v1")[0] for url in sent] == [base.split("/v1")[0] for base in bases]
+
+
+def test_child_env_drops_injected_config_and_credentials_in_any_case() -> None:
+    dropped = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.extraHeader",
+        "git_config_value_0": "Authorization: Bearer FAKE-NOT-A-TOKEN",
+        "GIT_CONFIG_PARAMETERS": "'core.askpass'='x'",
+        "GIT_ASKPASS": "/bin/echo",
+        "ssh_askpass": "/bin/echo",
+        "ANTHROPIC_CUSTOM_HEADERS": "X-Fake: 1",
+        "SENDGRID_APIKEY": "fake",
+        "MYSQL_PWD": "fake",
+        "dd_app_key": "fake",
+        "SSH_PRIVATE_KEY": "fake",
+        "github_token": "fake",
+        "Gh_Token": "fake",
+        "npm_config__authToken": "fake",
+        "anthropic_api_key": "fake",  # not the CLI's name, so not a guard name either
+        "claude_code_oauth_token": "fake",
+        "claudecode": "1",
+        "DOCKER_AUTH_CONFIG": "{}",
+        "KUBECONFIG": "/k",
+        "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE": "/c",
+        "DATABASE_URL": "postgres://app:FAKEPASS@db.example:5432/app",
+        "REPO_URL": "https://FAKE-TOKEN@git.example/r.git",
+        "HTTPS_PROXY": "http://user:FAKEPASS@proxy.example:3128",
+    }
+    kept = {
+        "CLAUDE_CODE_OAUTH_TOKEN": "plan-token",
+        "HOME": "/h",
+        "LANG": "C.UTF-8",
+        "HTTP_PROXY": "http://proxy.example:3128",
+        "NO_PROXY": "localhost",
+        "CLAUDE_CONFIG_DIR": "/c",
+        "GIT_SSL_CAINFO": "/ca.pem",
+        "NOTES_URL": "https://example.com/page@2",  # an @ after the host is not userinfo
+    }
+    assert claude_child_env({**dropped, **kept}) == {**kept, **cl.CHILD_SWITCHES}
