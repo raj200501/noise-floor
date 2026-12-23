@@ -238,9 +238,10 @@ code (`evalstats gate --help`). A baseline task with no rows for a candidate, an
 candidate is short of the baseline's run count on a task, count as failures by default, so a crash
 cannot pass as a tie. A pass is not evidence of no regression: the gate prints the regression it
 detects at the power set by `--power`, and a smaller one can pass. With `--margin M`, pick M no
-smaller than the MDE that `evalstats power` reports for your task sample. Even then, a candidate
-that changes nothing fails as often as that power analysis would miss a real effect of size M; with
-a smaller margin it fails more often, and well below the MDE it usually fails. `--from inspect` and
+smaller than the paired t test's MDE, which `evalstats power --exact` reports for your task sample.
+Even then, a candidate that changes nothing fails about as often as that test would miss a real
+effect of size M (more often at the smaller default MDE when the tasks are few); with a smaller
+margin it fails more often, and well below the MDE it usually fails. `--from inspect` and
 `--from harbor` name entries by model, so to gate two versions of one model, write a table whose
 model column names each arm. The gate is exploratory; a draft workflow is in
 [docs/examples/ci-gate.yml](docs/examples/ci-gate.yml).

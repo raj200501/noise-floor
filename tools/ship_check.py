@@ -251,8 +251,11 @@ def tail(text: str, n: int = 1) -> str:
     return " | ".join(lines[-n:])[:120] if lines else "no output"
 
 
-ISSUE_ID = re.compile(r"[A-Z][A-Z-]*[0-9]+")
+# Review issues are B<n> and N<n>; the audit round's findings carry these prefixes. Gate, study,
+# decision, and package names such as G13, E1, TB2, D-068, or P3 are not issue ids (D-069).
+ISSUE_ID = re.compile(r"(?:[BN]|(?:CODE|DOCS|ENG|FI|HYG|NEXT|REPRO|SEC|STATS)-)[0-9]+")
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+REVIEW_LEDGERS = ("artifacts/usage/ledger.jsonl", "artifacts/usage/ledger-claude.jsonl")
 
 
 def full_commit_id(cwd: Path, ref: str) -> bool:
@@ -274,10 +277,35 @@ def full_commit_id(cwd: Path, ref: str) -> bool:
 
 
 def id_listed(issue_id: str, text: str) -> bool:
-    """True if ``issue_id`` appears in ``text`` as a whole id (N1 is not listed by N10)."""
-    return (
-        bool(issue_id) and re.search(rf"(?<![\w-]){re.escape(issue_id)}(?![\w-])", text) is not None
-    )
+    """True if a list item of ``text`` opens with ``issue_id`` as a whole id.
+
+    N1 is not listed by N10, and a mention elsewhere is not an entry (D-069).
+    """
+    pattern = rf"^[ \t]*[-*][ \t]+\**{re.escape(issue_id)}(?![\w-])"
+    return bool(issue_id) and re.search(pattern, text, flags=re.M) is not None
+
+
+def review_run_days(cwd: Path, commit: str) -> set[str]:
+    """The UTC days on which the usage ledgers committed at ``commit`` log a review run (D-069)."""
+    days = set()
+    for path in REVIEW_LEDGERS:
+        exists = subprocess.run(
+            ["git", "cat-file", "-e", f"{commit}:{path}"], cwd=cwd, capture_output=True, check=False
+        )
+        if exists.returncode != 0:
+            continue
+        for n, line in enumerate(git(cwd, "show", f"{commit}:{path}").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+                if not isinstance(entry, dict):
+                    raise ValueError("not an object")
+                if entry.get("kind") == "review_run":
+                    days.add(utc_day(str(entry["ts"])))
+            except (KeyError, ValueError) as exc:
+                raise GateError(f"{path} line {n} at {commit[:12]} cannot be read: {exc}") from None
+    return days
 
 
 @dataclass(frozen=True)
@@ -556,6 +584,13 @@ def utc_time(stamp: str) -> Any:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def utc_day(stamp: str) -> str:
+    """The UTC date of an ISO 8601 timestamp, for a time written with any offset."""
+    from datetime import UTC
+
+    return str(utc_time(stamp).astimezone(UTC).date())
+
+
 def coverage_rule(covered: int, reps: int, nominal: float) -> tuple[bool, float, float]:
     """G5 rule: coverage >= nominal - 0.015 - 2 * MCSE. Returns (ok, coverage, threshold)."""
     if reps <= 0:
@@ -757,6 +792,14 @@ CI_TARGETS = (
     "prereg-verify",
 )  # fmt: skip
 MATRIX_VERSION = re.compile(r"\$\{\{\s*matrix\.python-version\s*\}\}")
+# G3 pins the workflow file a review read (D-069). The structural reader below still checks it,
+# but YAML has layouts a short reader cannot follow, and one of them could hide a skipped or
+# weakened `make ci`. A change to ci.yml must change this pin too, and a change to this file
+# makes the latest review stale (G12), so a new workflow is read by a reviewer before G3 passes.
+CI_WORKFLOW_SHA256 = "5c1ec30fe02f708c6be277bdd959aa36b0d5602f87a967c0048ddc2cd2032bea"
+# Make flags that let a failing recipe pass: ignore errors, run nothing (dry run), touch only.
+MAKE_PASSING_FLAGS = frozenset("int")
+MAKE_ENV = ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL", "MAKEFILES", "MAKEOVERRIDES")
 
 
 def _yaml_code(line: str) -> str:
@@ -926,10 +969,81 @@ def ci_workflow_problems(text: str) -> list[str]:
     return problems
 
 
-def makefile_ci_targets(makefile: str) -> list[str]:
-    """The prerequisites of the Makefile's ``ci`` target, with any comment removed."""
-    m = re.search(r"^ci:([^\n]*)$", makefile, re.M)
-    return m.group(1).split("#", 1)[0].split() if m else []
+def make_database(cwd: Path, env: dict[str, str]) -> str:
+    """Make's own reading of ``cwd``'s Makefile for the goal ``ci`` (``make -pq ci``).
+
+    Question mode runs no recipe line (only a recursive ``+`` or ``$(MAKE)`` line would run, and
+    the ci targets have none), and the goal is ``ci`` itself, so a conditional on MAKECMDGOALS
+    reads as it does in `make ci`. CI and GITHUB_ACTIONS are set as GitHub's runners set them, so
+    a conditional on them reads as it does in CI. Make flags from the environment are dropped,
+    so the database shows only what the Makefile sets (D-069).
+    """
+    clean = {k: v for k, v in env.items() if k not in MAKE_ENV}
+    clean.update({"CI": "true", "GITHUB_ACTIONS": "true"})
+    proc = subprocess.run(
+        ["make", "-pq", "-f", "Makefile", "ci"],
+        cwd=cwd,
+        env=clean,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if "\n# Files\n" not in proc.stdout:
+        raise GateError(f"cannot read make's database: {tail(proc.stderr)}")
+    return proc.stdout
+
+
+def make_ci_problems(database: str) -> tuple[list[str], list[str]]:
+    """(the prerequisites of ``ci``, what lets a failing one pass), from make's database.
+
+    The prerequisites are the ones make merged from every ``ci`` rule, so a comment, a
+    conditional, a define block, a wrapped line, a variable, or the text after ``;`` counts as
+    make counts it (D-069). The problems are the settings that let a failing check pass: an
+    error-ignoring, dry-run, or touch flag in MAKEFLAGS, ``.IGNORE``, ``.ONESHELL``, a SHELL or
+    .SHELLFLAGS set in the Makefile at any scope, and a recipe line of ``ci`` or of a target in
+    CI_TARGETS that ignores its errors. A Makefile written to hide one of these from make's own
+    database is beyond a static check, as any reviewed code is (G12).
+    """
+    head, _, files = database.partition("\n# Files\n")
+    files = files.split("\n# files hash-table stats", 1)[0]
+    problems = []
+    flags = re.search(r"^MAKEFLAGS :?= ?(.*)$", head, re.M)
+    letters = flags.group(1).split()[0] if flags and flags.group(1)[:1] not in ("", "-") else ""
+    for flag in sorted(MAKE_PASSING_FLAGS & set(letters)):
+        problems.append(f"the Makefile sets make's -{flag} flag")
+    lines = database.splitlines()
+    shell = re.compile(r"^(?:#\s*)?(?:[^\s:#=]+\s*:\s*)?(?:\w+\s+)*(SHELL|\.SHELLFLAGS)\s*\S*=")
+    for i, line in enumerate(lines[1:], 1):
+        m = shell.match(line)
+        if m and "(from '" in lines[i - 1]:
+            problems.append(f"the Makefile sets {m.group(1)}")
+    prereqs: list[str] = []
+    watched = {"ci", *CI_TARGETS}
+    for block in files.split("\n\n"):
+        rows = block.splitlines()
+        if not rows or "# Not a target:" in rows:
+            continue
+        rules = [
+            m
+            for row in rows
+            if (m := re.match(r"([^\s:#=]+)(::?)(?:[ \t]+(.*))?$", row)) and "=" not in row
+        ]
+        if not rules:
+            continue
+        target = rules[0].group(1)
+        if target in (".IGNORE", ".ONESHELL"):
+            problems.append(f"the Makefile sets {target}")
+        if target == "ci":
+            for rule in rules:
+                prereqs += [w for w in (rule.group(3) or "").split() if w != "|"]
+        if target in watched:
+            for row in rows:
+                prefix = re.match(r"\t([@+\- \t]*)", row)
+                if prefix and "-" in prefix.group(1):
+                    problems.append(f"a recipe line of {target} ignores its errors")
+                    break
+    return prereqs, problems
 
 
 def g3(ctx: Ctx) -> str:
@@ -937,9 +1051,17 @@ def g3(ctx: Ctx) -> str:
     need(ci.exists(), "missing .github/workflows/ci.yml")
     problems = ci_workflow_problems(ci.read_text())
     need(not problems, "; ".join(problems))
-    prereqs = makefile_ci_targets(rel(ctx, "Makefile").read_text())
+    digest = sha256_file(ci)
+    need(
+        digest == CI_WORKFLOW_SHA256,
+        f"ci.yml (sha256 {digest[:12]}) is not the reviewed file G3 pins; a new workflow needs "
+        "a new CI_WORKFLOW_SHA256 in tools/ship_check.py (D-069)",
+    )
+    need(rel(ctx, "Makefile").exists(), "missing Makefile")
+    prereqs, make_problems = make_ci_problems(make_database(ctx.clone, ctx.env))
     missing = [target for target in CI_TARGETS if target not in prereqs]
     need(not missing, f"make ci does not run {', '.join(missing)}")
+    need(not make_problems, "; ".join(make_problems))
     if ctx.fast:
         keys = ("make-test", "ruff-check", "ruff-format", "mypy", "make-demo")
         parts = [ctx.results.get(k) for k in keys]
@@ -2059,7 +2181,9 @@ def review_drift(clone: Path, reviewed: str, head: str) -> list[str]:
 def g12(ctx: Ctx) -> str:
     data = load_json(rel(ctx, "artifacts/review/latest.json"))
     need(data.get("verdict") == "SHIP", f"latest review verdict {data.get('verdict')}")
-    need(data.get("blocking") == [], "latest review lists blocking issues")
+    blocking = data.get("blocking")
+    need(isinstance(blocking, list), "latest review's blocking is not a list")
+    need(not blocking, f"latest review lists {len(blocking)} blocking issues")
     reviewed = str(data.get("reviewed_commit", ""))
     head = git(ctx.clone, "rev-parse", "HEAD")
     if reviewed != head:
@@ -2073,6 +2197,14 @@ def g12(ctx: Ctx) -> str:
         allowed = ("artifacts/review/", "STATUS.md", "docs/LOG.md")
         stray = [c for c in changed if not (c.startswith(allowed[0]) or c in allowed[1:])]
         need(not stray, f"code changed since review: {', '.join(stray[:3])}")
+    try:
+        day = utc_day(str(data.get("date")))
+    except ValueError:
+        raise GateError(f"latest review date {data.get('date')!r} is not a timestamp") from None
+    need(
+        day in review_run_days(ctx.clone, reviewed),
+        f"the reviewed commit logs no review run on {day} (D-069)",
+    )
     log = rel(ctx, "docs/REVIEW_LOG.md")
     need(log.exists(), "missing docs/REVIEW_LOG.md")
     log_text = log.read_text()
@@ -2159,8 +2291,11 @@ def g13(ctx: Ctx) -> str:
         need(re.search(pattern, heads) is not None, f"README lacks a '{label}' section")
     report = _read(rel(ctx, "docs/REPORT.md"))
     need(bool(report), "missing docs/REPORT.md")
-    words = report_words(report)
-    need(4000 <= words <= 8000, f"REPORT.md has {words} words, not 4000 to 8000")
+    # The lower bound counts the words a reader sees (N47); the upper bound keeps the count from
+    # before N47, claim markers included, so neither bound is looser than it was (D-069).
+    words, marked = report_words(report), len(_strip_code(report).split())
+    need(words >= 4000, f"REPORT.md has {words} words a reader sees, fewer than 4000")
+    need(marked <= 8000, f"REPORT.md has {marked} words with its claim markers, more than 8000")
     rheads = " | ".join(_headings(report))
     for sec in REPORT_SECTIONS:
         need(sec in rheads, f"REPORT.md lacks '{sec}'")

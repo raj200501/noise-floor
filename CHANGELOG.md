@@ -21,8 +21,8 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 ### Added
 
 - `python -m evalstats` runs the command line, as the `evalstats` script does.
-- Every command that reads rows labels synthetic input: when a `synthetic` column marks any
-  row, its text carries a synthetic-data note and its JSON sets `synthetic`.
+- Every command that reads rows labels synthetic input: when a `synthetic` column marks a row
+  it analyzes, its text carries a synthetic-data note and its JSON sets `synthetic`.
 - `evalstats.gate`: a regression gate for CI. It compares candidates with a baseline on paired
   tasks, counts a missing task, and each run a candidate is short of the baseline's run count on a
   task, as a failure by default (`GateRow.n_missing_runs`, D-065), applies Holm's correction across

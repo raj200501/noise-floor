@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -709,10 +710,20 @@ def test_first_screen_interval_reads_the_rendered_text() -> None:
 
 
 def test_g12_matches_whole_review_ids() -> None:
-    log = "# Review log\n\n- 2026-11-12 N10: something\n- N2. another\n"
+    log = "# Review log\n\n- N10: something\n  * **N2.** another\n\nN3 and G13 are mentioned.\n"
     assert ship_check.id_listed("N10", log) and ship_check.id_listed("N2", log)
     assert not ship_check.id_listed("N1", log)  # N10 does not list N1
     assert not ship_check.id_listed("", log)
+    assert not ship_check.id_listed("N3", log)  # a mention is not an entry (D-069)
+    review = load("review")
+    for text in (log, log.replace("- N10", "- 2026-11-12 N10")):
+        for issue_id in ("N10", "N2", "N1", "N3"):
+            assert review.id_listed(issue_id, text) == ship_check.id_listed(issue_id, text)
+    ids = ("B7", "N12", "REPRO-4", "SEC-11", "STATS-2", "HYG-17", "NEXT-1")
+    not_ids = ("G13", "E1", "TB2", "D-068", "P3", "N", "N12a", "n12", "REPRO4", "X-1")
+    for pattern in (ship_check.ISSUE_ID, review.ISSUE_ID):
+        assert all(pattern.fullmatch(i) for i in ids)
+        assert not any(pattern.fullmatch(i) for i in not_ids)
 
 
 def test_e0_glmm_seed_matches_the_study_code() -> None:
@@ -1153,16 +1164,83 @@ def test_g3_refuses_a_workflow_that_skips_or_weakens_make_ci(
     assert any(problem in p for p in problems), problems
 
 
-def test_g3_reads_the_makefile_ci_prerequisites_without_comments(tmp_path: Path) -> None:
-    full = "ci: lint typecheck test demo secrets-scan claimcheck freshness prereg-verify\n"
-    assert ship_check.makefile_ci_targets(full) == list(ship_check.CI_TARGETS)
-    commented = "ci: lint typecheck test demo secrets-scan # claimcheck freshness prereg-verify\n"
+ALL_CI = "lint typecheck test demo secrets-scan claimcheck freshness prereg-verify"
+
+
+def _make_ci(root: Path, makefile: str) -> tuple[list[str], list[str]]:
+    """make_ci_problems for ``makefile``, read through make's own database."""
+    (root / "Makefile").write_text(makefile)
+    return ship_check.make_ci_problems(ship_check.make_database(root, dict(os.environ)))
+
+
+@pytest.mark.parametrize(
+    "makefile",
+    [
+        f"ci: {ALL_CI}\n",
+        "ci: lint typecheck test demo \\\n    secrets-scan claimcheck freshness prereg-verify\n",
+        f"CHECKS := {ALL_CI}\nci: $(CHECKS)\n",
+        "ci: lint typecheck test demo\nci: secrets-scan claimcheck freshness prereg-verify\n",
+        f"MAKEFLAGS += -k\nci: {ALL_CI}  # every check\n",
+    ],
+)
+def test_g3_reads_the_ci_rule_as_make_does(tmp_path: Path, makefile: str) -> None:
+    """D-069: wrapped lines, variables, and split rules count as make merges them."""
+    prereqs, problems = _make_ci(tmp_path, makefile)
+    assert set(ship_check.CI_TARGETS) <= set(prereqs) and problems == []
+
+
+@pytest.mark.parametrize(
+    ("makefile", "problem"),
+    [
+        (f"# a note \\\nci: {ALL_CI}\nci: lint\n", "does not run"),
+        (f"ifeq (1,0)\nci: {ALL_CI}\nendif\nci: lint\n", "does not run"),
+        (f"define X\nci: {ALL_CI}\nendef\nci: lint\n", "does not run"),
+        (f"ci: lint ; @true {ALL_CI}\n", "does not run"),
+        (f"ci: lint\nci: CHECKS = {ALL_CI}\n", "does not run"),
+        (f"ifeq ($(MAKECMDGOALS),ci)\nci: lint\nelse\nci: {ALL_CI}\nendif\n", "does not run"),
+        (f"ifeq ($(CI),true)\nci: lint\nelse\nci: {ALL_CI}\nendif\n", "does not run"),
+        (f"ci: {ALL_CI}\n.IGNORE:\n", "sets .IGNORE"),
+        (f".ONESHELL:\nci: {ALL_CI}\n", "sets .ONESHELL"),
+        (f"MAKEFLAGS += -i\nci: {ALL_CI}\n", "sets make's -i flag"),
+        (f"MAKEFLAGS += --dry-run\nci: {ALL_CI}\n", "sets make's -n flag"),
+        (f"SHELL := /bin/true\nci: {ALL_CI}\n", "sets SHELL"),
+        (f"ci: {ALL_CI}\nlint: SHELL = /bin/true\n", "sets SHELL"),
+        (f"%: .SHELLFLAGS = -c true\nci: {ALL_CI}\n", "sets .SHELLFLAGS"),
+        (f"ci: {ALL_CI}\nlint:\n\t-ruff check .\n", "recipe line of lint ignores"),
+        (f"ci: {ALL_CI}\ntest:\n\t@echo run\n\t@ -pytest\n", "recipe line of test ignores"),
+    ],
+)
+def test_g3_refuses_a_makefile_that_lets_a_check_fail_quietly(
+    tmp_path: Path, makefile: str, problem: str
+) -> None:
+    """D-069: a decoy rule, an ignored error, or a shell that runs nothing does not pass."""
+    prereqs, problems = _make_ci(tmp_path, makefile)
+    missing = [t for t in ship_check.CI_TARGETS if t not in prereqs]
+    found = ([f"make ci does not run {', '.join(missing)}"] if missing else []) + problems
+    assert any(problem in p for p in found), found
+
+
+def test_g3_passes_the_real_makefile_and_pins_the_reviewed_ci_yml(tmp_path: Path) -> None:
+    root = TOOLS.parent
+    prereqs, problems = ship_check.make_ci_problems(
+        ship_check.make_database(root, dict(os.environ))
+    )
+    assert prereqs == list(ship_check.CI_TARGETS) and problems == []
+    assert ship_check.sha256_file(root / ".github/workflows/ci.yml") == (
+        ship_check.CI_WORKFLOW_SHA256
+    )
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
-    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(CI_YML)
+    ci = tmp_path / ".github" / "workflows" / "ci.yml"
+    commented = "ci: lint typecheck test demo secrets-scan # claimcheck freshness prereg-verify\n"
     (tmp_path / "Makefile").write_text(commented)
-    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {**os.environ}, [])
+    ci.write_text(CI_YML)
     with pytest.raises(ship_check.GateError, match="claimcheck, freshness, prereg-verify"):
         ship_check.g3(ctx)
+    ci.write_text(CI_YML.replace("timeout-minutes: 10", "timeout-minutes: 11"))
+    assert ship_check.ci_workflow_problems(ci.read_text()) == []  # the reader passes it...
+    with pytest.raises(ship_check.GateError, match="is not the reviewed file G3 pins"):
+        ship_check.g3(ctx)  # ...but only the reviewed file passes the pin
 
 
 def test_g13_counts_the_words_a_reader_sees() -> None:
@@ -1175,6 +1253,17 @@ def test_the_api_reference_is_what_apidoc_generates() -> None:
     """N44: docs/api/evalstats.md is generated, so a stale copy fails here (run `make apidoc`)."""
     apidoc = load("apidoc")
     assert (TOOLS.parent / "docs" / "api" / "evalstats.md").read_text() == apidoc.render()
+
+
+REVIEW_DATE = "2026-12-24T15:00:00Z"
+
+
+def _log_review_run(root: Path, ts: str, kind: str = "review_run") -> None:
+    """Append a review run to a scratch repository's usage ledger."""
+    usage = root / "artifacts" / "usage"
+    usage.mkdir(parents=True, exist_ok=True)
+    with (usage / "ledger.jsonl").open("a") as fh:
+        fh.write(json.dumps({"kind": kind, "label": "test", "ts": ts}) + "\n")
 
 
 def _scratch_repo(root: Path) -> Callable[..., str]:
@@ -1237,6 +1326,7 @@ def test_a_review_must_name_a_full_commit_id(tmp_path: Path) -> None:
     git = _scratch_repo(tmp_path)
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "gate.py").write_text("x = 1\n")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
     git("add", "-A")
     git("commit", "-q", "-m", "reviewed")
     reviewed = git("rev-parse", "HEAD")
@@ -1246,7 +1336,7 @@ def test_a_review_must_name_a_full_commit_id(tmp_path: Path) -> None:
     review = load("review")
     review.REPO = tmp_path
     review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
-    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": []}
+    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": [], "date": REVIEW_DATE}
     symbolic = ("HEAD", "HEAD~0", git("branch", "--show-current"), reviewed[:12])
     for ref in (*symbolic, reviewed.upper(), "0" * 40, f" {reviewed}"):
         verdict, problems = review.validate(ship | {"reviewed_commit": ref})
@@ -1270,14 +1360,15 @@ def test_a_review_item_without_an_id_is_not_listed_as_the_word_none(tmp_path: Pa
     git = _scratch_repo(tmp_path)
     (tmp_path / "docs").mkdir()
     log = tmp_path / "docs" / "REVIEW_LOG.md"
-    log.write_text("# Review log\n\nNone found anything broken. N1: listed.\n")
+    log.write_text("# Review log\n\nNone found anything broken.\n\n- N1: listed.\n")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
     git("add", "-A")
     git("commit", "-q", "-m", "log")
     head = git("rev-parse", "HEAD")
     review = load("review")
     review.REPO = tmp_path
     review.REVIEW_LOG = log
-    base = {"reviewed_commit": head, "verdict": "SHIP", "blocking": []}
+    base = {"reviewed_commit": head, "verdict": "SHIP", "blocking": [], "date": REVIEW_DATE}
     listed = base | {"non_blocking": [{"id": "N1", "title": "listed"}]}
     assert review.validate(listed) == ("REVIEW: SHIP", [])
     unnamed = ({"title": "no id"}, {"id": None, "title": "x"}, {"id": "", "title": "x"}, "N1")
@@ -1291,6 +1382,195 @@ def test_a_review_item_without_an_id_is_not_listed_as_the_word_none(tmp_path: Pa
         latest.write_text(json.dumps(base | {"non_blocking": [item]}))
         with pytest.raises(ship_check.GateError, match="not an issue id"):
             ship_check.g12(ctx)
+
+
+def test_a_review_needs_a_logged_run_in_the_reviewed_commit(tmp_path: Path) -> None:
+    """D-069: a review is current only if the commit it names logs a run on the review's day."""
+    git = _scratch_repo(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
+    _log_review_run(tmp_path, "2026-12-23T23:00:00+00:00")  # the day before
+    _log_review_run(tmp_path, "2026-12-24T10:00:00+00:00", kind="agent_run")
+    git("add", "-A")
+    git("commit", "-q", "-m", "no review run on the review's day")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    (tmp_path / "artifacts" / "review").mkdir(parents=True)
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+
+    def verdicts(date: object) -> tuple[str, list[str]]:
+        data = {"verdict": "SHIP", "blocking": [], "non_blocking": [], "date": date}
+        data["reviewed_commit"] = git("rev-parse", "HEAD")
+        latest.write_text(json.dumps(data))
+        return review.validate(data)
+
+    verdict, problems = verdicts(REVIEW_DATE)
+    assert verdict == "REVIEW: STALE" and problems == [
+        "the reviewed commit logs no review run on 2026-12-24 (D-069)"
+    ]
+    with pytest.raises(ship_check.GateError, match="logs no review run on 2026-12-24"):
+        ship_check.g12(ctx)
+    for date in (None, "yesterday"):
+        verdict, problems = verdicts(date)
+        assert "is not a readable timestamp" in problems[0]
+        with pytest.raises(ship_check.GateError, match="is not a timestamp"):
+            ship_check.g12(ctx)
+    # Logged but not committed: the reviewed commit does not hold it.
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    assert verdicts(REVIEW_DATE)[0] == "REVIEW: STALE"
+    git("commit", "-q", "-am", "log the review run")
+    assert verdicts(REVIEW_DATE) == ("REVIEW: SHIP", [])
+    # A time with an offset counts on its UTC day: 01:00 at +05:30 is the 23rd in UTC.
+    assert verdicts("2026-12-25T01:00:00+05:30")[0] == "REVIEW: SHIP"
+    assert verdicts("2026-12-25T06:00:00+05:30")[0] == "REVIEW: STALE"
+
+
+def test_the_reviewer_checks_that_head_logs_todays_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-069: the main session logs and commits the run; the reviewer's first step only reads."""
+    monkeypatch.delenv("CAP_SHARE", raising=False)
+    git = _scratch_repo(tmp_path)
+    shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
+    _log_review_run(tmp_path, "2026-12-23T09:00:00+00:00", kind="agent_run")
+    git("add", "-A")
+    git("commit", "-q", "-m", "start")
+    review = load("review")
+    review.REPO = tmp_path
+    now = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
+    assert review.check_run(now) == (
+        False,
+        "REVIEW-RUN: NOT LOGGED (HEAD logs no review run on 2026-12-24)",
+    )
+    ok, line = review.log_run("release review of HEAD", now=now)
+    assert ok and line == "REVIEW-RUN: LOGGED (1 of 1 on 2026-12-24)"
+    ok, line = review.check_run(now)
+    assert not ok and "a change HEAD does not hold" in line
+    git("commit", "-q", "-am", "log the review run")
+    assert review.check_run(now) == (True, "REVIEW-RUN: LOGGED AT HEAD (1 of 1 on 2026-12-24)")
+    assert not review.check_run(now + timedelta(days=1))[0]
+    _log_review_run(tmp_path, "2026-12-24T10:00:00+00:00")
+    git("commit", "-q", "-am", "a second run, over the cap")
+    assert review.check_run(now)[1] == (
+        "REVIEW-RUN: NOT LOGGED (2 review runs on 2026-12-24, over the cap of 1)"
+    )
+
+
+def test_two_review_runs_at_once_cannot_both_pass_a_cap_of_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-069: the ledger stays locked from the count to the append."""
+    import threading
+
+    monkeypatch.delenv("CAP_SHARE", raising=False)
+    shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
+    review = load("review")
+    review.REPO = tmp_path
+    now = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
+
+    def run(i: int, when: datetime, start: threading.Barrier, results: list[bool]) -> None:
+        start.wait()
+        results.append(review.log_run(f"run {i}", now=when)[0])
+
+    for trial in range(5):
+        start, results = threading.Barrier(4), []
+        when = now + timedelta(days=trial)
+        threads = [threading.Thread(target=run, args=(i, when, start, results)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(results) == [False, False, False, True], trial
+    ledger = tmp_path / "artifacts" / "usage" / "ledger.jsonl"
+    assert len(ledger.read_text().splitlines()) == 5
+
+
+def test_log_run_fails_closed_and_counts_utc_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-069: an unreadable ledger or setting refuses the run; offsets count on their UTC day."""
+    monkeypatch.delenv("CAP_SHARE", raising=False)
+    shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
+    review = load("review")
+    review.REPO = tmp_path
+    ledger = tmp_path / "artifacts" / "usage" / "ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    row = {"kind": "review_run", "ts": "2026-12-24T01:00:00+05:30"}  # 2026-12-23 in UTC
+    ledger.write_text(json.dumps(row) + "\n")
+    late = datetime(2026, 12, 23, 20, 0, tzinfo=UTC)
+    assert review.log_run("same UTC day", now=late)[0] is False
+    assert review.log_run("next UTC day", now=late + timedelta(hours=13))[0] is True
+    for bad in ("<<<<<<< HEAD", '["review_run"]', json.dumps({"kind": "review_run"})):
+        ledger.write_text(json.dumps(row) + "\n" + bad + "\n")
+        assert review.main(["--log-run", "x"]) == 1
+        assert capsys.readouterr().out.startswith("REVIEW-RUN: REFUSED ("), bad
+    ledger.write_text("")
+    monkeypatch.setenv("CAP_SHARE", "0,2")
+    assert review.main(["--log-run", "x"]) == 1
+    assert capsys.readouterr().out.startswith("REVIEW-RUN: REFUSED (ValueError")
+    assert ledger.read_text() == ""
+    budget = load("budget")
+    caps = budget.effective_caps(budget.load_caps(tmp_path / "budget.toml"), 0.2)
+    twice = [row, {"kind": "review_run", "ts": "2026-12-23T19:45:00Z"}]
+    lines, ok = budget.check(caps, twice)
+    assert not ok and "claude_review_runs_per_day: peak 2/1 on 2026-12-23 EXCEEDED" in lines
+    lines, ok = budget.check(caps, [{"kind": "single_call"}])
+    assert not ok and "ledger entries without a readable timestamp: 1" in lines
+
+
+def test_review_validate_prints_a_verdict_for_any_latest_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-069: a malformed review file ends in a verdict line, not a traceback."""
+    git = _scratch_repo(tmp_path)
+    (tmp_path / "README.md").write_text("x\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "start")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    review.LATEST = tmp_path / "latest.json"
+    head = git("rev-parse", "HEAD")
+    base = {"reviewed_commit": head, "verdict": "SHIP", "date": REVIEW_DATE}
+    shapes = [
+        base | {"blocking": None, "non_blocking": []},
+        base | {"blocking": [], "non_blocking": None},
+        base | {"verdict": "BLOCK", "blocking": ["B1: a blocker"], "non_blocking": 7},
+        [],
+        None,
+        "SHIP",
+    ]
+    for shape in shapes:
+        review.LATEST.write_text(json.dumps(shape))
+        assert review.main(["--validate"]) == 1
+        assert capsys.readouterr().out.splitlines()[-1] == "REVIEW: STALE", shape
+    review.LATEST.write_text("{not json")
+    assert review.main(["--validate"]) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == "REVIEW: STALE"
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    latest.write_text(json.dumps(shapes[0]))
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    with pytest.raises(ship_check.GateError, match="blocking is not a list"):
+        ship_check.g12(ctx)
+    latest.write_text(json.dumps(base | {"blocking": [{"id": "B1"}], "non_blocking": []}))
+    with pytest.raises(ship_check.GateError, match="lists 1 blocking issues"):
+        ship_check.g12(ctx)
+
+
+def test_a_drift_that_git_cannot_compute_is_not_no_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-069: a failed git diff must not read as a review with no changes since."""
+    review = load("review")
+    real = review._git
+
+    def fake(*args: str) -> tuple[int, str]:
+        return (128, "") if args[0] == "diff" else real(*args)
+
+    monkeypatch.setattr(review, "_git", fake)
+    with pytest.raises(RuntimeError, match="git diff exited 128"):
+        review.drift("a" * 40, "b" * 40)
 
 
 def test_stamped_rows_must_postdate_their_plan(tmp_path: Path) -> None:

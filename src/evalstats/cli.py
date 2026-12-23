@@ -1218,7 +1218,7 @@ def cmd_rank(args: argparse.Namespace) -> Result:
     width = max(len(r.model) for r in rc.intervals)
     lines = [
         f"{len(rc.intervals)} models on {rc.n_tasks} shared tasks "
-        f"({rc.dropped_tasks} tasks dropped: not attempted by every model)",
+        f"({rc.dropped_tasks} tasks dropped: some model has no scored run on them)",
         f"{100 * rc.level:g}% {kind} rank intervals ({rc.n_boot} task resamples; {method})",
         f"{'rank':>4}  {'model':<{width}} {'score':>6}  interval",
         *[

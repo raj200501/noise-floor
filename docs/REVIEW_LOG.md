@@ -331,7 +331,8 @@ Still open and logged: N2, N17, N18, REPRO-4, and N28 to N37.
 ## 2026-12-23: release review of 87ced15 (G12; verdict BLOCK)
 
 The release review read 87ced15, and its verdict is banked as artifacts/review/latest.json. It was
-the day's second reviewer run against a cap of one (N46, D-068). Blocking, each fixed with a test:
+the day's second reviewer run against a cap of one (N46, D-068). Blocking, B8 to B10 fixed with tests
+and B7 with a CORRECTIONS.md entry (D-069 corrects "each fixed with a test"):
 
 - B7: CORRECTIONS.md had no entry for the corrected description of the SWE-bench Verified rank
   task set (c41fca8). Fixed (1b925a9): the entry covers it and N38's like correction.
@@ -339,24 +340,29 @@ the day's second reviewer run against a cap of one (N46, D-068). Blocking, each 
   appeared to cover code changed after it. Fixed (784b4b1): both require a full commit id that
   git resolves to itself.
 - B9: `make test` failed at 87ced15, so G1 and G3 failed while STATUS.md reported both PASS: a
-  test still pinned the CI step name from before D-064, and a README reflow put a link on a line
-  that the doc-link checker took for a code fence. Fixed (784b4b1): the test follows D-064, and
-  the checker follows CommonMark's fence rule.
+  test still pinned the CI step name from before D-064, and the doc-link checker took a line of
+  docs/PLAN.md that holds an inline three-backtick code span for an opening fence, which hid a
+  later heading's anchor; a README reflow put the link to that anchor on one line, where the
+  checker reads links, so it failed. Fixed (784b4b1): the test follows D-064, and the checker
+  follows CommonMark's fence rule (a backtick fence's info string holds no backtick).
 - B10: G3 matched ci.yml as raw text, so a comment satisfied it. Fixed (784b4b1): G3 reads the
-  workflow's YAML structure with comments removed and fails closed, and reads the Makefile's `ci`
-  prerequisites without comments (D-068 item 1).
+  workflow's YAML structure with comments removed, and reads the Makefile's `ci` prerequisites
+  without comments (D-068 item 1). A check of the fix found layouts and Makefiles that still
+  passed; G3 now pins ci.yml and reads the Makefile through make's database (D-069).
 
 New, non-blocking:
 
 - N38: pair intervals were described as paired on the tasks both entries attempted; on SWE-bench
   Verified a task where an entry has only errored samples drops out of that entry's pairs, so
   some pairs use fewer tasks. Fixed (1b925a9): docs/REPORT.md, both leaderboard reports, and the
-  gap figures say "a scored run", and CORRECTIONS.md records it.
+  gap figures say "a scored run", and CORRECTIONS.md records it. docs/REPORT.md's Method sentence
+  on `cluster_t` was missed and is fixed with D-069.
 - N39: `evalstats decompose` and docs/examples/04_variance_decomposition.py printed results from
   synthetic rows without the label. Fixed (1b925a9).
 - N40: README.md and docs/examples/ci-gate.yml overstated how often a candidate that changes
-  nothing fails at a margin below the MDE. Fixed (1b925a9): both say it fails as often as the
-  power analysis would miss a real effect of the margin's size, and more often below the MDE.
+  nothing fails at a margin below the MDE. Fixed (1b925a9): both say how often it fails at the
+  MDE and that it fails more often below it; D-069 adds that this holds for the paired t test's
+  MDE (`evalstats power --exact`) and says "about".
 - N41: README.md said CORRECTIONS.md withdraws the rank docstring's statement; it withdraws
   REPORT's. Fixed (1b925a9): the README says where the statement was withdrawn and that the
   pinned docstring keeps it until the fix.
@@ -371,9 +377,11 @@ New, non-blocking:
   reports it as a deviation, and an amendment written now would postdate it.
 - N46: the usage ledger had no entry for the preliminary release review, so with this review the
   day had two reviewer runs against a cap of one. Recorded: both runs are in
-  artifacts/usage/ledger.jsonl, so `make budget` reports the day as exceeded and G14 fails, and
-  the reviewer subagent now logs its run first with `tools/review.py --log-run`, which refuses
-  once the day's run is used (784b4b1, D-068). How to treat the overrun is under Needs Raj.
+  artifacts/usage/ledger.jsonl, so `make budget` reports the day as exceeded and G14 fails. The
+  main session now logs each review run before it starts the reviewer, with `tools/review.py
+  --log-run`, which refuses once the day's run is used, and commits the line; the reviewer's first
+  step checks that HEAD logs it, and G12 requires the reviewed commit to log a run on the review's
+  day (784b4b1, D-068, D-069). How to treat the overrun is under Needs Raj.
 - N47: G13 counted the claim-marker comments as REPORT words. Fixed (784b4b1): G13 counts words
   outside code blocks and HTML comments.
 - N48: CHANGELOG.md did not state D-065's missing-run rule or the synthetic labels. Fixed
@@ -384,3 +392,35 @@ Still open and logged: N2, N17, N18, REPRO-4, N28 to N37, and N45.
 Changes under `src/` from the first-visit audit's base (ba23b1d) to 1b925a9, none of them in the
 analysis-code pin, which stays b6b0e09229761233, and with `uv.lock` unchanged: in evalstats,
 `cli.py` and `gate.py`; in noisefloor, `reanalysis/report.py` and `report.py`.
+
+## 2026-12-23: check of the fixes for the 87ced15 review (not a G12 review; D-069)
+
+Four finders tried to break the fixes in e316e25, and a verifier tried to refute each finding.
+None of the findings changes a banked result or a reported number. Confirmed and fixed:
+
+- The review cap: `--log-run` appended its ledger line after the reviewed commit, so the next
+  review could not pass both G12 and G14; the count and the append were not locked; days were
+  read from the timestamp's text rather than in UTC; and a bad ledger, setting, or latest.json
+  crashed the tool. Fixed: the run is logged and committed before the review, the reviewer only
+  checks it (`--check-run`), G12 requires the reviewed commit to log a run on the review's UTC
+  day, and the tool locks, counts UTC days, and fails closed.
+- Issue ids: G12 took any id-shaped word, such as G13 or D-068, for a logged issue. Fixed: ids
+  are B, N, or an audit prefix and a number, and a non-blocking id must open a list item here.
+- G3: valid YAML layouts, push filters, a job needing a skipped job, decoy text, and environment
+  settings still passed the workflow reader, and the Makefile was still read as text. Fixed: G3
+  pins ci.yml by SHA-256 and reads the Makefile through make's own database, refusing settings
+  that let a failing check pass.
+- G13's upper bound had loosened by the claim markers' words. Fixed: both bounds are at least as
+  strict as before.
+- Records: the README license line's change had no CORRECTIONS.md entry; "each fixed with a
+  test" was false for B7; STATUS.md said the R tests ran in every prepush phase and that the
+  day's review runs were logged as they ran; B9's mechanism was misstated; docs/REPORT.md's
+  Method sentence on `cluster_t` still said "attempted"; the margin advice, the CHANGELOG's
+  synthetic-label line, and `evalstats rank`'s dropped-task message were imprecise. Each is
+  fixed, with CORRECTIONS.md entries.
+
+Refuted: that TB2's "scored run" wording is wrong (on TB2 every trial is scored, one without a
+reward as a failure), and that per-ref cancellation in ci.yml breaks G3's property.
+
+Changes under `src/` in this round: `evalstats/cli.py` (the rank message) only; the analysis-code
+pin stays b6b0e09229761233, and `uv.lock` is unchanged.

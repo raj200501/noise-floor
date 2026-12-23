@@ -30,16 +30,25 @@ file-level `# type: ignore` in `src`; every `type: ignore` in src, tests, and to
 a `#` reason; no inline `mypy:` setting comment anywhere in them (D-039).
 
 ## G3 CI parity
-`.github/workflows/ci.yml`, read as YAML structure with its comments removed, runs on pushes to
-main and has a job whose `steps` include a plain `run: make ci` step (no condition,
-`continue-on-error`, other shell, or other working directory), in a job with no condition whose
-matrix names 3.11 and 3.12, excludes no combination, and passes its version to uv (`UV_PYTHON` in
-the job's or the step's env, or setup-uv's `python-version`); an unusual layout fails closed
-(B10). The Makefile `ci` target's prerequisites, comments removed, cover lint, typecheck, test,
-demo, secrets-scan, claimcheck, freshness, and prereg-verify, so the scan and the integrity
-checks run in CI and in prepush (brief rule 6; D-053; D-064; CI checks out full history because
-the scan fails on a shallow clone); `make ci` passes in the clone (fast mode infers it from the
-component results, and G14 runs the scan).
+`.github/workflows/ci.yml` has the SHA-256 that `CI_WORKFLOW_SHA256` in tools/ship_check.py pins,
+the file a review read (D-069): YAML has layouts a short reader cannot follow, so a new workflow
+needs a new pin, and that code change makes the latest review stale (G12). As a second check, the
+file, read as YAML structure with its comments removed, runs on pushes to main and has a job whose
+`steps` include a plain `run: make ci` step (no condition, `continue-on-error`, other shell, or
+other working directory), in a job with no condition whose matrix names 3.11 and 3.12, excludes
+no combination, and passes its version to uv (`UV_PYTHON` in the job's or the step's env, or
+setup-uv's `python-version`) (B10). The Makefile is read through make's own database (`make -pq
+ci`, with `CI=true` and `GITHUB_ACTIONS=true` as on GitHub's runners and no make flags from the
+environment; D-069): the prerequisites make merges for `ci` cover lint, typecheck, test, demo,
+secrets-scan, claimcheck, freshness, and prereg-verify, so the scan and the integrity checks run
+in CI and in prepush (brief rule 6; D-053; D-064; CI checks out full history because the scan
+fails on a shallow clone), and nothing lets a failing check pass: no `-i`, `-n`, or `-t` in
+MAKEFLAGS from the Makefile, no `.IGNORE` or `.ONESHELL`, no SHELL or `.SHELLFLAGS` set in the
+Makefile at any scope, and no error-ignoring recipe line in `ci` or those eight targets. A
+Makefile written to hide one of these from make's database is left to review (G12). `make ci`
+passes in the clone; fast mode instead requires the results of make test, ruff check, ruff
+format, mypy, and make demo, while G10, G11, and G14 check the claims, freshness,
+preregistrations, and the scan.
 
 ## G4 Offline demo
 `make -s demo` under a network namespace (`unshare -rn`) when the OS allows it, otherwise with
@@ -252,16 +261,22 @@ At least one `prereg/NNNN-*.md`; each touched by exactly one commit; every artif
 `artifacts/review/latest.json`: verdict SHIP, no blocking issues, reviewed commit a full
 40-character commit id (not HEAD, a branch, or a prefix, which would follow the code; B8) equal
 to HEAD or an ancestor differing only in `artifacts/review/`, `STATUS.md`, `docs/LOG.md`; every
-non-blocking issue has an id such as N12 or REPRO-4 (an item with none does not pass as the word
-"None", N42), listed in docs/REVIEW_LOG.md as a whole id; the stdout of `tools/review.py --validate` ends with
-`REVIEW: SHIP` (D-039). The drift is computed without rename detection, so a moved file counts at
-both of its paths (D-041).
+non-blocking issue has an id, B or N and a number or an audit prefix (CODE-, DOCS-, ENG-, FI-,
+HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so neither the word "None" (N42) nor a gate,
+study, or decision name such as G13 or D-068 passes (D-069), and a list item of docs/REVIEW_LOG.md
+opens with it; the reviewed commit's usage ledgers log a review run on the UTC day of the review's
+`date` (D-069: the main session logs and commits the run before the review, so the run cap is
+recorded where the review can be checked against it); the stdout of `tools/review.py --validate`
+ends with `REVIEW: SHIP` (D-039). The drift is computed without rename detection, so a moved file
+counts at both of its paths (D-041).
 
 ## G13 Documentation
 README.md is not the brief and follows section 11 (name first, headline SVG, table, interval and
 quickstart on the first screen; the required sections); README.md and docs/REPORT.md have no em
-dashes or hype words; REPORT.md has 4,000 to 8,000 words outside code blocks and HTML comments
-(claim markers do not render; N47) and the required sections, and its figures exist; every external
+dashes or hype words; REPORT.md has at least 4,000 words outside code blocks and HTML comments
+(claim markers do not render; N47) and at most 8,000 words outside code blocks, comments included,
+as before N47, so neither bound is looser (D-069); it has the required sections, and its figures
+exist; every external
 URL in either file (other than this repository) is in `artifacts/citecheck.json` with
 `verified: true`; `make citecheck` passes; full mode runs `make report` and requires the headline
 SVG to be reproduced byte for byte.

@@ -57,10 +57,11 @@ jobs:
         run: <your-eval-command> --models main,candidate --interleave --out runs.csv
       - name: Gate
         # To require non-inferiority within a margin M instead, add --margin M. Pick M no
-        # smaller than the MDE that `evalstats power runs.csv --a main --b candidate` reports
-        # for this task sample. Even then a candidate that changes nothing fails as often as
-        # the power analysis would miss a real effect of size M; well below the MDE it
-        # usually fails.
+        # smaller than the paired t test's MDE, which
+        # `evalstats power runs.csv --a main --b candidate --exact` reports for this task
+        # sample. Even then a candidate that changes nothing fails about as often as that test
+        # would miss a real effect of size M (more often at the smaller default MDE when the
+        # tasks are few); well below the MDE it usually fails.
         run: >-
           evalstats gate runs.csv --baseline main --candidate candidate
           --summary-md "$GITHUB_STEP_SUMMARY"

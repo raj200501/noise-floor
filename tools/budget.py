@@ -22,6 +22,7 @@ import sys
 import tomllib
 from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,20 @@ def load_ledger(path: Path) -> list[dict[str, Any]]:
     return [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
 
 
+def utc_day(ts: object) -> str:
+    """The UTC date of an ISO 8601 timestamp; a naive one is read as UTC (D-069).
+
+    A daily cap counts UTC days, so a time with another offset counts on its UTC date, not on
+    the date written in it. Raises ValueError for a missing or unreadable timestamp.
+    """
+    if not isinstance(ts, str):
+        raise ValueError(f"timestamp {ts!r} is not a string")
+    when = datetime.fromisoformat(ts)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when.astimezone(UTC).date().isoformat()
+
+
 def check(caps: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[list[str], bool]:
     """Report lines and overall ok flag."""
     ok = True
@@ -71,7 +86,16 @@ def check(caps: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[list[str
     lines.append("cash_usd = 0" if ok else f"cash_usd = {cash:g}")
     plan = sum(float(e.get("plan_equivalent_usd", 0)) for e in entries)
     lines.append(f"plan_equivalent_usd = {plan:.2f} (API-price estimate, not cash)")
-    per_day = Counter((str(e["ts"])[:10], str(e["kind"])) for e in entries)
+    per_day: Counter[tuple[str, str]] = Counter()
+    undated = 0
+    for e in entries:
+        try:
+            per_day[(utc_day(e.get("ts")), str(e.get("kind")))] += 1
+        except ValueError:
+            undated += 1
+    if undated:
+        ok = False
+        lines.append(f"ledger entries without a readable timestamp: {undated}")
     for kind, cap_name in DAILY_CAPS.items():
         cap = int(caps[cap_name])
         days = {d: n for (d, k), n in per_day.items() if k == kind}

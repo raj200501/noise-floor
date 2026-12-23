@@ -18,9 +18,9 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 
 | Gate | Status | Evidence / next step |
 |------|--------|----------------------|
-| G1 Build and tests | PASS | 2,111 tests pass with none skipped, in `make prepush` on Python 3.12 and 3.11; line coverage 97.0% at the fast ship-check of ba23b1d |
+| G1 Build and tests | PASS | 2,138 tests pass with none skipped here, where R and lme4 are installed; `make prepush` passes CI's job on a fresh clone on Python 3.12 and 3.11 before each push (3.11 without R, as on CI's runners, so the R tests skip there); line coverage 97.0% at the fast ship-check of ba23b1d |
 | G2 Static quality | PASS | ruff, ruff format, mypy --strict clean; 11 `type: ignore`, each with a reason |
-| G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12, with claimcheck, freshness, and prereg-verify (D-064); G3 reads the workflow's structure, not its text (B10, D-068); `make prepush` runs CI's job on both before every push (D-061) |
+| G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12, with claimcheck, freshness, and prereg-verify (D-064); G3 pins ci.yml by SHA-256 and reads the Makefile through make's own database (D-069); `make prepush` runs CI's job on both before every push (D-061) |
 | G4 Offline demo | PASS | runs in a network namespace in seconds, no model calls, matches golden |
 | G5 Library validity | FAIL | part 1 passes; E0 part 2 (0005) resumed 2026-12-23 in its recorded environment (a worktree at 40daf13, D-046), group e1-het at 323 of 500 committed at 16:16 UTC; banked when the driver ends |
 | G6 Orchestrator validity | FAIL | 0006 frozen; all 200 rows written in one environment from a clean `src/`; banked with E0 part 2 |
@@ -29,22 +29,25 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 | G9 Library shipped | PASS | wheel installs in a clean venv; 8 examples run; the API reference covers 68 names |
 | G10 Claim integrity | PASS | claimcheck passes 267 claims and freshness re-derives 295 live numbers; 11 cited artifacts: 8 compared by 7 derived checks, 1 recounted by G5, 2 pinned |
 | G11 Preregistration integrity | PASS | 6 preregistrations frozen; 7 artifacts predated by their plans |
-| G12 Independent review | FAIL | release review of 87ced15 (artifacts/review/latest.json): BLOCK on B7 to B10, all fixed with tests in 784b4b1 and 1b925a9 (docs/REVIEW_LOG.md); the second pass needs a UTC day with no logged review run, 2026-12-24 or later (D-007, D-068) |
-| G13 Documentation | PASS | README per section 11; REPORT 7,554 words a reader sees (code blocks and comments not counted, N47), with all sections; 31 references verified |
-| G14 Hygiene | FAIL | secrets-scan clean; cash_usd = 0; `make budget` reports 2 review runs on 2026-12-23 against the daily cap of 1, both logged as they ran (D-068, Needs Raj item 10); tree clean |
+| G12 Independent review | FAIL | release review of 87ced15 (artifacts/review/latest.json): BLOCK on B7 to B10, B8 to B10 fixed with tests and B7 with a CORRECTIONS.md entry (docs/REVIEW_LOG.md); a check of those fixes found defects, now fixed (D-069); the second pass needs a run logged and committed on a UTC day with none logged, 2026-12-24 or later (D-007, D-069) |
+| G13 Documentation | PASS | README per section 11; REPORT 7,558 words a reader sees (code blocks and comments not counted, N47) and 7,976 counted with its claim markers, under the cap of 8,000 (D-069), with all sections; 31 references verified |
+| G14 Hygiene | FAIL | secrets-scan clean; cash_usd = 0; `make budget` reports 2 review runs on 2026-12-23 against the daily cap of 1, both logged afterwards with the times they ran (D-068, Needs Raj item 10); tree clean |
 
 ## Now
 
 Raj asked on 2026-12-23 to keep going until the repository is finished for its readers, then to
 finalize main for public viewing (D-046). The audit round and the first-visit audit are merged
 (docs/LOG.md; docs/REVIEW_LOG.md gives every finding's status and commits). The release review of
-87ced15 returned BLOCK on four issues, all fixed with tests: a corrected description of a task set
-without its CORRECTIONS.md entry (B7), G12 accepting a symbolic commit such as HEAD (B8), a stale
-test that failed `make test` (B9), and G3 reading ci.yml as text (B10). Of its eleven new
-non-blocking items, nine are fixed, N46 is recorded, and N45 stays open (D-068). That review was
-the day's second reviewer run, one over the cap: both runs are in the usage ledger, G14 fails on
-it, and the reviewer now logs its run first and is refused once the day's run is used. No file in
-the analysis-code pin changed (b6b0e09229761233), and `uv.lock` did not change.
+87ced15 returned BLOCK on four issues: a corrected description of a task set without its
+CORRECTIONS.md entry (B7, fixed with the entry), G12 accepting a symbolic commit such as HEAD (B8),
+a stale test that failed `make test` (B9), and G3 reading ci.yml as text (B10), the last three
+fixed with tests. Of its eleven new non-blocking items, nine are fixed, N46 is recorded, and N45
+stays open (D-068). That review was the day's second reviewer run, one over the cap: both runs
+are in the usage ledger, and G14 fails on it. An adversarial check of those fixes found defects
+in them, now fixed (D-069): the review run is now logged and committed before a review and G12
+requires it, G3 pins ci.yml and reads the Makefile through make's database, and the records it
+found wrong are corrected. No file in the analysis-code pin changed (b6b0e09229761233), and
+`uv.lock` did not change.
 
 E0 part 2 runs in a worktree at 40daf13 that reproduces environment c1569b433f0f5a99 (driver
 resumed 07:10:59 UTC, 4 workers, group e1-het, 323 of 500 datasets committed at 16:16 UTC); rows
@@ -59,7 +62,8 @@ reclaimed when the session ends, which stops the driver; Needs Raj item 1 says h
    committed rows into that worktree; copy new whole rows back at check-ins.
 2. When the driver ends: docs/PLAN.md "Banking day and launch night" steps 2 to 6 in this checkout
    (D-046 item 3), the coverage labels (D-054 item 2), a release review (G12) on a UTC day with no
-   logged review run, the full ship-check, and main.
+   logged review run (log it with `tools/review.py --log-run`, commit the line, then start the
+   reviewer; D-069), the full ship-check, and main.
 3. Then the decision on the E1 local arm (D-048 item 4) and, with Raj, the G7 amendment (Needs
    Raj item 2).
 

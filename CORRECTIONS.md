@@ -4,6 +4,23 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Corrected (a check of the fixes for the 87ced15 review, D-069): after the B7 entry below,
+  docs/REPORT.md's Method section still said that `cluster_t` gives a difference on the tasks both
+  entries attempted; it now says the tasks where both entries have a scored run, as the entry
+  below says of the pairs. No number changed.
+- Corrected (D-069): README.md's license line said all code is under the MIT License until
+  c41fca8, which added that the integrity tools adapted from raise-v1 are under Apache-2.0, as
+  THIRD_PARTY_NOTICES.md already said. That change had no entry here.
+- Changed (D-069): README.md and docs/examples/ci-gate.yml said that at a margin no smaller than
+  the MDE, a candidate that changes nothing fails as often as the power analysis would miss an
+  effect of the margin's size. That holds for the paired t test's MDE (`evalstats power --exact`);
+  at the default normal-approximation MDE it fails more often when the tasks are few. Both now say
+  "about" and name the t test's MDE. CHANGELOG.md said that every command labels synthetic input
+  when a `synthetic` column marks any row; a command that narrows the rows (`--model`, `--a` and
+  `--b`, or `--policy exclude`) labels by the rows it analyzes, and the line now says so. `evalstats
+  rank` said that a dropped task was not attempted by every model; under `--policy exclude` a task
+  also drops when a model's only runs on it are excluded, and the message now says that some model
+  has no scored run on it. No banked number changed.
 - Corrected (B7 and N38, release review of 87ced15): README.md and docs/REPORT.md said that the
   SWE-bench Verified rank intervals use the tasks every entry attempted, and docs/REPORT.md, both
   leaderboard reports, and the gap figures' descriptions said that each pair's interval is paired

@@ -1772,8 +1772,9 @@ are the contract readings behind the fixes:
    0.0.1. No number changes.
 
 ## D-068 2026-12-23 Release review of 87ced15, its fixes, and the review cap
-1. The release review of 87ced15 (artifacts/review/latest.json) returned BLOCK on four issues,
-   each fixed with a test. B7: a changed description of the SWE-bench Verified rank task set had
+1. The release review of 87ced15 (artifacts/review/latest.json) returned BLOCK on four issues:
+   B8 to B10 were fixed with tests and B7 with a CORRECTIONS.md entry (this item first said each
+   was fixed with a test; D-069 corrects it). B7: a changed description of the SWE-bench Verified rank task set had
    no CORRECTIONS.md entry; the entry now covers it and N38's like correction of the pair task
    set in docs/REPORT.md, both leaderboard reports, and the gap figures' descriptions. B8: G12
    and `tools/review.py` accepted a symbolic `reviewed_commit` such as HEAD, whose drift is
@@ -1783,11 +1784,12 @@ are the contract readings behind the fixes:
    D-064; it is updated, and the doc-link checker's fence rule now follows CommonMark (a
    backtick fence's info string holds no backtick), which a link that a README reflow exposed
    needed. B10: G3 read ci.yml as raw text, so a comment satisfied it; G3 now reads the YAML
-   structure with comments removed and fails closed on an unusual layout. It requires a plain
+   structure with comments removed (this item first said it fails closed on an unusual layout,
+   which a check of the fix disproved; D-069 pins the file instead). It requires a plain
    `run: make ci` step in a job's steps, no condition or `continue-on-error` in its way, a matrix
    naming 3.11 and 3.12 with no exclude, the matrix version passed to uv, and triggers on pushes
    to main, and it reads the Makefile `ci` prerequisites without comments, D-064's checks
-   included.
+   included (D-069 replaces this text reading with make's own database).
 2. Non-blocking items fixed in the same round: N39 (`decompose` and example 04 label synthetic
    rows), N40 (the README and ci-gate.yml say how often a candidate that changes nothing fails
    at a given margin), N41 (the README says where the rank docstring's statement was withdrawn
@@ -1805,7 +1807,64 @@ are the contract readings behind the fixes:
    pointed it out. Both are now logged, so `make budget` reports the day as exceeded and G14
    fails; the check is left as it is, and Needs Raj asks how to treat the overrun. From now on
    the reviewer subagent's first step is `tools/review.py --log-run`, which logs the run or
-   refuses it when the day's run is used, so the cap holds in code. The second pass on this
+   refuses it when the day's run is used (this item first said the cap therefore holds in code;
+   it did not, and its uncommitted ledger line made the next review impossible to pass; D-069
+   replaces this step). The second pass on this
    round's fixes waits for a UTC day with no logged review run; until then G12 reports the BLOCK
    of 87ced15, whose four issues are fixed.
 
+## D-069 2026-12-23 A check of the fixes for the 87ced15 review: the review cap, G3, and records
+1. Four finders tried to break the fixes in e316e25, and a verifier tried to refute each
+   finding. None of the confirmed findings changes a banked result or a reported number; two
+   were refuted (TB2's "scored run" wording, since on TB2 every trial is scored and one without a
+   reward counts as a failure, and per-ref cancellation in ci.yml, which no gate's property
+   covers). docs/REVIEW_LOG.md lists the findings.
+2. The review cap. D-068's `--log-run` step appended its ledger line after the reviewed commit,
+   so the line was drift that made the review stale, an uncommitted change that fails G14, or a
+   discarded record. Now the main session runs `tools/review.py --log-run LABEL` before it starts
+   the reviewer and commits the line; in the brief's final sequence (section 10.6) it goes into
+   step 1's commit, which the review then names. The reviewer's first step, `tools/review.py
+   --check-run`, only reads: it stops the review unless HEAD logs a review run on the current UTC
+   day, within the cap, with no uncommitted change to the ledgers. G12 and `tools/review.py
+   --validate` also require the reviewed commit's ledgers to log a review run on the UTC day of
+   the review's `date`, a stricter contract. `--log-run` holds a lock on the ledger from the
+   count to the append, so two runs at once cannot both pass a cap of one; it counts days in UTC
+   for a timestamp with any offset, as `make budget` now does (a ledger entry without a readable
+   timestamp fails the budget); and it refuses rather than crashes on an unreadable ledger or
+   setting. `--validate` ends with a verdict line for any latest.json, a drift that git cannot
+   compute is a problem rather than none, and G12 says when `blocking` is not a list. What code
+   still cannot do: stop a reviewer run that skips these steps. Such a run is caught afterwards,
+   because its review cannot pass G12 without a logged run in the commit it names.
+3. Issue ids. An id is B or N and a number, or one of the audit round's prefixes (CODE-, DOCS-,
+   ENG-, FI-, HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so a gate, study, decision, or
+   work-package name such as G13, E1, TB2, D-068, or P3 is not taken for an issue. A
+   non-blocking id counts as logged only where a list item of docs/REVIEW_LOG.md opens with it,
+   not wherever the log mentions it.
+4. G3. The YAML reader still passed valid layouts that hide a condition, a run line continued on
+   the next line, push filters, a job that needs a skipped job, decoy text in block scalars, and
+   environment settings that stop make from running the checks. G3 now pins ci.yml by SHA-256
+   (`CI_WORKFLOW_SHA256` in tools/ship_check.py). A new workflow needs a new pin, and a change to
+   that file makes the latest review stale (G12), so a new workflow passes G3 only once a review
+   has read it; ci.yml is Raj's to change in any case (D-015, Needs Raj). The structural reader
+   stays as a second check. The Makefile is read through make's own database (`make -pq ci`, in
+   question mode, which runs no recipe here, with CI=true as on GitHub's runners), so the `ci`
+   prerequisites are the ones make merges after comments, conditionals, define blocks, wrapped
+   lines, variables, and recipes. G3 refuses what lets a failing check pass: make's `-i`, `-n`,
+   or `-t` set by the Makefile, `.IGNORE`, `.ONESHELL`, SHELL or `.SHELLFLAGS` set by the
+   Makefile at any scope, and an error-ignoring recipe line in `ci` or one of its eight checks. A
+   Makefile written to hide one of these from make's database is beyond a static check and is
+   left to review. docs/GATES.md now names the component results that fast mode reads.
+5. G13. N47 made REPORT's word count leave out HTML comments, which tightened the lower bound
+   but also loosened the upper one by the claim markers' words, and a contract may only become
+   stricter (docs/GATES.md). G13 now requires at least 4,000 words a reader sees and at most
+   8,000 words counted as before N47.
+6. Records. CORRECTIONS.md gains entries for the README's license line, which changed in c41fca8
+   without one; for docs/REPORT.md's Method sentence on `cluster_t`, which still said "the tasks
+   both entries attempted"; and for the margin advice in README.md and ci-gate.yml (it holds for
+   the paired t test's MDE, `evalstats power --exact`), the CHANGELOG's synthetic-label line
+   (commands that narrow the rows label by the rows they analyze), and `evalstats rank`'s
+   dropped-task message (under `--policy exclude` a task also drops when a model's only runs on
+   it are excluded). D-068's items 1 and 3 are corrected in place. STATUS.md says that the R
+   tests skip in prepush's Python 3.11 phase and that the two review runs of 2026-12-23 were
+   logged afterwards, with the times they ran. docs/REVIEW_LOG.md states B9's mechanism
+   correctly.
