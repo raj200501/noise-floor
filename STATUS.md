@@ -34,7 +34,7 @@ of the release review's fixes, and G14 fails on a review run over the daily cap 
 | G10 Claim integrity | PASS | claimcheck passes 267 claims and freshness re-derives 295 live numbers; 11 cited artifacts: 8 compared by 7 derived checks, 1 recounted by G5, 2 pinned |
 | G11 Preregistration integrity | PASS | 6 preregistrations frozen; 7 artifacts predated by their plans |
 | G12 Independent review | FAIL | release review of 87ced15 (artifacts/review/latest.json): BLOCK on B7 to B10, B8 to B10 fixed with tests and B7 with a CORRECTIONS.md entry (docs/REVIEW_LOG.md); two checks of those fixes found defects, now fixed (D-069, D-070); the second pass needs a run logged and committed on a UTC day with none logged, 2026-12-24 or later, and covers one review; a day's reviews may outnumber neither its logged runs nor the daily cap (D-007, D-069, D-070, D-071) |
-| G13 Documentation | PASS | README per section 11; REPORT 7,563 words a reader sees (code blocks and comments not counted, N47) and 7,981 counted with its claim markers, under the cap of 8,000 (D-069), with all sections; 32 references verified (31 before the first-visit audit of f286b22 added the PyPI evalstats paper) |
+| G13 Documentation | PASS | README per section 11; REPORT 7,249 words a reader sees (code blocks and comments not counted, N47) and 7,667 counted with its claim markers, under the cap of 8,000 (D-069), with all sections; 32 references verified (31 before the first-visit audit of f286b22 added the PyPI evalstats paper) |
 | G14 Hygiene | FAIL | secrets-scan clean; cash_usd = 0; `make budget` reports 2 review runs on 2026-12-23 against the daily cap of 1, both logged afterwards with the times they ran (D-068, Needs Raj item 10); tree clean |
 
 ## Now
