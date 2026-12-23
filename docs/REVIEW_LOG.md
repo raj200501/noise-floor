@@ -277,3 +277,53 @@ in noisefloor, `claims.py`, `claude_arm.py`, `client.py`, `demo.py`, `e0_crossch
 `e0_validity.py`, `orchestrate.py`, `reanalysis/__main__.py`, `reanalysis/e2.py`,
 `reanalysis/report.py`, `report.py`, and `sandbox.py`. No study row comes from this checkout's
 `src/` (D-046 items 2 to 4).
+
+## 2026-12-23: first-visit audit of ba23b1d (read-only; not a G12 review)
+
+Four lenses read the pushed branch as a first visitor would (a cold open on phone and desktop, a
+trial from a fresh clone, a senior evals engineer, a technical investor), and a completeness
+critic checked what they missed. None found anything broken. Fixed:
+
+- The gate compared task sets only, so a crashed run that left no row inside a task went
+  uncounted, and the CI draft suggested a margin far below a typical MDE. Fixed (fe4b92c, D-065).
+- `compare`, `rank`, and `power`, and four examples, printed synthetic results without a label.
+  Fixed (da67516).
+- CI did not run the claim, freshness, and preregistration checks that the README's badges
+  state. Fixed (1684a4d, D-064).
+- The README called the PyPI project named evalstats unrelated; led with study codes; mixed
+  per-pair and simultaneous results in its headline; did not say uv is needed or that
+  `make setup` replaces `.venv`; and left out the rank tie caveat and that reviews so far were by
+  reviewer agents. Fixed (5b6f305).
+- The hero figure's text showed below 10 px in GitHub's 324 px phone column, and the first
+  screen's tables, diagram, and CLI block were clipped on a phone. Fixed (582ffc3, D-066).
+- `plan` could recommend more tasks than the input has without saying so. Fixed (be6fbfe).
+- The first screen did not say which data each board is, the rank intervals' task set was
+  described as the tasks every entry attempted, and the status had no date. Fixed (c41fca8,
+  D-067).
+
+New, non-blocking, open:
+
+- N28: `--ambiguous` takes one or more values, so placed before the input path it takes the path
+  as a status, and argparse then reports a missing input; the option's help says to put the
+  path first.
+- N29: in Python, an unknown model's SchemaError does not list the models, and errors for
+  non-numeric or out-of-range outcomes show pandas text; both are in pinned `schema.py`, so they
+  wait for the pin to lift after E1.
+- N30: `decompose` without a GLMM backend raises a bare ModuleNotFoundError in Python (pinned
+  `glmm.py`); the CLI turns it into an install hint.
+- N31: on small evals, `evalstats report`'s rank table can show an order that its paired interval
+  does not support; the caution that says so follows the adjacent-orderings table instead of the
+  rank cells.
+- N32: some library messages cite this repository's internal labels (E0 part 2, decision ids),
+  which mean little to a user of the library alone.
+- N33: CLI help lists the reader options before each command's own, several options show no
+  default, `--help` loads the analysis modules first, and `decompose` prints no progress.
+- N34: the README's section order puts the build story before the results and method sections.
+- N35: the gate prints its MDE note on rows that show no MDE, and its JSON gives the one-sided
+  level unrounded.
+- N36: the confidence reports put provenance and the reading guide before the Summary, with no
+  links to jump to it.
+- N37: the README's Key results and noise-floor tables are wider than a phone's README column.
+
+Still open and logged: N2, N17, N18, REPRO-4, and N28 to N37.
+

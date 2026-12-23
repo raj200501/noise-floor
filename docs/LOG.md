@@ -2,6 +2,33 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-12-23 improvement round (moved from STATUS)
+
+Moved from STATUS.md at the end of the round. At 09:20 UTC, STATUS.md's "Now" read: E0 part 2
+runs in a worktree at 40daf13 that reproduces environment c1569b433f0f5a99 (driver resumed
+07:10:59 UTC, 4 workers, group e1-het); a read-only audit in nine lenses, each with an adversarial
+verifier, confirmed 96 findings and refuted none; D-047 to D-058 record the decisions the work
+packages act on. Its next actions were the row check-ins, the audit's packages, and banking day.
+
+What the round did, in order: the audit's packages P1 to P17 were built in worktrees, each
+checked by an independent verifier, and committed here as Raj (the evalstats gate, score, and
+plan commands, the studentized rank method, pass@k and pass^k, the run-budget planner, the
+readers' fixes, the reproduce and verify checks, the sandbox and Claude-arm guards, the figures,
+the demo, packaging, and the documents). An independent preliminary release review of eb85572
+blocked on B4 (G10 passed a hand-typed number in an orphan validation summary), B5 (G5 did not
+re-derive E0 coverage and MCSE), and B6 (two README claims that CORRECTIONS.md withdraws). Four
+follow-up packages fixed them: P19 (every artifact a claim cites is re-derived by a check that
+ran, or pinned), P20 (G5 re-derives coverage and MCSE, holds params and order), P18 (figure and
+report generators), and P21 (a compact headline figure that reads on a phone); the README rewrite
+(P3b) leads with the finding, the figure, the table, and an offline quickstart. A first-visit
+audit of the pushed branch, in four lenses with a completeness critic, checked the result as
+GitHub renders it and found nothing broken; its fixes followed: the gate counts missing runs
+(D-065), every command that reads rows labels synthetic ones, `make ci` runs the claim,
+freshness, and preregistration checks (D-064), the README leads with the product and reads on a
+phone (D-066), and the PyPI project named evalstats is described as a different project rather
+than an unrelated one (CORRECTIONS.md). Pushes to main stay fast-forwards after `make prepush` passes on Python 3.12
+and 3.11 (D-061). No file in the analysis-code pin changed.
+
 ## 2026-12-23 (moved from STATUS)
 
 - Resolved FYI from goal_turn 1, moved from STATUS.md "Needs Raj": one batch of citation fetches

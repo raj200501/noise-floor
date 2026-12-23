@@ -15,8 +15,7 @@ Dated entries for every changed or withdrawn claim, newest first.
 - Corrected (first-visit audit): README.md, docs/evalstats.md, CONTRIBUTING.md, CHANGELOG.md,
   docs/REPORT.md, an example, and the API reference called the PyPI project named evalstats
   unrelated; it is a different project that also concerns comparing AI models, and the
-  documents now say only that `pip install evalstats` installs a different project of that
-  name. docs/REPORT.md's abstract now says that the rank cells do not test the rank critical
+  documents now say only that the PyPI project of that name is a different one. docs/REPORT.md's abstract now says that the rank cells do not test the rank critical
   value, as its validity section does, and README.md adds the tie caveat that docs/evalstats.md
   and the leaderboard reports state. No banked number changed.
 - Withdrawn (D-051, STATS-1, STATS-2): docs/REPORT.md said that at the E0 part 1 designs the

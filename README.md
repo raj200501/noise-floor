@@ -98,8 +98,8 @@ The fixture plants a known ranking: in its one synthetic draw the observed top t
 reversed, the paired interval supports neither order, and `make demo` prints this beside the
 planted truth.
 
-To use the library from any directory, install it from this repository. It is not on PyPI:
-`pip install evalstats` installs a different project with the same name and import name.
+To use the library from any directory, install it from this repository. It is not on PyPI: the
+PyPI project named evalstats is a different one with the same import name.
 
 ```bash
 pip install "git+https://github.com/raj200501/noise-floor"

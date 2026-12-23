@@ -3,57 +3,64 @@ STATE: ACTIVE
 
 # Status
 
-Updated 2026-12-23 09:20 UTC, goal_turn 8 (Raj asked on 2026-12-23 to resume the paused runs and
-finish the repository for its readers, D-046). History is in docs/LOG.md.
+Updated 2026-12-23 UTC, goal_turn 8 (Raj asked on 2026-12-23 to resume the paused runs, finish the
+repository for its readers, and finalize main for public viewing, D-046). History is in
+docs/LOG.md.
 
 ## Gates
 
-Last full ship-check (counts) at d2d0bca: SHIP-CHECK: FAIL 9/14. A fast ship-check (does not
-count) of 4213de5 on 2026-12-23 also gives 9/14: with R installed in this container, G1 passes
-again (1,470 tests, none skipped, 97.1% line coverage); G5 and G6 wait on their studies (running
-again since 07:10 UTC), G7 and G8 on E1, and G12 on a review of the finished work. G7 cannot pass
-as preregistered (D-057).
+Last full ship-check (counts) at d2d0bca (2026-11-12): SHIP-CHECK: FAIL 9/14. A fast ship-check
+(does not count) of ba23b1d on 2026-12-23 gave 8/14: G13 failed on REPORT's length, which
+a521f66 fixed. Since then the gates below were run one by one on the final commit, and
+`make prepush` ran CI's job on Python 3.12 and 3.11 before the push. G5 and G6 wait on their
+studies, G7 and G8 on E1. G7 cannot pass as preregistered (D-057).
 
 | Gate | Status | Evidence / next step |
 |------|--------|----------------------|
-| G1 Build and tests | PASS | fresh clone: setup ok, 1,470 tests pass with none skipped, line coverage 97.1% |
-| G2 Static quality | PASS | ruff, ruff format, mypy --strict clean; every `type: ignore` has a reason |
-| G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12; `make prepush` passes before every push |
-| G4 Offline demo | PASS | runs in a network namespace in seconds, matches golden |
-| G5 Library validity | FAIL | part 1 passes; E0 part 2 (0005) resumed 2026-12-23 in its recorded environment (a worktree at 40daf13, D-046), group e1-het at 169 of 500 at 08:30 UTC; banked when the driver ends |
+| G1 Build and tests | PASS | fresh clone (fast ship-check of ba23b1d): 2,086 tests pass with none skipped, line coverage 97.0%; the tests added since pass in `make prepush` |
+| G2 Static quality | PASS | ruff, ruff format, mypy --strict clean; 11 `type: ignore`, each with a reason |
+| G3 CI parity | PASS | ci.yml runs `make ci` on 3.11 and 3.12, now with claimcheck, freshness, and prereg-verify (D-064); `make prepush` runs CI's job on both before every push (D-061) |
+| G4 Offline demo | PASS | runs in a network namespace in seconds, no model calls, matches golden |
+| G5 Library validity | FAIL | part 1 passes; E0 part 2 (0005) resumed 2026-12-23 in its recorded environment (a worktree at 40daf13, D-046), group e1-het at 297 of 500 committed at 15:12 UTC; banked when the driver ends |
 | G6 Orchestrator validity | FAIL | 0006 frozen; all 200 rows written in one environment from a clean `src/`; banked with E0 part 2 |
 | G7 Factorial study | FAIL | 0004 frozen; local arm after G5 and G6 pass (needs the pinned llama-server build or a 0004 amendment, D-045); the Claude slice ends 2026-12-26T04:21:42Z and cannot reach 150 runs at any allowed cap, so G7 passes only with an end-date amendment by Raj, a deviation (D-057) |
 | G8 Leaderboards and bounds | FAIL | E2 and both reports done; E3 on E1 comes with the E1 analysis, after the Claude slice ends |
-| G9 Library shipped | PASS | wheel installs in a clean venv; 5 examples run; API reference generated |
-| G10 Claim integrity | PASS | README and REPORT pass claimcheck and freshness (267 claims); derived artifacts reproduce |
-| G11 Preregistration integrity | PASS | 6 preregistrations frozen, artifacts predated by them |
-| G12 Independent review | FAIL | release review of d9d04b2: BLOCK on B3, fixed (D-041); next review a later UTC day (one a day) |
-| G13 Documentation | PASS | README per section 11; REPORT within the word range with all sections; 24 references verified |
+| G9 Library shipped | PASS | wheel installs in a clean venv; 8 examples run; the API reference covers 68 names |
+| G10 Claim integrity | PASS | 267 claims pass claimcheck and freshness; 11 cited artifacts: 8 compared by 7 derived checks, 1 recounted by G5, 2 pinned |
+| G11 Preregistration integrity | PASS | 6 preregistrations frozen; 7 artifacts predated by their plans |
+| G12 Independent review | PENDING | preliminary review of eb85572: BLOCK on B4 to B6, all fixed (docs/REVIEW_LOG.md); the release review of the final commit writes artifacts/review/latest.json |
+| G13 Documentation | PASS | README per section 11; REPORT 7,968 words with all sections; 31 references verified |
 | G14 Hygiene | PASS | secrets-scan clean; cash_usd = 0, caps respected; tree clean |
 
 ## Now
 
-Raj asked on 2026-12-23 to keep going until the repository is finished for its readers (D-046).
+Raj asked on 2026-12-23 to keep going until the repository is finished for its readers, then to
+finalize main for public viewing (D-046). The audit round is merged: its packages and four
+follow-ups were each built in a worktree, checked by an independent verifier, and committed here
+as Raj; docs/REVIEW_LOG.md gives every finding's status and commits. A first-visit audit of the
+pushed branch (cold open on phone and desktop, a fresh-clone trial, an evals engineer, an
+investor) found nothing broken; its fixes are in: the gate counts a candidate's missing runs, not
+only missing tasks (D-065); `compare`, `rank`, and `power` label synthetic rows; `make ci` runs
+claimcheck, freshness, and prereg-verify, so CI checks what the README's badges state (D-064);
+and the README leads with the product and reads on a phone (D-066). No file in the analysis-code
+pin changed (b6b0e09229761233), and `uv.lock` did not change.
+
 E0 part 2 runs in a worktree at 40daf13 that reproduces environment c1569b433f0f5a99 (driver
-resumed 07:10:59 UTC, 4 workers, group e1-het); rows are copied here at check-ins and nothing is
-banked before the driver ends. A read-only audit in nine lenses, each with an adversarial
-verifier, confirmed 96 findings and refuted none; docs/REVIEW_LOG.md lists each with its work
-package, and D-047 to D-058 record the decisions the packages act on. No package changes a file
-in the analysis-code pin; the changes under `src/` outside it are a reported deviation from a
-sentence of prereg 0005 (D-047 item 3).
+resumed 07:10:59 UTC, 4 workers, group e1-het, 297 of 500 datasets committed at 15:12 UTC); rows
+are copied here at check-ins and nothing is banked before the driver ends. This container is
+reclaimed when the session ends, which stops the driver; Needs Raj item 1 says how it resumes.
 
 ## Next three actions
 
-1. About every 2 hours while the driver runs: start `bash tools/wait_e0g6.sh` in the worktree if
-   it is not running; copy whole new rows into this checkout, `python3 tools/stage_rows.py
-   --changed`, commit as Raj, `make prepush`, push.
-2. Build the audit's packages (D-047 item 2): the file-disjoint ones in parallel worktrees, each
-   reviewed, applied here, and committed as Raj after `make lint typecheck test`; then the
-   command-line wiring, the documents, and the API reference. The e0_validity text (D-054 item 1)
-   lands before banking.
-3. When the driver ends: docs/PLAN.md "Banking day and launch night" steps 2 to 6 in this checkout
-   (D-046 item 3), the coverage labels (D-054 item 2), a review (G12), the full ship-check, and
-   main; then the decision on the E1 local arm (D-048 item 4).
+1. In the next session: resume E0 part 2 as D-045 item 3 and D-046 item 2 record (a worktree at
+   40daf13, R from apt at the recorded versions, `uv sync --locked --extra r`,
+   `python3 tools/runcheck.py e0g6-preflight`, then `tools/e0g6_driver.sh`), after copying the
+   committed rows into that worktree; copy new whole rows back at check-ins.
+2. When the driver ends: docs/PLAN.md "Banking day and launch night" steps 2 to 6 in this checkout
+   (D-046 item 3), the coverage labels (D-054 item 2), a release review (G12), the full
+   ship-check, and main.
+3. Then the decision on the E1 local arm (D-048 item 4) and, with Raj, the G7 amendment (Needs
+   Raj item 2).
 
 ## Usage to date
 
@@ -63,7 +70,11 @@ Local model runs: pilot p1 24, screening s2 11 (exploratory, suite v1), s3 84 (s
 
 ## Needs Raj
 
-1. G7 (D-057): as preregistered, the Claude slice starts no run from 2026-12-26T04:21:42Z on, may
+1. E0 part 2 runs in this cloud container, which is reclaimed when the session ends; that stops
+   the driver. To finish it, start a session and resume it as D-045 item 3 and D-046 item 2
+   record (Next three actions, item 1). The study's committed rows stay valid; only rows not
+   yet copied here are lost, and the driver redoes them.
+2. G7 (D-057): as preregistered, the Claude slice starts no run from 2026-12-26T04:21:42Z on, may
    start only after G5 and G6 bank and the local arm has started (D-036 item 1), and runs at most
    30 a UTC day even at a `cap_share` of 1, so it cannot reach the 150 Claude-tier runs G7 needs.
    G7 can pass only if you freeze a dated amendment of prereg 0004 that moves the end date (with
@@ -71,22 +82,27 @@ Local model runs: pilot p1 24, screening s2 11 (exploratory, suite v1), s3 84 (s
    a deviation; otherwise G7 is reported as failing. The slice itself runs on your machine
    (docs/PLAN.md, "Claude arm on Raj's machine"), because the billing guard blocks Claude children
    here by design. As preregistered, the E1 analysis waits until both arms have ended.
-2. The distribution name (D-058): `pip install evalstats` installs an unrelated PyPI project.
+3. The distribution name (D-058): `pip install evalstats` installs a different PyPI project of
+   the same name, which also concerns comparing AI models, so the clash matters before outreach.
    Renaming changes `uv.lock`, which the analysis-code pin covers, so it waits for your choice of
    name and for E1; the documents install from this repository's URL meanwhile.
-3. CI (D-053, D-015): `make ci` now runs the secrets scan; ci.yml's checkout step sets
-   `persist-credentials: false` (and full history only if a check needs it). No step, job, or
-   trigger was added; any new one waits for you. If Dependabot is wanted, only for
-   github-actions, never for pip or uv (the lock is pinned).
-4. GitHub settings only you can change: private vulnerability reporting (SECURITY.md asks
-   reporters to use it), and the repository's About text and topics (drafts in `outbound/`).
-5. On the machine that runs the Claude slice: confirm how your Claude Code version reads
+4. CI (D-053, D-015, D-061, D-064): no step, job, or trigger was added without you; `make ci`
+   now also runs claimcheck, freshness, and prereg-verify (about two seconds). If Dependabot is
+   wanted, only for github-actions, never for pip or uv (the lock is pinned); pinning the
+   workflow's actions to commit SHAs is yours to choose too.
+5. GitHub settings only you can change: private vulnerability reporting (SECURITY.md asks
+   reporters to use it), the repository's About text and topics, and a social preview card. The
+   live About text states numbers that no check ties to an artifact; `outbound/github-about.md`
+   has a draft without them.
+6. A release tag: CITATION.cff's `version` and `date-released` change together, to the tagged
+   commit's version and date; tags are yours to make.
+7. On the machine that runs the Claude slice: confirm how your Claude Code version reads
    workspace-scoped tool rules such as `Read(./**)` (D-050 item 3); until then the smoke run's
    canary check is the confinement test.
-6. raise-v1-public: its web page returns a proxy 403 here, so it is dropped from the verified
+8. raise-v1-public: its web page returns a proxy 403 here, so it is dropped from the verified
    references; its integrity tools were ported from a clone with Apache-2.0 attribution.
    Optional: check the reference by hand.
-7. A personal environment for this repository whose setup script runs
+9. A personal environment for this repository whose setup script runs
    `apt-get install -y r-base-core r-base-dev r-cran-lme4` (and checks the versions D-045 item 3
    lists), so R survives a new container; this container has R from apt for now (D-008, D-046).
 

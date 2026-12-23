@@ -27,8 +27,8 @@
 # With no true change, about 1 run in 40 fails by chance (the one-sided level, 0.025, at the
 # default 95% level). Do not re-run a failed gate until it passes: that lets regressions through.
 #
-# evalstats installs from git at a pinned commit; `pip install evalstats` installs a different
-# project of the same name.
+# evalstats installs from git at a pinned commit; the PyPI project named evalstats is a
+# different one with the same import name.
 
 name: eval-gate
 
