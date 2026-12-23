@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 
 
@@ -147,3 +149,133 @@ def test_build_writes_both_tables_beside_their_summaries(tmp_path: Path) -> None
     assert sorted(texts) == sorted([vs.E0_OUT, vs.E0_TXT, vs.G6_OUT, vs.G6_TXT])
     assert vs.e0_table(json.loads(texts[vs.E0_OUT])) == texts[vs.E0_TXT]
     assert vs.g6_table(json.loads(texts[vs.G6_OUT])) == texts[vs.G6_TXT]
+
+
+# --check and writing with orphans: an output whose source is not banked (review B4). A
+# hand-written summary with no source used to be skipped, so G10 compared nothing and passed.
+
+PAIRS = [(vs.E0_SOURCE, vs.E0_OUT, vs.E0_TXT), (vs.G6_SOURCE, vs.G6_OUT, vs.G6_TXT)]
+
+
+def _bank_sources(root: Path) -> None:
+    """Both sources, as the studies bank them (synthetic rows)."""
+    (root / "artifacts/e0").mkdir(parents=True, exist_ok=True)
+    (root / "artifacts/g6").mkdir(parents=True, exist_ok=True)
+    (root / vs.E0_SOURCE).write_text(json.dumps({"cells": [_cell("A", 1900)]}))
+    (root / vs.G6_SOURCE).write_text(
+        json.dumps(_g6_source([_dataset(i, True) for i in range(200)]))
+    )
+
+
+def _write(root: Path, path: str, text: str = "hand-written\n") -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(text)
+
+
+def _run(root: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str]]:
+    code = vs.main(list(argv), repo=root)
+    return code, capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("source,summary,table", PAIRS)
+@pytest.mark.parametrize("which", ["summary", "table", "both"])
+def test_check_fails_on_an_output_whose_source_is_not_banked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    summary: str,
+    table: str,
+    which: str,
+) -> None:
+    orphans = {"summary": [summary], "table": [table], "both": [summary, table]}[which]
+    for path in orphans:
+        _write(tmp_path, path)
+    code, lines = _run(tmp_path, capsys, "--check")
+    assert code == 1
+    for path in orphans:
+        assert f"orphan: {path} exists but its source {source} is not banked" in lines
+    assert lines[-1] == f"VALIDITY-SUMMARY: FAIL {', '.join(orphans)}"
+    assert vs.orphans(tmp_path) == [(path, source) for path in orphans]
+
+
+def test_check_says_nothing_banked_only_when_no_source_and_no_output_exist(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(tmp_path, capsys, "--check") == (0, ["VALIDITY-SUMMARY: nothing banked yet"])
+    assert vs.orphans(tmp_path) == []
+
+
+def test_check_passes_on_current_outputs_and_names_what_it_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bank_sources(tmp_path)
+    texts = vs.build(tmp_path)
+    for path, text in texts.items():
+        _write(tmp_path, path, text)
+    code, lines = _run(tmp_path, capsys, "--check")
+    assert code == 0
+    assert lines == [f"VALIDITY-SUMMARY: PASS compared {', '.join(texts)}"]
+    assert sorted(texts) == sorted([vs.E0_OUT, vs.E0_TXT, vs.G6_OUT, vs.G6_TXT])
+
+
+def test_check_fails_on_a_differing_or_missing_output_of_a_banked_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bank_sources(tmp_path)
+    texts = vs.build(tmp_path)
+    for path, text in texts.items():
+        _write(tmp_path, path, text)
+    _write(tmp_path, vs.G6_OUT, texts[vs.G6_OUT].replace('"covered": 200', '"covered": 199'))
+    (tmp_path / vs.E0_TXT).unlink()
+    code, lines = _run(tmp_path, capsys, "--check")
+    assert code == 1 and lines == [f"VALIDITY-SUMMARY: FAIL {vs.E0_TXT}, {vs.G6_OUT}"]
+
+
+def test_check_compares_a_banked_source_and_still_fails_on_the_other_s_orphan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bank_sources(tmp_path)
+    (tmp_path / vs.G6_SOURCE).unlink()
+    texts = vs.build(tmp_path)
+    assert sorted(texts) == sorted([vs.E0_OUT, vs.E0_TXT])
+    for path, text in texts.items():
+        _write(tmp_path, path, text)
+    _write(tmp_path, vs.G6_TXT)
+    code, lines = _run(tmp_path, capsys, "--check")
+    assert code == 1
+    assert lines == [
+        f"orphan: {vs.G6_TXT} exists but its source {vs.G6_SOURCE} is not banked",
+        f"VALIDITY-SUMMARY: FAIL {vs.G6_TXT}",
+    ]
+
+
+def test_writing_refuses_while_an_orphan_exists_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bank_sources(tmp_path)
+    (tmp_path / vs.G6_SOURCE).unlink()
+    _write(tmp_path, vs.G6_OUT, '{"components": [{"coverage": 0.99}]}\n')
+    code, lines = _run(tmp_path, capsys)
+    assert code == 1
+    assert lines == [
+        f"orphan: {vs.G6_OUT} exists but its source {vs.G6_SOURCE} is not banked",
+        "VALIDITY-SUMMARY: wrote nothing; remove each orphan or bank its source first",
+    ]
+    # Not even the banked E0 source's outputs: the tree stays as it was.
+    assert not (tmp_path / vs.E0_OUT).exists() and not (tmp_path / vs.E0_TXT).exists()
+    assert (tmp_path / vs.G6_OUT).read_text() == '{"components": [{"coverage": 0.99}]}\n'
+
+
+def test_writing_builds_every_banked_source_s_outputs_and_check_then_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(tmp_path, capsys) == (0, ["VALIDITY-SUMMARY: nothing banked yet"])
+    _bank_sources(tmp_path)
+    code, lines = _run(tmp_path, capsys)
+    assert code == 0 and lines == [f"wrote {path}" for path in vs.build(tmp_path)]
+    assert _run(tmp_path, capsys, "--check")[0] == 0
+
+
+def test_the_real_repository_has_no_orphan() -> None:
+    # Neither source is banked today, and neither are their outputs (G10 needs both or neither).
+    assert vs.orphans() == []

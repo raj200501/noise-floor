@@ -18,9 +18,15 @@ zero are recomputed here from the datasets, with the definitions of
 ``noisefloor.recovery.coverage_summary``, so G10's rebuild checks them too. Each summary also
 gets a fixed-width text table (``artifacts/e0/summary-0005.txt``, ``artifacts/g6/summary.txt``,
 one line per row) that the report can show as a ``text from=`` block, which claimcheck holds
-equal to the file. Every row is synthetic (rule 4): these studies simulate their data. Usage:
-``python tools/validity_summary.py`` (``--check`` fails if a banked summary or table differs
-from a fresh build; a missing source is skipped).
+equal to the file. Every row is synthetic (rule 4): these studies simulate their data.
+
+Usage: ``python tools/validity_summary.py`` writes the outputs of every banked source.
+``--check`` writes nothing and fails (exit 1) if an output of a banked source is missing or
+differs from a fresh build, or if an output exists while its source is not banked (an orphan:
+nothing can rebuild it, so a check that skipped it would compare nothing; review B4). Its PASS
+line names every file it compared, which G10 reads. It prints ``nothing banked yet`` (exit 0)
+only when no source and no output exists. Writing refuses (exit 1, writing nothing) while an
+orphan exists: remove it or bank its source first.
 """
 
 from __future__ import annotations
@@ -43,6 +49,8 @@ G6_OUT = "artifacts/g6/summary.json"
 HEADLINE = "artifacts/headline_cells.json"
 E0_TXT = "artifacts/e0/summary-0005.txt"
 G6_TXT = "artifacts/g6/summary.txt"
+# Each source and the outputs built from it.
+OUTPUTS = {E0_SOURCE: (E0_OUT, E0_TXT), G6_SOURCE: (G6_OUT, G6_TXT)}
 
 
 def _ship_check() -> ModuleType:
@@ -257,28 +265,57 @@ def build(repo: Path = REPO) -> dict[str, str]:
     return out
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def orphans(repo: Path = REPO) -> list[tuple[str, str]]:
+    """(output, its source) for each output that exists while its source is not banked.
+
+    Nothing can rebuild such a file, whether it was written by hand or its source was removed,
+    so it is stale: a check that skipped it would compare nothing (review B4).
+    """
+    return [
+        (out, source)
+        for source, outs in OUTPUTS.items()
+        for out in outs
+        if (repo / out).exists() and not (repo / source).exists()
+    ]
+
+
+def main(argv: Sequence[str] | None = None, repo: Path = REPO) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
-        "--check", action="store_true", help="fail if a banked summary differs; write nothing"
+        "--check",
+        action="store_true",
+        help="fail if an output is missing, differs, or has no banked source; write nothing",
     )
     args = parser.parse_args(list(argv) if argv is not None else [])
-    texts = build()
-    if not texts:
-        print("VALIDITY-SUMMARY: nothing banked yet")
-        return 0
+    texts = build(repo)
+    orphaned = orphans(repo)
+    for out, source in orphaned:
+        print(f"orphan: {out} exists but its source {source} is not banked")
     if args.check:
+        if not texts and not orphaned:
+            print("VALIDITY-SUMMARY: nothing banked yet")
+            return 0
         stale = [
             p
             for p, text in texts.items()
-            if not (REPO / p).exists() or (REPO / p).read_text() != text
+            if not (repo / p).exists() or (repo / p).read_text() != text
         ]
-        print(f"VALIDITY-SUMMARY: {'FAIL ' + ', '.join(stale) if stale else 'PASS'}")
-        return 1 if stale else 0
+        stale += [out for out, _ in orphaned]
+        if stale:
+            print(f"VALIDITY-SUMMARY: FAIL {', '.join(stale)}")
+            return 1
+        print(f"VALIDITY-SUMMARY: PASS compared {', '.join(texts)}")
+        return 0
+    if orphaned:
+        print("VALIDITY-SUMMARY: wrote nothing; remove each orphan or bank its source first")
+        return 1
+    if not texts:
+        print("VALIDITY-SUMMARY: nothing banked yet")
+        return 0
     for path, text in texts.items():
-        (REPO / path).write_text(text)
+        (repo / path).write_text(text)
         print(f"wrote {path}")
     return 0
 
