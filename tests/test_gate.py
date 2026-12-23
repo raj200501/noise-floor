@@ -239,6 +239,63 @@ def test_missing_error_raises_and_names_the_tasks() -> None:
     assert exit_code_for(err.value) == EXIT_DATA_ERROR
 
 
+def crashed_runs_results(seed: int = 0) -> EvalResults:
+    """Synthetic: the candidate copies the baseline's rows, but each failing run that has a
+    passing run on its task left no row, as if it crashed (the first-visit audit's case)."""
+    base = make_results(n_tasks=60, runs=3, models=("base",), p=(0.6,), seed=seed).frame
+    passed = base.groupby("task")["outcome"].transform("max") > 0
+    cand = base.loc[(base["outcome"] > 0) | ~passed].assign(model="cand")
+    return EvalResults.from_frame(pd.concat([base, cand], ignore_index=True))
+
+
+def test_crashed_runs_inside_a_task_count_as_failures_by_default() -> None:
+    res = crashed_runs_results()
+    frame = res.frame
+    runs = frame.groupby(["model", "task"]).size()
+    short = {
+        t: int(runs[("base", t)] - runs[("cand", t)])
+        for t in frame.loc[frame["model"] == "base", "task"].unique()
+        if runs[("cand", t)] < runs[("base", t)]
+    }
+    assert short  # the construction leaves the candidate short of runs on some tasks
+    result = gate(res, "base", ["cand"])
+    row = result.rows[0]
+    assert row.n_missing == 0 and row.n_missing_runs == sum(short.values())
+    # The same as adding a failing row for each missing run by hand: the candidate's per-task
+    # means then equal the baseline's, so the gate sees a tie and passes.
+    added = pd.DataFrame(
+        [("cand", t, f"missing-{i}", 0.0) for t, n in short.items() for i in range(n)],
+        columns=["model", "task", "run", "outcome"],
+    )
+    filled = EvalResults.from_frame(pd.concat([frame, added], ignore_index=True))
+    by_hand = paired_difference(filled, "cand", "base")
+    assert row.comparison.difference == by_hand.difference
+    assert row.comparison.difference.estimate == 0.0 and result.decision == "pass"
+    text = render_gate(result)
+    assert f"{row.n_missing_runs} runs this candidate is short of" in text
+    assert "count as failures (missing='fail')" in text
+
+
+def test_missing_runs_drop_warns_and_error_raises() -> None:
+    res = crashed_runs_results()
+    with pytest.warns(MissingTasksWarning, match="short of the baseline's run count"):
+        dropped = gate(res, "base", ["cand"], missing="drop")
+    row = dropped.rows[0]
+    # Without the crashed runs, the candidate looks better than the baseline it copies.
+    assert row.comparison == paired_difference(res, "cand", "base")
+    assert row.comparison.difference.estimate > 0 and row.n_missing_runs > 0
+    assert "are not counted (missing='drop')" in render_gate(dropped)
+    with pytest.raises(SchemaError, match="short of the baseline's run count") as err:
+        gate(res, "base", ["cand"], missing="error")
+    assert exit_code_for(err.value) == EXIT_DATA_ERROR
+
+
+def test_equal_run_counts_add_nothing() -> None:
+    res = make_results(n_tasks=30, models=("cand", "base"), p=(0.6, 0.6), seed=4)
+    row = gate(res, "base", ["cand"]).rows[0]
+    assert row.n_missing_runs == 0 and row.comparison == paired_difference(res, "cand", "base")
+
+
 def test_candidate_only_tasks_are_dropped_and_counted() -> None:
     res = make_results(n_tasks=30, models=("cand", "base"), p=(0.6, 0.6), seed=2)
     extra = pd.DataFrame(
@@ -255,19 +312,23 @@ def test_candidate_only_tasks_are_dropped_and_counted() -> None:
 
 def test_status_column_says_whether_a_fail_survives_counting_ambiguous_runs_as_successes() -> None:
     # Synthetic: the candidate's crashed runs are recorded as infra_error rows with outcome 0,
-    # as the Inspect and Harbor readers write them.
+    # one per run, as the Inspect and Harbor readers write them.
     res = crash_results()
     frame = res.frame.assign(status="ok")
     base_tasks = set(frame.loc[frame["model"] == "base", "task"])
     cand_tasks = set(frame.loc[frame["model"] == "cand", "task"])
     crashed = pd.DataFrame(
-        [("cand", t, "0", 0.0, "infra_error") for t in sorted(base_tasks - cand_tasks)],
+        [
+            ("cand", t, run, 0.0, "infra_error")
+            for t in sorted(base_tasks - cand_tasks)
+            for run in ("0", "1", "2")
+        ],
         columns=["model", "task", "run", "outcome", "status"],
     )
     recorded = EvalResults.from_frame(pd.concat([frame, crashed], ignore_index=True))
     row = gate(recorded, "base", ["cand"]).rows[0]
-    assert row.n_missing == 0 and row.decision == "fail"
-    assert row.ambiguous_runs == 20 and row.holds_if_ambiguous_succeed is False
+    assert row.n_missing == 0 and row.n_missing_runs == 0 and row.decision == "fail"
+    assert row.ambiguous_runs == 60 and row.holds_if_ambiguous_succeed is False
     # A planted regression with a few ambiguous runs: the fail stands either way.
     real = make_results(n_tasks=60, models=("cand", "base"), p=(0.3, 0.7), seed=4).frame
     real = real.assign(status=np.where(np.arange(len(real)) % 50 == 0, "timeout", "ok"))

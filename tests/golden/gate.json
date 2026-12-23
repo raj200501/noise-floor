@@ -60,6 +60,7 @@
       "mde": 0.10372257386956484,
       "n_candidate_only": 0,
       "n_missing": 0,
+      "n_missing_runs": 0,
       "p_holm": 0.7449040991495997,
       "p_one_sided": 0.7449040991495997,
       "reason": "no regression supported (Holm-adjusted one-sided p 0.745 >= 0.025)"
@@ -93,6 +94,7 @@
       "mde": 0.11144208276385896,
       "n_candidate_only": 0,
       "n_missing": 0,
+      "n_missing_runs": 0,
       "p_holm": 3.914328033936055e-06,
       "p_one_sided": 1.9571640169680274e-06,
       "reason": "regression supported (Holm-adjusted one-sided p 3.91e-06 < 0.025)"

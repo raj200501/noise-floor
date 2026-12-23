@@ -18,13 +18,16 @@ only if every candidate does (an intersection-union test), so no adjustment is a
 true difference, a candidate shows non-inferiority with probability about ``power`` when ``m``
 equals its ``mde`` (below), and with less when ``m`` is smaller.
 
-Missing tasks. The reference task set is the baseline's. With ``missing="fail"`` (the
+Missing tasks and runs. The reference task set is the baseline's. With ``missing="fail"`` (the
 default), a baseline task the candidate has no rows for counts as a failure: the gate adds one
 row for it with outcome 0, status ``infra_error``, and status_reason ``missing``, as the
 Inspect and Harbor readers do for missing samples and trials. ``"drop"`` leaves such tasks out
 with a :class:`MissingTasksWarning` that gives their number, and ``"error"`` raises
 :class:`~evalstats.schema.SchemaError` naming them. Tasks only the candidate has are left out
-and counted.
+and counted. Runs follow the same rule: on a task both have, each run the candidate is short of
+the baseline's run count is a missing run. ``"fail"`` adds such a row for each, ``"drop"``
+keeps the candidate's rows as they are and warns, and ``"error"`` raises. So give both arms
+the same runs per task, and use ``"drop"`` when their run counts differ by design.
 
 What a pass says about size. A pass is not evidence that there is no regression. On a pass,
 :func:`render_gate` states the largest regression the candidate's interval allows (minus its
@@ -111,6 +114,8 @@ class GateRow:
     mode. ``mde`` is the regression the gate detects with the requested power (normal
     approximation; see the module docstring). ``n_missing`` counts the baseline's tasks the
     candidate has no rows for and ``n_candidate_only`` the tasks only the candidate has.
+    ``n_missing_runs`` counts the runs the candidate is short of the baseline's run count on
+    the tasks both have.
     ``ambiguous_runs`` counts the pair's ambiguous runs on the paired tasks, and
     ``holds_if_ambiguous_succeed`` says whether the decision stands when every ambiguous run
     counts as a success; both are ``None`` when neither the input nor the rows the gate added
@@ -128,6 +133,7 @@ class GateRow:
     n_candidate_only: int
     ambiguous_runs: int | None
     holds_if_ambiguous_succeed: bool | None
+    n_missing_runs: int = 0
 
     @property
     def failed(self) -> bool:
@@ -235,16 +241,24 @@ def gate(
     _check_models(results, baseline, names)
     frame = results.frame
     base_tasks = set(frame.loc[frame["model"] == baseline, "task"])
+    runs = frame.groupby(["model", "task"]).size()
     lacking: dict[str, list[str]] = {}
+    short: dict[str, dict[str, int]] = {}  # task -> runs the candidate is short of the baseline
     extra: dict[str, int] = {}
     for name in names:
         own = set(frame.loc[frame["model"] == name, "task"])
         lacking[name] = sorted(base_tasks - own)
         extra[name] = len(own - base_tasks)
+        short[name] = {
+            task: int(runs[(baseline, task)] - runs[(name, task)])
+            for task in sorted(base_tasks & own)
+            if runs[(name, task)] < runs[(baseline, task)]
+        }
     paired_tasks = {
         name: base_tasks if missing == "fail" else base_tasks - set(lacking[name]) for name in names
     }
     _apply_missing_policy(missing, lacking, len(base_tasks))
+    _apply_missing_run_policy(missing, short)
     # (candidate, paired tasks, cell, rule) for a failing cell of a method that is not refused
     flagged: list[tuple[str, int, str, dict[str, Any]]] = []
     for name in names:
@@ -262,19 +276,19 @@ def gate(
                 )
             flagged.append((name, n_paired, cell, rule))
     work = results.subset(models=[baseline, *names])
-    if missing == "fail" and any(lacking.values()):
+    if missing == "fail" and (any(lacking.values()) or any(short.values())):
+        missing_row = {OUTCOME: 0.0, status_col: MISSING_STATUS, "status_reason": MISSING_REASON}
         added = pd.DataFrame(
             [
-                {
-                    "model": name,
-                    "task": task,
-                    "run": "0",
-                    OUTCOME: 0.0,
-                    status_col: MISSING_STATUS,
-                    "status_reason": MISSING_REASON,
-                }
+                {"model": name, "task": task, "run": "0", **missing_row}
                 for name in names
                 for task in lacking[name]
+            ]
+            + [
+                {"model": name, "task": task, "run": run, **missing_row}
+                for name in names
+                for task, n in short[name].items()
+                for run in _new_run_ids(frame, name, task, n)
             ]
         )
         work = EvalResults.from_frame(pd.concat([work.frame, added], ignore_index=True))
@@ -308,6 +322,7 @@ def gate(
                 n_candidate_only=extra[name],
                 ambiguous_runs=None if counts is None else counts[i],
                 holds_if_ambiguous_succeed=None if holds is None else holds[i],
+                n_missing_runs=sum(short[name].values()),
             )
         )
     failed_any = any(decision.failed)
@@ -396,6 +411,40 @@ def _apply_missing_policy(missing: str, lacking: dict[str, list[str]], n_base: i
                 MissingTasksWarning,
                 stacklevel=3,
             )
+
+
+def _apply_missing_run_policy(missing: str, short: dict[str, dict[str, int]]) -> None:
+    gaps = {name: tasks for name, tasks in short.items() if tasks}
+    if missing == "error" and gaps:
+        parts = []
+        for name, tasks in gaps.items():
+            shown = ", ".join(list(tasks)[:10]) + (", ..." if len(tasks) > 10 else "")
+            parts.append(
+                f"{name!r} is short of the baseline's run count by {sum(tasks.values())} runs on "
+                f"{len(tasks)} tasks: {shown}"
+            )
+        raise SchemaError("; ".join(parts) + " (missing='error')")
+    if missing == "drop":
+        for name, tasks in gaps.items():
+            warnings.warn(
+                f"{name!r} is short of the baseline's run count by {sum(tasks.values())} runs on "
+                f"{len(tasks)} tasks; missing='drop' keeps its rows as they are, so a crashed "
+                "run that left no row does not count against it",
+                MissingTasksWarning,
+                stacklevel=3,
+            )
+
+
+def _new_run_ids(frame: pd.DataFrame, model: str, task: str, n: int) -> list[str]:
+    """``n`` run ids that ``model`` does not already use on ``task``, for added missing runs."""
+    used = set(frame.loc[(frame["model"] == model) & (frame["task"] == task), "run"].astype(str))
+    ids: list[str] = []
+    i = 0
+    while len(ids) < n:
+        if (run := f"missing-{i}") not in used:
+            ids.append(run)
+        i += 1
+    return ids
 
 
 def _failing_cells(method: str, n_tasks: int) -> list[tuple[str, dict[str, Any]]]:
@@ -575,6 +624,12 @@ def _details(result: GateResult, row: GateRow) -> list[str]:
         lines.append(
             f"{row.n_missing} of the baseline's {n_base} tasks have no rows for this candidate "
             f"and {fate} (missing={result.missing!r})"
+        )
+    if row.n_missing_runs:
+        fate = "count as failures" if result.missing == "fail" else "are not counted"
+        lines.append(
+            f"{row.n_missing_runs} runs this candidate is short of the baseline's run count, on "
+            f"tasks both have, {fate} (missing={result.missing!r})"
         )
     if row.n_candidate_only:
         lines.append(f"{row.n_candidate_only} tasks only this candidate has are left out")

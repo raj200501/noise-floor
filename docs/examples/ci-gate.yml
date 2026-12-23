@@ -12,18 +12,23 @@
 #    an API, or rate limits hit both arms alike.
 # 2. Runs `evalstats gate` on the results table: one row per model, task, and run, with the
 #    columns model, task, run, and outcome (plus status, if your harness records crashes and
-#    timeouts; `--from inspect` or `--from harbor` reads those harnesses' own output).
+#    timeouts). `--from inspect` or `--from harbor` reads those harnesses' own output, but
+#    names each entry by its model, so to gate two versions of one model, write the table.
 #
 # Exit codes: 0 pass; 3 fail, when the data support a regression (or, with --margin, do not
 # show non-inferiority within the margin); 1 unreadable or invalid data; 2 a usage error.
-# A baseline task with no rows for the candidate counts as a failure (--missing fail, the
-# default), so a crash cannot pass as a tie. A pass is not evidence of no regression: the
-# summary states the largest regression the interval allows, and the regression the gate
-# detects with 80% power, the default (an MDE, by the normal approximation); a smaller
+# A baseline task with no rows for the candidate, and each run the candidate is short of the
+# baseline's run count on a task, count as failures (--missing fail, the default), so a crash
+# cannot pass as a tie; give both arms the same runs per task. A pass is not evidence of no
+# regression: the summary states the largest regression the interval allows, and the regression
+# the gate detects with 80% power, the default (an MDE, by the normal approximation); a smaller
 # regression can pass.
 #
-# evalstats installs from git at a pinned commit; the name evalstats on PyPI belongs to an
-# unrelated project.
+# With no true change, about 1 run in 40 fails by chance (the one-sided level, 0.025, at the
+# default 95% level). Do not re-run a failed gate until it passes: that lets regressions through.
+#
+# evalstats installs from git at a pinned commit; `pip install evalstats` installs a different
+# project of the same name.
 
 name: eval-gate
 
@@ -51,7 +56,9 @@ jobs:
         # Replace with your harness. It writes runs.csv with one row per model, task, and run.
         run: <your-eval-command> --models main,candidate --interleave --out runs.csv
       - name: Gate
-        # Add --margin 0.02 to require non-inferiority within two points instead.
+        # To require non-inferiority within a margin M instead, add --margin M. Pick M no
+        # smaller than the MDE that `evalstats power runs.csv --a main --b candidate` reports
+        # for this task sample: with a smaller margin, most candidates that change nothing fail.
         run: >-
           evalstats gate runs.csv --baseline main --candidate candidate
           --summary-md "$GITHUB_STEP_SUMMARY"

@@ -1727,3 +1727,21 @@ are the contract readings behind the fixes:
    keeps D-015's shape (setup, `make ci`); only the step's name changes, and `make prepush` runs
    the same target on a fresh clone under Python 3.12 and 3.11 before every push (D-061).
 
+## D-065 2026-12-23 The gate counts missing runs, not only missing tasks (first-visit audit)
+1. The gate compared task sets only, so a crashed run that left no row inside a task the
+   candidate has went uncounted, and the README's "a crash cannot pass as a tie" overstated what
+   it checked (evals-engineer lens; reproduced on the synthetic demo fixture).
+2. The reference run count on each task is the baseline's, as its task set is the reference
+   task set. With `missing="fail"` (the default) the gate adds a row with outcome 0, status
+   `infra_error`, and status_reason `missing` for each run the candidate is short of it, as it
+   does for a missing task; `"drop"` keeps the candidate's rows and warns with
+   `MissingTasksWarning`; `"error"` raises. Runs the candidate has beyond the baseline's count
+   are kept. Designs whose arms differ in runs per task on purpose use `"drop"`, as the module
+   docstring says. `GateRow` gains `n_missing_runs` (default 0), which the JSON output carries.
+3. With equal run counts nothing changes (tested), and the gate is exploratory (D-055), so no
+   banked number and no preregistered analysis is affected; `src/evalstats/gate.py` is outside
+   the analysis-code pin.
+4. The same round labels synthetic rows in `compare`, `rank`, and `power` (text and JSON) and
+   in the examples that lacked a label (brief rule 4), as `score`, `plan`, `report`, and `gate`
+   already did.
+
