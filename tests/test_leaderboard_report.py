@@ -182,3 +182,88 @@ def test_stale_reports_list_what_a_write_would_change(tmp_path: Path) -> None:
     ]
     assert report.stale_reports(["epoch-swebench"], repo=tmp_path) == []
     assert {p.name: p.read_text() for p in paths[0].parent.iterdir()} == before  # unchanged
+
+
+def test_rank_width_prints_a_whole_number_without_decimals() -> None:
+    whole = results()
+    whole["sets"]["primary"]["q2"]["median_width"] = 35.0
+    assert "median width 35 ranks;" in report.render("tb2", whole, MANIFEST)
+    half = results()
+    half["sets"]["primary"]["q2"]["median_width"] = 20.5  # a median of an even count of widths
+    assert "median width 20.5 ranks;" in report.render("tb2", half, MANIFEST)
+    assert report._ranks(None) == "n/a" and report._ranks(3) == "3"
+
+
+FAILURES = [
+    {
+        "id": "Zz9",
+        "url": "https://example.org/Zz9.eval",
+        "error": "https://example.org/Zz9.eval: HTTP 403",
+    },
+    {"id": "abc", "error": "no log link"},
+]
+
+
+def test_excluded_rows_include_the_rows_whose_logs_were_not_fetched() -> None:
+    manifest = {**MANIFEST, "fetch_failures": FAILURES}
+    md = report.render("epoch-swebench", results(), manifest)
+    section = md[md.index("## Excluded entries") :]
+    assert "logs could not be fetched when the data were retrieved" in section
+    assert "- Zz9: https://example.org/Zz9.eval: HTTP 403.\n- abc: no log link.\n" in section
+    assert "- Entries analyzed: 3 (2 excluded; listed at the end); tasks used" in md
+    both = report.render(
+        "tb2", results(excluded_entries={"x": "removed by the maintainers"}), manifest
+    )
+    section = both[both.index("## Excluded entries") :]
+    assert section.index("- x: removed by the maintainers.") < section.index("- Zz9:")
+    assert "(3 excluded; listed at the end)" in both
+    plain = report.render("tb2", results(), {**MANIFEST, "fetch_failures": []})
+    assert "## Excluded entries" not in plain and "excluded; listed" not in plain
+    dotted = report.render("tb2", results(excluded_entries={"y": "ends with a period."}), MANIFEST)
+    assert "- y: ends with a period.\n" in dotted  # no doubled period
+
+
+def test_reading_guide_states_what_the_intervals_and_bounds_do_not_cover() -> None:
+    md = report.render("epoch-swebench", results(), MANIFEST)
+    guide = md[md.index("## Reading this report") : md.index("## Summary")]
+    for text in (
+        "Each pair's interval is per comparison and not adjusted for the other comparisons",
+        "only the rank intervals hold for all entries at once",
+        "treats each pairwise standard error as known",
+        "when entries are truly tied their joint coverage can fall below the nominal level",
+        "(DECISIONS.md, D-051)",
+        "The bounds assume nothing about how an ambiguous run would have scored",
+        "The interval around a pair's bounds has no coverage check of its own.",
+    ):
+        assert text in guide, text
+    assert "agent timeouts included" not in md  # the timeout note is the TB2 board's
+    tb2 = report.render("tb2", results(), MANIFEST)
+    guide = tb2[tb2.index("## Reading this report") : tb2.index("## Summary")]
+    assert "every timeout, agent timeouts included" in guide
+    assert "The board scores each of these trials by its recorded reward" in guide
+    assert "\u2014" not in tb2
+
+
+def test_policy_table_says_how_as_recorded_relates_to_the_entries_score() -> None:
+    same = results()
+    for b, s in zip(same["sets"]["primary"]["q3"]["entries"], SCORES, strict=True):
+        b["score_as_scored"] = s
+    md = report.render("tb2", same, MANIFEST)
+    assert (
+        "As recorded is the reference rule, the one the Entries table uses; the two agree at "
+        "three decimals for every entry." in md
+    )
+    epoch = results(policy="drop infra_error samples (prereg/0002)")
+    for b, s in zip(epoch["sets"]["primary"]["q3"]["entries"], (0.5, 0.4, 0.19), strict=True):
+        b["score_as_scored"] = s
+    md = report.render("epoch-swebench", epoch, MANIFEST)
+    assert (
+        "As recorded keeps every ambiguous run's recorded outcome, while the Entries table uses "
+        "the reference rule above; the two differ at three decimals for 1 of 3 entries." in md
+    )
+    assert md.index("As recorded keeps") < md.index("| Entry | As recorded |")
+
+
+def test_reports_use_american_spelling() -> None:
+    md = report.render("tb2", results(), MANIFEST)
+    assert "gap between neighboring entries" in md and "neighbour" not in md
