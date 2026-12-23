@@ -6,6 +6,7 @@ import json
 import math
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -27,6 +28,13 @@ def load(name: str) -> ModuleType:
 
 ship_check = load("ship_check")
 CHECKS = {check.name: check for check in ship_check.DERIVED_CHECKS}
+BOUNDS = "artifacts/e3/bounds.json"
+CROSSCHECK = "artifacts/e0/crosscheck.json"
+# The boards whose results.json the E2 recompute compares (and whose bounds entries it recomputes).
+BOARDS = [p.split("/")[2] for p in CHECKS["E2 results and E3 bounds"].covers if p != BOUNDS]
+# What each check that compares a file only in part does, as G10's failures say it.
+BOUNDS_WHY = ship_check.PARTLY_COMPARED[BOUNDS][1]
+CROSSCHECK_WHY = ship_check.PARTLY_COMPARED[CROSSCHECK][1]
 CROSSCHECK_PASS = (
     "E0-CROSSCHECK: PASS 22 checks within tolerance and within 1e-06 of "
     "artifacts/e0/crosscheck.json; 4 claims on it unchanged"
@@ -73,15 +81,37 @@ def _g6_source() -> dict[str, Any]:
     return {"prereg": "p", "nominal": 0.95, "failed_fits": 0, "datasets": rows}
 
 
+def _bounds(*extra: Any) -> dict[str, Any]:
+    """Synthetic E3 bounds: the given entries first (as merge_bounds orders other sources), then
+    one entry per board."""
+    boards = [{"source": b, "analysis_set": "primary", "n_robust": 0} for b in BOARDS]
+    return {"prereg": "p", "confirmatory": True, "entries": [*extra, *boards]}
+
+
+def _crosscheck(**keys: Any) -> dict[str, Any]:
+    """Synthetic cross-checks with the top-level keys e0_crosscheck writes, updated by ``keys``."""
+    out = {"generator": "python -m noisefloor.e0_crosscheck", "python": "3.12.3", "checks": []}
+    return {**out, **keys}
+
+
 def _root(tmp_path: Path, claims: list[dict[str, Any]], readme: str = "# Doc\n") -> Path:
-    """The files g10 reads itself: the two documents, the Makefile rules, and the registry."""
+    """The files g10 reads itself: the two documents, the Makefile rules, the registry, and the
+    two files that a derived check compares only in part."""
     _write(tmp_path / "README.md", readme)
     _write(tmp_path / "docs" / "REPORT.md", "# Report\n")
     rules = "\ttool README.md docs/REPORT.md\n\n"
     _write(tmp_path / "Makefile", f"claimcheck:\n{rules}freshness:\n{rules}")
     registry = {"schema": "noise-floor/claims/1", "claims": claims}
     _write(tmp_path / "artifacts" / "claims.json", json.dumps(registry))
+    _write(tmp_path / BOUNDS, json.dumps(_bounds()))
+    _write(tmp_path / CROSSCHECK, json.dumps(_crosscheck()))
     return tmp_path
+
+
+def _pin(monkeypatch: pytest.MonkeyPatch, path: str, file: Path) -> None:
+    """Pin a synthetic primary record as PRIMARY_RECORDS pins the real ones."""
+    record = ship_check.PrimaryRecord(_sha(file), "a synthetic fetch record")
+    monkeypatch.setitem(ship_check.PRIMARY_RECORDS, path, record)
 
 
 def _ctx(root: Path) -> Any:
@@ -127,6 +157,7 @@ def test_g10_runs_every_derived_check_and_accounts_for_every_cited_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifest = _write(tmp_path / "artifacts/e2/tb2/manifest.json", "{}\n")
+    _pin(monkeypatch, "artifacts/e2/tb2/manifest.json", manifest)
     claims = [
         _claim("a", "artifacts/e2/noise_floor.json"),
         _claim("b", "artifacts/e3/bounds.json"),
@@ -235,7 +266,9 @@ def test_g10_fails_on_a_primary_record_that_a_claim_does_not_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = "artifacts/e2/epoch-swebench/manifest.json"
-    digest = _sha(_write(tmp_path / path, '{"fetch_failures": []}\n'))
+    record = _write(tmp_path / path, '{"fetch_failures": []}\n')
+    _pin(monkeypatch, path, record)
+    digest = _sha(record)
     root = _root(tmp_path, [_claim("a", path, digest), _claim("b", path, "1" * 64)])
     assert _fails(monkeypatch, root) == (
         f"{path} (claim a): a primary record that is not pinned (every claim on it must carry "
@@ -249,6 +282,121 @@ def test_g10_fails_on_a_primary_record_that_a_claim_does_not_pin(
     # Shown by a from= block alone, no claim pins it.
     root = _root(tmp_path, [], readme=f"# Doc\n\n```text from={path}\n{{}}\n```\n")
     assert _fails(monkeypatch, root).startswith(f"{path} (README.md:3): a primary record")
+
+
+def test_g10_fails_on_a_primary_record_changed_since_its_pin_though_claims_carry_its_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # tools/freshness.py --regenerate rewrites the claims' hashes after a hand edit, so the
+    # claims' pins alone would accept one; PRIMARY_RECORDS' pin is rewritten by no tool.
+    path = "artifacts/e2/tb2/manifest.json"
+    _pin(monkeypatch, path, _write(tmp_path / path, '{"submissions": 75}\n'))
+    edited = _write(tmp_path / path, '{"submissions": 76}\n')  # synthetic values
+    root = _root(tmp_path, [_claim("a", path, _sha(edited))])
+    assert _fails(monkeypatch, root) == (
+        f"{path} (claim a): a primary record whose sha256 differs from its pin in "
+        "PRIMARY_RECORDS (nothing re-derives it, so a changed record needs a new pin there)"
+    )
+    (tmp_path / path).unlink()
+    assert _fails(monkeypatch, root) == f"{path} (claim a): a primary record that is missing"
+
+
+# Two derived checks compare a file only in part: they recompute some of it and hold the rest to
+# the banked file, so G10 counts the file as compared only when that rest holds nothing.
+
+
+def test_g10_fails_on_a_bounds_entry_that_no_check_recomputes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The construction that showed the gap: an entry from another source, first as merge_bounds
+    # orders them, read by a claim. reanalysis --verify printed PASS, as it copies such an entry
+    # into the file it compares with (synthetic values).
+    hand = {"source": "hand-typed", "analysis_set": "primary", "n_robust": 77}
+    root = _root(tmp_path, [_claim("e3.handtyped.robust", BOUNDS)])
+    _write(root / BOUNDS, json.dumps(_bounds(hand)))
+    assert _fails(monkeypatch, root) == (
+        f'{BOUNDS}: no check recomputes /entries/0 (source "hand-typed") ({BOUNDS_WHY})'
+    )
+    # With no claim on the file too, and for an entry that is not an object or names no source.
+    root = _root(tmp_path, [])
+    _write(root / BOUNDS, json.dumps(_bounds(hand, 77, {"n_robust": 77})))
+    assert _fails(monkeypatch, root) == (
+        f'{BOUNDS}: no check recomputes /entries/0 (source "hand-typed"), /entries/1 (not an '
+        f"object), /entries/2 (source null) ({BOUNDS_WHY})"
+    )
+    # An entry counts only for a board whose results.json this run compared.
+    _write(root / BOUNDS, json.dumps(_bounds()))
+    e2_check = CHECKS["E2 results and E3 bounds"]
+    one_board = replace(e2_check, covers=(f"artifacts/e2/{BOARDS[0]}/results.json", BOUNDS))
+    narrowed = tuple(one_board if c is e2_check else c for c in ship_check.DERIVED_CHECKS)
+    monkeypatch.setattr(ship_check, "DERIVED_CHECKS", narrowed)
+    assert _fails(monkeypatch, root) == (
+        f'{BOUNDS}: no check recomputes /entries/1 (source "{BOARDS[1]}") ({BOUNDS_WHY})'
+    )
+
+
+def test_g10_passes_on_the_boards_bounds_entries_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path, [_claim("e3.x", BOUNDS)])
+    evidence, _ = _g10(monkeypatch, root)
+    assert evidence.endswith(
+        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+    )
+
+
+def test_g10_fails_on_a_crosscheck_key_that_no_check_recomputes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # e0_crosscheck --check derives the claims on the file from the fresh rows and the bank's
+    # other top-level keys, so a hand-typed key would be compared with itself (synthetic value).
+    root = _root(tmp_path, [_claim("e0.cc.max", CROSSCHECK)])
+    _write(root / CROSSCHECK, json.dumps(_crosscheck(max_abs_diff=7.7e-7)))
+    assert _fails(monkeypatch, root) == (
+        f"{CROSSCHECK}: no check recomputes /max_abs_diff ({CROSSCHECK_WHY})"
+    )
+    # generator and python must be what the tool writes, not numbers put there.
+    _write(root / CROSSCHECK, json.dumps(_crosscheck(generator="x", python=0.022)))
+    assert _fails(monkeypatch, root) == (
+        f"{CROSSCHECK}: no check recomputes /generator, /python ({CROSSCHECK_WHY})"
+    )
+    for python in ("77", "3.12.3,77", "3.12"):
+        _write(root / CROSSCHECK, json.dumps(_crosscheck(python=python)))
+        assert _fails(monkeypatch, root).startswith(f"{CROSSCHECK}: no check recomputes /python")
+    _write(root / CROSSCHECK, json.dumps(_crosscheck(python="3.13.0rc1")))
+    evidence, _ = _g10(monkeypatch, root)
+    assert evidence.endswith(
+        "1 cited artifacts: 1 compared by 6 derived checks, 0 recounted by G5, 0 pinned"
+    )
+
+
+def test_the_partly_compared_rules_hold_what_the_tools_copy_from_the_bank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from noisefloor import e0_crosscheck
+    from noisefloor.reanalysis import e2
+
+    # merge_bounds, which reanalysis --verify compares the bounds file with, copies an entry
+    # from any source but the boards unchanged; the rule names exactly that entry.
+    hand = {"source": "hand-typed", "n_robust": 77}
+    fresh = {b: {"sets": {"primary": {"q3": {"n_robust": 0}}}} for b in e2.BOARDS}
+    merged = e2.merge_bounds({"entries": [hand]}, fresh)
+    assert merged["entries"][0] == hand
+    compared = {f"artifacts/e2/{b}/results.json": "E2" for b in e2.BOARDS}
+    assert ship_check.bounds_held(merged, compared) == ['/entries/0 (source "hand-typed")']
+    assert ship_check.bounds_held(e2.merge_bounds({}, fresh), compared) == []
+    # e0_crosscheck writes generator and python beside checks, which the rule accepts.
+    monkeypatch.setattr(e0_crosscheck, "OUT", tmp_path / "crosscheck.json")
+    monkeypatch.setattr(e0_crosscheck, "STATSMODELS_ERROR", None)
+    monkeypatch.setattr(e0_crosscheck, "library_checks", lambda: [])
+    monkeypatch.setattr(e0_crosscheck, "glmm_checks", lambda: [])
+    assert e0_crosscheck.main([]) == 0
+    written = json.loads((tmp_path / "crosscheck.json").read_text())
+    assert sorted(written) == ["checks", "generator", "python"]
+    assert ship_check.crosscheck_held(written, {}) == []
+    assert set(ship_check.PARTLY_COMPARED) == {BOUNDS, CROSSCHECK}
+    for path in ship_check.PARTLY_COMPARED:
+        assert any(path in c.covers for c in ship_check.DERIVED_CHECKS)
 
 
 def test_g10_counts_the_files_that_from_blocks_show(
@@ -355,7 +503,12 @@ def test_every_artifact_cited_today_is_accounted_for_and_the_primary_records_are
     assert set(how) == set(ship_check.cited_artifacts(REPO, claims))
     assert how["artifacts/e0/coverage.json"] == "G5"
     assert {p for p, v in how.items() if v == "primary record"} == set(ship_check.PRIMARY_RECORDS)
+    for path, record in ship_check.PRIMARY_RECORDS.items():
+        assert _sha(REPO / path) == record.sha256, path
     assert how["artifacts/e0/crosscheck.json"] == "E0 cross-checks"  # wired in by this change
+    # Each file a check compares only in part holds nothing beyond what the check recomputes.
+    for path, (held, _) in ship_check.PARTLY_COMPARED.items():
+        assert held(json.loads((REPO / path).read_text()), covered) == [], path
 
 
 # G5 re-derives the coverage artifact of every frozen E0 grid from raw lines, which is what lets

@@ -265,7 +265,8 @@ class DerivedCheck:
     ``covers`` lists the files it can rebuild and compare. A run compared them only if a line of
     its stdout matches ``passed`` in full; when that pattern has a ``files`` group, the line
     names the files compared (separated by ``", "``) and only those count. A run that printed
-    SKIPPED or "nothing banked yet" compared nothing (review B4).
+    SKIPPED or "nothing banked yet" compared nothing (review B4). A file that the command
+    compares only in part is listed in :data:`PARTLY_COMPARED` too.
     """
 
     name: str
@@ -337,16 +338,99 @@ DERIVED_CHECKS = (
     ),
 )
 SKIPPED_RE = re.compile(r"\bSKIPPED\b")
-# Primary records that claims may cite though nothing can re-derive them, each with the reason.
-# Every claim on one must carry the file's sha256, its pin in artifacts/claims.json (review B4).
-PRIMARY_RECORDS = {
-    "artifacts/e2/tb2/manifest.json": (
-        "the fetch record of the Terminal-Bench 2.0 snapshot (the submissions fetched and the "
-        "hashes of their files), written once from a raw fetch that is not committed"
+BOARD_RESULTS_RE = re.compile(r"artifacts/e2/([^/]+)/results\.json")
+CROSSCHECK_GENERATOR = "python -m noisefloor.e0_crosscheck"
+PYTHON_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?\+?")  # sys.version's first word
+
+
+def bounds_held(data: Any, compared: dict[str, str]) -> list[str]:
+    """Each entry of artifacts/e3/bounds.json that ``reanalysis --verify`` held to the bank.
+
+    It recomputes the entry of each board it verifies from that board's recomputed results, then
+    compares the whole file with what ``noisefloor.reanalysis.e2.merge_bounds`` makes of it,
+    which copies every other entry from the banked file, so such an entry is compared with
+    itself. An entry counts as recomputed only if it is an object whose ``source`` is a board
+    whose results.json this run compared (a key of ``compared``).
+    """
+    boards = {m.group(1) for path in compared if (m := BOARD_RESULTS_RE.fullmatch(path))}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return ["/entries (not a list)"]
+    held = []
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            held.append(f"/entries/{i} (not an object)")
+        elif not (isinstance(entry.get("source"), str) and entry["source"] in boards):
+            held.append(f"/entries/{i} (source {json.dumps(entry.get('source'))})")
+    return held
+
+
+def crosscheck_held(data: Any, compared: dict[str, str]) -> list[str]:
+    """Each top-level key of artifacts/e0/crosscheck.json that ``e0_crosscheck --check`` held.
+
+    It reruns every check and compares each row of ``checks`` with the bank, and it derives the
+    claims on the file from the fresh rows with every other top-level key copied from the banked
+    file, so such a key is compared with itself. Beside ``checks`` the tool writes only
+    provenance: ``generator`` (its command) and ``python`` (the version it ran under). Any other
+    key counts as held, and so does either of those two holding anything else.
+    """
+    if not isinstance(data, dict):
+        return ["/ (not an object)"]
+    held = []
+    for key in sorted(data):
+        value = data[key]
+        if key == "checks" or (key == "generator" and value == CROSSCHECK_GENERATOR):
+            continue
+        if key == "python" and isinstance(value, str) and PYTHON_VERSION_RE.fullmatch(value):
+            continue
+        held.append("/" + key.replace("~", "~0").replace("/", "~1"))  # a JSON pointer
+    return held
+
+
+# Files that a derived check compares only in part: it recomputes some of the file and holds the
+# rest to the banked file, so that rest is compared with itself. Each maps to a function naming
+# what of the file's data was held (given the files this run compared) and to what the check
+# does. G10 counts such a file as compared only when its function names nothing (review B4).
+PARTLY_COMPARED: dict[str, tuple[Callable[[Any, dict[str, str]], list[str]], str]] = {
+    "artifacts/e3/bounds.json": (
+        bounds_held,
+        "python -m noisefloor.reanalysis --verify recomputes the entry of each board it verifies "
+        "and copies every other entry from the bank",
     ),
-    "artifacts/e2/epoch-swebench/manifest.json": (
+    "artifacts/e0/crosscheck.json": (
+        crosscheck_held,
+        "python -m noisefloor.e0_crosscheck --check recomputes the rows of checks and copies the "
+        "other top-level keys from the bank; the tool writes only generator and python beside "
+        "them",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class PrimaryRecord:
+    """A file that claims may cite though nothing can re-derive it, and why (G10; review B4).
+
+    ``sha256`` pins the file as it was written. No tool rewrites this pin, unlike the claims'
+    hashes, which ``tools/freshness.py --regenerate`` rewrites, so a changed record fails G10
+    until its pin here is changed too, in a commit that a reviewer sees.
+    """
+
+    sha256: str
+    reason: str
+
+
+# Primary records that claims may cite though nothing can re-derive them. Every claim on one
+# must also carry the file's sha256, its pin in artifacts/claims.json (review B4).
+PRIMARY_RECORDS = {
+    "artifacts/e2/tb2/manifest.json": PrimaryRecord(
+        "1dd41de8e8bcab05c4db466ecde7bd263ea1f1f069c9eef57588621c77d0283f",
+        "the fetch record of the Terminal-Bench 2.0 snapshot (the submissions fetched and the "
+        "hashes of their files), written once from a raw fetch that is not committed",
+    ),
+    "artifacts/e2/epoch-swebench/manifest.json": PrimaryRecord(
+        "f02cf8e7eb57a3f943dea2154f664daa4e09c473b78db2eba0d5afc7b705e9d7",
         "the fetch record of the SWE-bench Verified snapshot (the logs that could not be "
-        "downloaded), written once from a raw fetch that is not committed"
+        "downloaded), written once from a raw fetch that is not committed",
     ),
 }
 CLAIMS_FILE = "artifacts/claims.json"
@@ -1620,13 +1704,15 @@ def claim_sources(ctx: Ctx, compared: dict[str, str]) -> tuple[list[str], dict[s
     """How each cited artifact (:func:`cited_artifacts`) is accounted for, and which are not.
 
     Each must be (a) compared in this run by a derived check (``compared`` maps a file to the
-    check that compared it); (b) the coverage artifact of a frozen E0 grid (:func:`e0_grids`),
-    which G5 checks against raw data: it recounts each cell's covered count from
-    artifacts/e0/raw/<cell>.jsonl and holds its method, interval type, nominal level, and
-    replicates to the frozen grid (a claim on another field, such as a cell's params, is held
-    only as far as G5 holds that field); or (c) a primary record of :data:`PRIMARY_RECORDS` that
-    every claim on it pins with the file's sha256. Returns the problems, one per artifact that
-    is none of these (review B4), and how each other one is accounted for.
+    check that compared it; g10 has held a file of :data:`PARTLY_COMPARED` to its rule); (b) the
+    coverage artifact of a frozen E0 grid (:func:`e0_grids`), which G5 checks against raw data:
+    it recounts each cell's covered count from artifacts/e0/raw/<cell>.jsonl, holds its method,
+    interval type, and nominal level to the frozen grid, and requires at least the frozen grid's
+    replicates (and the 500/2000 floor), with a raw line for each counted index (a claim on
+    another field, such as a cell's params, is held only as far as G5 holds that field); or (c)
+    a primary record of :data:`PRIMARY_RECORDS` whose sha256 is the one pinned there and that
+    every claim on it pins with the same sha256. Returns the problems, one per artifact that is
+    none of these (review B4), and how each other one is accounted for.
     """
     claims = load_json(rel(ctx, CLAIMS_FILE)).get("claims")
     need(isinstance(claims, list), f"{CLAIMS_FILE} has no claims list")
@@ -1650,7 +1736,16 @@ def claim_sources(ctx: Ctx, compared: dict[str, str]) -> tuple[list[str], dict[s
                 for c in claims
                 if isinstance(c, dict) and _cited_key(c.get("artifact")) == path
             }
-            if rel(ctx, path).is_file() and pins == {sha256_file(rel(ctx, path))}:
+            record = rel(ctx, path)
+            if not record.is_file():
+                problems.append(f"{path} ({where}): a primary record that is missing")
+            elif sha256_file(record) != PRIMARY_RECORDS[path].sha256:
+                problems.append(
+                    f"{path} ({where}): a primary record whose sha256 differs from its pin in "
+                    "PRIMARY_RECORDS (nothing re-derives it, so a changed record needs a new pin "
+                    "there)"
+                )
+            elif pins == {PRIMARY_RECORDS[path].sha256}:
                 how[path] = "primary record"
             else:
                 problems.append(
@@ -1696,6 +1791,12 @@ def g10(ctx: Ctx) -> str:
         if skipped:
             raise GateError(f"{check.name} compared nothing: {skipped[0]}")
         compared.update(dict.fromkeys(check.compared(res3.stdout), check.name))
+    # A check that compares a file only in part holds the rest of it to the bank, so the file
+    # counts as compared only if that rest holds nothing (review B4).
+    for path, (held_by, why) in PARTLY_COMPARED.items():
+        if path in compared:
+            held = held_by(load_json(rel(ctx, path)), compared)
+            need(not held, f"{path}: no check recomputes {', '.join(held)} ({why})")
     # Every file that numbers in the documents come from was re-derived in this run, or is a
     # primary record pinned by its hash (review B4).
     problems, how = claim_sources(ctx, compared)

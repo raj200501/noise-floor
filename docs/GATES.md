@@ -192,30 +192,48 @@ two validation summaries and their text tables, `artifacts/e0/summary-0005.json`
 `artifacts/g6/summary.json` and `.txt`; an output whose source is not banked fails it, and its
 PASS line names the files it compared); `python -m noisefloor.e0_validity --check` (D-059:
 `src/evalstats/data/validity.json`, the library's warnings, and `artifacts/headline_cells.json`);
-`python -m noisefloor.e0_crosscheck --check` (`artifacts/e0/crosscheck.json`); and
-`python -m noisefloor.reanalysis --verify` (each board's `results.json` and
-`artifacts/e3/bounds.json`, recomputed from the pinned snapshots; G8's full mode runs it too).
+`python -m noisefloor.e0_crosscheck --check` (the rows of `checks` in
+`artifacts/e0/crosscheck.json`); and `python -m noisefloor.reanalysis --verify` (each board's
+`results.json`, recomputed from the pinned snapshots, and the boards' entries of
+`artifacts/e3/bounds.json`, recomputed from those results; G8's full mode runs it too).
+
+Two of these compare a file only in part (`PARTLY_COMPARED`): they recompute some of it and hold
+the rest to the banked file, so that rest is compared with itself. G10 counts such a file as
+compared only when that rest holds nothing; otherwise it fails, naming what no check recomputes:
+- `reanalysis --verify` recomputes the entry of each board it verifies and copies every other
+  entry of `artifacts/e3/bounds.json` from the bank (`merge_bounds`), so an entry from any other
+  source fails G10, as does an entry that is not an object, or one from a board whose
+  `results.json` the run did not compare (E3 on E1 goes to its own file,
+  `artifacts/e1/e3_bounds.json`, which G8 reads);
+- `e0_crosscheck --check` compares each row of `checks` with a fresh run and derives the claims
+  on the file from the fresh rows with the other top-level keys copied from the bank, so a
+  top-level key other than `checks`, `generator` (the tool's command), and `python` (the Python
+  version it ran under) fails G10, as does either of those two holding anything else.
 
 Claim sources (review B4): every file that numbers in the documents come from, that is the
 `artifact` of each entry of `artifacts/claims.json` and the file of each `from=artifacts/<file>`
 block in README.md or docs/REPORT.md, is accounted for in one of three ways:
 - a derived check above compared it in this run: the check printed its PASS line, which for
   `tools/validity_summary.py` must name the file (a check that printed "nothing banked yet"
-  compared nothing);
+  compared nothing), and a file it compares only in part held nothing else;
 - it is the coverage artifact of a frozen E0 grid (`e0_grids`), which G5 checks against raw
-  data: it recounts each cell's covered count from its raw lines and holds its method, interval
-  type, nominal level, and replicates to the frozen grid (SHIP-CHECK passes only if G5 does). A
-  claim on another field of it, such as a cell's params, is held only as far as G5 holds that
-  field;
-- it is a primary record that nothing can re-derive, listed with its reason in `PRIMARY_RECORDS`
-  (the two E2 fetch manifests, written once from raw fetches that are not committed), and every
-  claim on it carries the file's sha256 as its `artifact_sha256`.
+  data: it recounts each cell's covered count from its raw lines, holds its method, interval
+  type, and nominal level to the frozen grid, and requires at least the frozen grid's replicates
+  (and the 500/2000 floor), with a raw line for each counted index (SHIP-CHECK passes only if G5
+  does). A claim on another field of it, such as a cell's params, is held only as far as G5
+  holds that field;
+- it is a primary record that nothing can re-derive, listed in `PRIMARY_RECORDS` with its reason
+  and its sha256 (the two E2 fetch manifests, written once from raw fetches that are not
+  committed). The file's sha256 must equal that pin, which no tool rewrites (the claims' hashes
+  are rewritten by `tools/freshness.py --regenerate`), so a changed record needs a new pin in
+  `tools/ship_check.py`; and every claim on it carries the same sha256 as its `artifact_sha256`.
 
 A cited file with none of these fails G10, which names it and where it is cited, so a newly
 claimed artifact needs an entry first. tests/test_claim_sources.py shows that G10 runs every
-derived check and reads the line its tool prints, and that G5 recounts the artifact of every grid
-`e0_grids` lists. The leaderboard reports, which no claim cites, are checked by `make reproduce`
-and by G1's tests (D-040).
+derived check and reads the line its tool prints, that the rules for the two partial comparisons
+accept what the tools write and name what they copy from the bank, and that G5 recounts the
+artifact of every grid `e0_grids` lists. The leaderboard reports, which no claim cites, are
+checked by `make reproduce` and by G1's tests (D-040).
 
 ## G11 Preregistration integrity
 At least one `prereg/NNNN-*.md`; each touched by exactly one commit; every artifact JSON with a
