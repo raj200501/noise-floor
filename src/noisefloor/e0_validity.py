@@ -70,6 +70,25 @@ NO_REMEDY = "not to rely on the nominal level"
 # It is kept as committed, so that part 1 alone regenerates the same file (D-054 item 1).
 PART1_RESAMPLING = frozenset({"bootstrap", "bca"})
 PART1_TEXT = "method='cluster_t'"
+# Runs per task on each side of a local-arm contrast (noisefloor.recovery.local_intervals, by
+# the kind its component names): a harness contrast compares harness level 1 with level 0 within
+# one model, an hdiff compares the four groups of two models at two harness levels, and a pair
+# compares two models on harness level 0 runs only. Prereg 0005's local-arm datasets have the
+# GLMM cells' shape, the 16 runs of the half fraction per model and task ("Local-arm cells"),
+# and the half fraction is balanced on harness, half of its runs at each level
+# (recovery.half_fraction_blocks and recovery.simulate), so each side holds half of the runs per
+# task and model. A score interval uses all of them.
+LOCAL_SIDES = {
+    "harness": "{half} runs per task at each harness level of one model",
+    "hdiff": "{half} runs per task at each harness level of each model",
+    "pair": "{half} harness level 0 runs per task and model",
+}
+# Planted fixed effects that the E0 simulators (noisefloor.e0) add to a cell's intercept: a
+# model's or side's effect, and the within-tier timeout shift (besides these, ``effects`` holds
+# one effect per model). Where one is not zero, or the cell is a grouped cell (its models'
+# effects and the factor, day, and block effects of prereg 0005's recovery-config), the note
+# calls the intercept a reference intercept: it is then not every simulated run's own.
+OFFSETS = ("effect", "effect_a", "effect_b", "split_shift")
 HEADLINE_SOURCES = {
     "e2 score intervals (tb2)": "S-tb2-t",
     "e2 score intervals (epoch-swebench)": "S-ep-t",
@@ -124,11 +143,31 @@ def siblings(
     )
 
 
+def _adds_effects(params: Mapping[str, Any]) -> bool:
+    """Whether the cell's simulator adds planted effects to its intercept (:data:`OFFSETS`)."""
+    if "group" in params:
+        return True
+    values = [*(params.get(name, 0.0) for name in OFFSETS), *params.get("effects", [])]
+    return any(float(value) != 0.0 for value in values)
+
+
+def _group_runs(params: Mapping[str, Any], runs: int) -> str:
+    """A grouped cell's runs per task, as its interval uses them (:data:`LOCAL_SIDES`)."""
+    kind = str(params.get("component", "")).split(":", 1)[0]
+    if params.get("analysis") == "local" and kind in LOCAL_SIDES:
+        return LOCAL_SIDES[kind].format(half=runs // 2)
+    return f"{runs} runs per task and model"
+
+
 def design_note(cell: Mapping[str, Any], defaults: Mapping[str, Any] | None = None) -> str:
     """The cell's runs per task and logit intercept, as far as its parameters give them.
 
     A cell of a simulation group carries only its overrides; ``defaults`` holds its
     group's runs per task and model and its planted intercept (:func:`amendment_designs`).
+    A local-arm contrast counts the runs on each side of its interval (:data:`LOCAL_SIDES`).
+    The note calls the intercept a reference intercept where the simulator adds planted effects
+    to it (:data:`OFFSETS`); otherwise every simulated run's logit is that intercept plus the
+    run's random effects.
     """
     params = cell["params"]
     base = defaults or {}
@@ -144,9 +183,10 @@ def design_note(cell: Mapping[str, Any], defaults: Mapping[str, Any] | None = No
             text += " on each side"
         parts.append(text)
     elif "runs" in base:
-        parts.append(f"{int(base['runs'])} runs per task and model")
+        parts.append(_group_runs(params, int(base["runs"])))
     if intercept is not None:
-        parts.append(f"logit intercept {float(intercept):g}")
+        word = "reference logit intercept" if _adds_effects(params) else "logit intercept"
+        parts.append(f"{word} {float(intercept):g}")
     return ", ".join(parts)
 
 

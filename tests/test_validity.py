@@ -341,14 +341,17 @@ def test_a_failing_cell_names_a_method_that_passed_at_its_design(
 def test_paired_wilson_and_bound_cells_name_their_own_alternatives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """mover_wilson and imbens_manski cells never fall back to 'another method' (CODE-05)."""
+    """mover_wilson and imbens_manski cells never fall back to 'another method' (CODE-05).
+
+    The paired cells add an effect to their first side, so their intercept is a reference level;
+    the bound cell's model sits at its own intercept."""
     ids = ("P-c-w-i45-e04", "P-cl-w-im30-e60", "B-e1-any-a04")
     cells = _cells(*ids, failing=set(ids))
     assert _alternatives(cells) == {
         "P-c-w-i45-e04": "not to rely on the nominal level "
-        f"({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 4.5)",
+        f"({NO_ALTERNATIVE}: 1 run per task on each side, reference logit intercept 4.5)",
         "P-cl-w-im30-e60": "not to rely on the nominal level "
-        f"({NO_ALTERNATIVE}: 1 run per task against 4, logit intercept -3)",
+        f"({NO_ALTERNATIVE}: 1 run per task against 4, reference logit intercept -3)",
         "B-e1-any-a04": "more tasks, or read the bounds without their interval "
         f"({NO_ALTERNATIVE}: 16 runs per task, logit intercept 0)",
     }
@@ -360,11 +363,11 @@ def test_paired_wilson_and_bound_cells_name_their_own_alternatives(
     t = {**wilson, "cell": "P-c-t-made-up", "interval_type": "cluster_t", "covered": 1600}
     assert _alternatives([t, wilson]) == {
         "P-c-t-made-up": "method='mover_wilson' (E0 cell P-c-w-i45-e04 passed at this design: "
-        "1 run per task on each side, logit intercept 4.5)"
+        "1 run per task on each side, reference logit intercept 4.5)"
     }
     assert _alternatives([t]) == {
         "P-c-t-made-up": "more tasks "
-        f"({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 4.5)"
+        f"({NO_ALTERNATIVE}: 1 run per task on each side, reference logit intercept 4.5)"
     }
 
 
@@ -374,19 +377,36 @@ def test_grouped_cells_take_runs_and_intercept_from_their_recovery_config(
     designs = e0_validity.amendment_designs({"amendments": [P5]})
     assert designs["G-e1-task"] == designs["L-lo2-score-m0"] == {"runs": 16, "intercept": 0.0}
     assert "S-c-w-i45" not in designs and e0_validity.amendment_designs({}) == {}
-    ids = ("L-lo2-score-m0", "L-mid-pair-m0-m1", "L-lo-hdiff-m0-m1", "G-e1-day", "M-e1-T20-k1")
+    ids = (
+        "L-lo2-score-m0",
+        "L-hi-harness-m2",
+        "L-lo-hdiff-m0-m1",
+        "L-mid-pair-m0-m1",
+        "G-e1-day",
+        "M-e1-T20-k1",
+    )
     cells = _cells(*ids, failing=set(ids))
-    grouped = "16 runs per task and model, logit intercept"
+    # The grouped cells add their models' effects and the factor, day, and block effects to the
+    # planted intercept, so it is a reference level.
+    grouped = "16 runs per task and model, reference logit intercept"
     assert _alternatives(cells, designs) == {
         "L-lo2-score-m0": f"more tasks ({NO_ALTERNATIVE}: {grouped} -3)",
-        "L-mid-pair-m0-m1": f"more tasks ({NO_ALTERNATIVE}: {grouped} 0)",
-        "L-lo-hdiff-m0-m1": f"more tasks ({NO_ALTERNATIVE}: {grouped} -1.5)",
+        # The local arm's contrasts use one harness level's runs on each side, half of each
+        # model's 16 runs per task (test_local_arm_notes_count_the_runs_each_side_uses).
+        "L-hi-harness-m2": f"more tasks ({NO_ALTERNATIVE}: 8 runs per task at each harness "
+        "level of one model, reference logit intercept 1.5)",
+        "L-lo-hdiff-m0-m1": f"more tasks ({NO_ALTERNATIVE}: 8 runs per task at each harness "
+        "level of each model, reference logit intercept -1.5)",
+        "L-mid-pair-m0-m1": f"more tasks ({NO_ALTERNATIVE}: 8 harness level 0 runs per task "
+        "and model, reference logit intercept 0)",
         "G-e1-day": f"not to rely on the nominal level ({NO_ALTERNATIVE}: {grouped} 0)",
         "M-e1-T20-k1": f"not to rely on the nominal level ({NO_ALTERNATIVE}: {grouped} 0)",
     }
     # Without the config, the note gives what the cell's own parameters hold.
-    assert _alternatives(cells[:2]) == {
-        "L-lo2-score-m0": f"more tasks ({NO_ALTERNATIVE}: logit intercept -3)",
+    alone = _cells("L-lo2-score-m0", "L-hi-harness-m2", "L-mid-pair-m0-m1", failing=set(ids))
+    assert _alternatives(alone) == {
+        "L-lo2-score-m0": f"more tasks ({NO_ALTERNATIVE}: reference logit intercept -3)",
+        "L-hi-harness-m2": f"more tasks ({NO_ALTERNATIVE}: reference logit intercept 1.5)",
         "L-mid-pair-m0-m1": f"more tasks ({NO_ALTERNATIVE})",
     }
     # A function without a method argument names a passing interval type by its E0 label
@@ -403,6 +423,61 @@ def test_grouped_cells_take_runs_and_intercept_from_their_recovery_config(
         '# x\n\n```json recovery-config\n{"design": {}, "planted": {}}\n```\n'
     )
     assert e0_validity.amendment_designs({"amendments": ["prereg/0009-x.md"]}, tmp_path) == {}
+
+
+def test_local_arm_notes_count_the_runs_each_side_uses() -> None:
+    """Each local-arm cell's note gives the runs per task on each side of its interval
+    (noisefloor.recovery.local_intervals): all of a model's runs for a score, one harness level's
+    runs for the harness, hdiff, and pair contrasts. The counts come from one dataset simulated
+    with prereg 0005's recovery config (synthetic; fewer tasks, to keep the test fast)."""
+    from dataclasses import replace
+
+    from noisefloor import recovery
+    from noisefloor.preregs import prereg_block
+
+    p5 = e0_validity.REPO / P5
+    design, planted, _ = recovery.config_from(prereg_block(p5, "recovery-config"))
+    data = recovery.simulate(replace(design, n_tasks=6), planted, seed=0)
+    assert bool(data["synthetic"].all())
+    by_level = set(data.groupby(["model", "task", "harness"]).size())
+    counts = {
+        "score": set(data.groupby(["model", "task"]).size()),  # all of a model's runs
+        "harness": by_level,  # harness level 1 against level 0 within one model
+        "hdiff": by_level,  # the four groups of two models at two harness levels
+        "pair": set(data[data["harness"] == "0"].groupby(["model", "task"]).size()),
+    }
+    assert counts == {"score": {16}, "harness": {8}, "hdiff": {8}, "pair": {8}}
+    designs = e0_validity.amendment_designs({"amendments": [P5]})
+    local = [c for c in prereg_block(p5, "e0-grid") if c["params"].get("analysis") == "local"]
+    assert len(local) == 72
+    for cell in local:
+        [runs] = counts[str(cell["params"]["component"]).split(":")[0]]
+        note = e0_validity.design_note(cell, designs[cell["cell"]])
+        assert note.startswith(f"{runs} "), (cell["cell"], note)
+
+
+def test_the_note_calls_the_intercept_a_reference_where_effects_are_added() -> None:
+    """'logit intercept X': every simulated run's fixed part is X. 'reference logit intercept X':
+    the cell's simulator adds planted effects to X (a model's or side's effect, the within-tier
+    timeout shift, or the grouped cells' model, factor, day, and block effects), so its runs'
+    success rates differ from what X alone gives."""
+    designs = e0_validity.amendment_designs({"amendments": [P5]})
+    own = ("S-c-t-i45", "S-small-t", "C-small", "B-e1-any-a04", "P-c-w-i35-e00", "P-tb2-null-t")
+    reference = (
+        "P-small-t",
+        "P-cw-w-i35-e00",
+        "P-cl-w-im30-e60",
+        "R-small-sim",
+        "S-r-w-i00",
+        "L-mid-score-m0",
+        "G-e1-day",
+        "H-het-day",
+    )
+    for cell in _cells(*own, *reference, failing=set()):
+        note = e0_validity.design_note(cell, designs.get(cell["cell"]))
+        said = note.split(", ")[-1].rsplit(" ", 1)[0]
+        expected = "reference logit intercept" if cell["cell"] in reference else "logit intercept"
+        assert said == expected, (cell["cell"], note)
 
 
 def test_no_failing_cell_of_either_grid_names_another_method(
@@ -462,7 +537,7 @@ def test_part_one_keeps_its_alternative_text() -> None:
     # A resampling cell whose cluster_t cell also failed gets the general text instead.
     cells = _cells("P-small-boot", "P-small-t", failing={"P-small-boot", "P-small-t"})
     assert _alternatives(cells)["P-small-boot"] == (
-        f"more tasks ({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 0)"
+        f"more tasks ({NO_ALTERNATIVE}: 1 run per task on each side, reference logit intercept 0)"
     )
     # With two passing cells at the design, the text names one: cluster_t first, then by name.
     ids = ("S-small-t", "S-small-boot", "S-small-bca")
