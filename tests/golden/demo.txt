@@ -36,4 +36,19 @@ sha256 b9d8b295be1d212d matches fixtures/demo/MANIFEST.json
      1000     3   0.033
      1000    10   0.022
 
-Every number above comes from the synthetic fixture; no model was called.
+5. Planted truth (synthetic spec in src/noisefloor/demo.py: design parameters, not results)
+   [synthetic] rate = planted success rate over the task population: what a score estimates
+   [synthetic] planted  model         logit   rate  observed  order    section 1 CI
+   [synthetic]       1  synth-alpha   +0.55  0.620         2  differs  contains rate
+   [synthetic]       2  synth-beta    +0.40  0.593         1  differs  misses rate
+   [synthetic]       3  synth-gamma   +0.30  0.575         3  same     contains rate
+   [synthetic]       4  synth-delta   -0.35  0.453         4  same     contains rate
+   [synthetic] in this draw the observed leader synth-beta is not the planted leader synth-alpha
+   [synthetic] their paired 95% CI includes 0: the data support neither order
+   [synthetic] each planted adjacent gap beside its paired 95% CI (resolved: CI above 0)
+   [synthetic] synth-alpha - synth-beta   +0.027  [-0.089, +0.044]  not resolved  covers gap
+   [synthetic] synth-beta - synth-gamma   +0.018  [-0.039, +0.089]  not resolved  covers gap
+   [synthetic] synth-gamma - synth-delta  +0.122  [+0.101, +0.243]  resolved      covers gap
+   [synthetic] mde at 120 tasks, 3 runs for synth-alpha vs synth-beta: 0.094 (planted gap 0.027)
+
+Every number above comes from the synthetic fixture and its planted spec; no model was called.
