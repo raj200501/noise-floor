@@ -5,7 +5,7 @@ study code in `src/noisefloor` is not part of the library and is not listed here
 are recorded in DECISIONS.md and docs/LOG.md, and changed or withdrawn claims in CORRECTIONS.md.
 
 evalstats has no tagged release and is not published on PyPI; the PyPI project named evalstats
-is unrelated (DECISIONS.md D-058). The version stays 0.0.1 because it is recorded in `uv.lock`,
+is a different project (DECISIONS.md D-058). The version stays 0.0.1 because it is recorded in `uv.lock`,
 which the analysis-code pin covers (CONTRIBUTING.md): changing it changes the pinned hash, which
 the preregistered E1 analysis and its `--verify` refuse unless a frozen amendment of
 `prereg/0004-e1-factorial.md` allows it. So the version does not identify a state of the

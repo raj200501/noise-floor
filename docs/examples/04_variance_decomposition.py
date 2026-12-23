@@ -5,7 +5,7 @@ Needs a GLMM backend, named in the output. lme4 through rpy2, with R and lme4 in
 profile-likelihood intervals. Without R, the statsmodels fallback
 (`pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor"`) gives
 approximate variational-Bayes intervals with no coverage check, so use R with lme4 when the
-intervals matter. Install from this repository: the PyPI project named evalstats is unrelated.
+intervals matter. Install from this repository: the PyPI project named evalstats is another.
 Usage: python docs/examples/04_variance_decomposition.py
 """
 

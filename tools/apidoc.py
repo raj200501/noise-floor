@@ -83,7 +83,7 @@ def render() -> str:
         "(`make apidoc`); do not edit by hand.",
         "",
         f'Install evalstats from this repository (`pip install "git+{REPOSITORY}"`): the name '
-        "evalstats on PyPI belongs to an unrelated project.",
+        "evalstats on PyPI belongs to a different project.",
         "",
     ]
     for mod_name in MODULES:

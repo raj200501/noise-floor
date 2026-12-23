@@ -11,8 +11,8 @@ and pandas. This page describes the library; the project's results are in its
 
 ## Install
 
-Install evalstats from the repository. The name evalstats on PyPI belongs to an unrelated
-project, so installing that name from PyPI gets a different library with the same import name.
+Install evalstats from the repository. The name evalstats on PyPI belongs to a different
+project, so installing that name from PyPI gets another library with the same import name.
 Install into a virtual environment: system Pythons marked as externally managed, such as those
 of recent Debian and Ubuntu releases and Homebrew's, refuse `pip install` outside one.
 
@@ -110,7 +110,7 @@ These modules are new and exploratory: no preregistered analysis uses them, and 
 documentation states its limits.
 
 - `evalstats.gate`: a regression gate for CI. `gate` compares candidates with a baseline on the
-  baseline's tasks, counts a crashed or missing task as a failure by default, and maps the
+  baseline's tasks, counts a crashed or missing task or run as a failure by default, and maps the
   decision to an exit code. In the default regression mode, a pass states the regression the
   gate detects with the requested power, and that a smaller one can pass.
 - `evalstats.passk`: pass@k and pass^k with task-clustered intervals and a paired comparison.

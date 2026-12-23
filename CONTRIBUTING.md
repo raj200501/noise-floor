@@ -86,7 +86,7 @@ regenerates docs/api/evalstats.md.
 
 ## Installing the library
 
-evalstats is not published on PyPI, and the PyPI project named evalstats is unrelated, so
+evalstats is not published on PyPI, and the PyPI project named evalstats is a different one, so
 install it from this repository (DECISIONS.md D-058), in a virtual environment. The second line
 installs a fixed commit:
 

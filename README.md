@@ -1,7 +1,7 @@
 # noise-floor
 
 [![ci](https://github.com/raj200501/noise-floor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/raj200501/noise-floor/actions/workflows/ci.yml)
-[![supported Python versions](docs/badges/python.svg)](pyproject.toml)
+[![Python versions tested in CI](docs/badges/python.svg)](pyproject.toml)
 [![MIT license](docs/badges/license.svg)](LICENSE)
 [![analysis plans preregistered](docs/badges/preregistered.svg)](prereg)
 [![result numbers traced to artifacts](docs/badges/claims.svg)](docs/INTEGRITY.md)
@@ -9,22 +9,24 @@
 **How much of a leaderboard gap is the model, and how much is noise?**
 
 noise-floor finds which differences between AI agents on a benchmark the data can resolve. Its
-library, **evalstats**, compares agents task by task, puts an interval on every rank, and sizes
-evals. Here it reanalyzes public agent leaderboards under a preregistered plan (E2), with E3
-bounding how far their rankings move when ambiguous runs such as timeouts are scored differently.
-E1, a preregistered factorial study of how much of agent success comes from the model, is a frozen
+library, **evalstats**, compares agents task by task with paired intervals, puts an interval on
+every rank, says how many tasks a target gap needs, and reads Inspect AI, Harbor, and SWE-bench
+output directly. Here it reanalyzes public agent leaderboards under a preregistered plan and
+bounds how far their rankings move when ambiguous runs such as timeouts are scored differently.
+A preregistered factorial study of how much of agent success comes from the model is a frozen
 design with no results yet.
 
-**On the public Terminal-Bench 2.0 leaderboard, only <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65
-adjacent pairs (entries next to each other in the ranking) are statistically separated, <!-- claim:e2.tb2.first -->15 of
-its <!-- claim:e2.tb2.entries -->66 entries could plausibly rank first, and the top two differ by <!-- claim:e2.tb2.top.diff -->+0.018 in task
-success rate (95% paired CI [<!-- claim:e2.tb2.top.lo -->-0.041, <!-- claim:e2.tb2.top.hi -->+0.077]), so their order is not
-statistically supported.**
+**On the public Terminal-Bench 2.0 leaderboard, the data separate only <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65
+adjacent pairs, and <!-- claim:e2.tb2.first -->15 of its <!-- claim:e2.tb2.entries -->66 entries could rank first.** A pair (two entries next
+to each other in the ranking) is separated when its own paired 95% interval excludes zero; an
+entry could rank first when its simultaneous 95% rank interval, built to hold for all entries at
+once, includes first place. The top two differ by <!-- claim:e2.tb2.top.diff -->+0.018 in task success rate (95% paired CI
+[<!-- claim:e2.tb2.top.lo -->-0.041, <!-- claim:e2.tb2.top.hi -->+0.077]), so their order is not statistically supported.
 
 Where a pair's own interval excludes zero, the analysis says so: on SWE-bench Verified, <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31
 adjacent pairs are separated, among them the leader's margin over second (<!-- claim:e2.epoch.top.diff -->+0.041, CI <!-- claim:e2.epoch.top.lo -->+0.010 to <!-- claim:e2.epoch.top.hi -->+0.073).
-That is a per-pair reading; the simultaneous rank intervals, which are built to hold for all
-entries at once, still leave <!-- claim:e2.epoch.first -->4 entries that could rank first.
+That is a per-pair reading; the simultaneous rank intervals still leave <!-- claim:e2.epoch.first -->4 entries that could
+rank first.
 
 [![Terminal-Bench 2.0 gaps between adjacent entries with their paired intervals; gray rows cross zero, orange rows are the separated pairs](docs/figures/e2-tb2-gaps-compact.svg)](docs/figures/e2-tb2-gaps.svg)
 
@@ -41,7 +43,8 @@ are simultaneous 95% intervals from a task bootstrap on the tasks every entry at
 column). Every column follows a plan frozen before any interval, ordering test, or rank set was
 computed ([`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), amended for SWE-bench
 Verified by [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md)); [Key
-results](#key-results) adds exploratory columns.
+results](#key-results) adds exploratory columns, among them the smallest gap each board's design
+can detect beside its typical gap between neighbors.
 
 **Why it matters.** Choices of model and agent ride on leaderboard gaps, and on these boards the
 data resolve few of the adjacent ones. Each entry is one configuration of model, harness, and
@@ -92,8 +95,8 @@ The fixture plants a known ranking: in its one synthetic draw the observed top t
 reversed, the paired interval supports neither order, and `make demo` prints this beside the
 planted truth.
 
-To use the library from any directory, install it from this repository. It is not on PyPI; the
-PyPI project named evalstats is an unrelated library with the same import name.
+To use the library from any directory, install it from this repository. It is not on PyPI:
+`pip install evalstats` installs a different project with the same name and import name.
 
 ```bash
 pip install "git+https://github.com/raj200501/noise-floor"
@@ -105,10 +108,10 @@ Give evalstats one row per run: a CSV, TSV, or JSONL table with model, task, run
 columns.
 
 ```python
-from evalstats import paired_difference, rank_confidence, read_csv
+from evalstats import paired_difference, rank_confidence, read_results
 from evalstats import design_from_results, tasks_needed
 
-results = read_csv("my_runs.csv")  # columns: model, task, run, outcome (a score in [0, 1])
+results = read_results("my_runs.csv")  # CSV, TSV, or JSONL: model, task, run, outcome in [0, 1]
 
 cmp = paired_difference(results, "agent-a", "agent-b")  # paired by task, clustered on tasks
 d = cmp.difference  # the estimate and its 95% CI
@@ -159,7 +162,8 @@ for p in report.adjacent:  # p.higher and p.lower name the two entries
     print(p.higher, ">", p.lower, "identified:", p.identified, "robust:", p.robust)
 ```
 
-The same analyses run from the shell (prefix `uv run` inside a clone):
+The same analyses run from the shell (in the Quickstart's activated venv as they are; with uv
+instead, prefix `uv run`):
 
 ```bash
 evalstats compare my_runs.csv --a agent-a --b agent-b               # paired difference and CI
@@ -197,6 +201,10 @@ no coverage cell has checked (`D-051`); the default, `fixed-se`, is the preregis
   with `inspect log convert --to json`.
 - `rank --marginal` gives marginal rank intervals, which with the default `fixed-se` method have
   a known issue (N2, under [Limitations](#limitations-and-threats-to-validity)).
+- `score` defaults to `cluster_wilson`, whose coverage check is pending (E0 part 2), while
+  `score_interval` in Python and `report` use `cluster_t`; pass `--method cluster_t` to match them.
+- `plan` assumes more tasks can be added; pass `--max-tasks` with the number your benchmark has
+  to keep its plan within them.
 
 </details>
 
@@ -210,10 +218,14 @@ evalstats gate my_runs.csv --baseline agent-b --candidate agent-a \
 
 It exits nonzero, failing the step, when the data support a regression (or, with `--margin`, do
 not show non-inferiority within the margin), and on unreadable data or a usage error, each with
-its own code (`evalstats gate --help`). A baseline task with no rows for a candidate counts as a
-failure by default, so a crash cannot pass as a tie. A pass is not evidence of no regression: the
-gate prints the regression it detects at the power set by `--power`, and a smaller one can pass.
-The gate is exploratory; a draft workflow is in
+its own code (`evalstats gate --help`). A baseline task with no rows for a candidate, and each
+run a candidate is short of the baseline's run count on a task, count as failures by default, so
+a crash cannot pass as a tie. A pass is not evidence of no regression: the gate prints the
+regression it detects at the power set by `--power`, and a smaller one can pass. With
+`--margin M`, pick M no smaller than the MDE that `evalstats power` reports for your task
+sample: with a smaller margin, most candidates that change nothing fail. `--from inspect` and
+`--from harbor` name entries by model, so to gate two versions of one model, write a table whose
+model column names each arm. The gate is exploratory; a draft workflow is in
 [docs/examples/ci-gate.yml](docs/examples/ci-gate.yml).
 
 Runnable examples, all on synthetic or mock data, are in [docs/examples](docs/examples): comparing
@@ -349,7 +361,7 @@ gap is small.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
   logs["Per-task run logs<br/>(a leaderboard snapshot, or your own runs)"] --> lib["evalstats<br/>paired, task-clustered intervals<br/>rank sets, variance components, bounds"]
   sim["E0: coverage simulations<br/>frozen grid, many replicates per cell"] -->|"failing designs warn"| lib
   lib --> rep["Confidence reports<br/>docs/leaderboards"]
@@ -412,19 +424,21 @@ no results, and nothing here presents any.
 and a CLI that reads results tables and all three; confidence reports for both reanalyzed
 leaderboards ([docs/leaderboards](docs/leaderboards)); and the first part of the E0 coverage
 study, whose failing cell (the small-sample paired-difference bootstrap) makes the library warn.
-In the latest full ship-check recorded in [STATUS.md](STATUS.md), which predates several newer
-parts of the library (among them the `gate` and `plan` commands and pass@k), the gates for build
-and tests, static quality, CI parity, the offline demo, the wheel, claim and preregistration
-integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo,
+In the latest full ship-check recorded in [STATUS.md](STATUS.md), run on 2026-11-12 and so
+before several newer parts of the library (among them the `gate` and `plan` commands and
+pass@k), the gates for build and tests, static quality, CI parity, the offline demo, the wheel,
+claim and preregistration integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo,
 the secrets scan, and the claim, freshness, and preregistration checks) on every push to main.
 
 **Next.**
 
-1. *Validation of E1's analysis.* E0's second part (coverage of the GLMM and Wilson intervals at
+1. *The library.* A distribution name that does not clash on PyPI (`D-058`; renaming changes the
+   pinned lock file, so it waits for E1), and the fix for known issue N2 after E1's analysis.
+2. *Validation of E1's analysis.* E0's second part (coverage of the GLMM and Wilson intervals at
    E1's design) has resumed and is part way through; the G6 planted-component recovery study has
    all its rows. Every finished raw row is committed, and neither study is banked or reported until
    E0's second part finishes.
-2. *The E1 factorial study.* Its local arm starts once both validation studies pass, on the pinned
+3. *The E1 factorial study.* Its local arm starts once both validation studies pass, on the pinned
    llama-server build (or under a frozen amendment of [`prereg/0004`](prereg/0004-e1-factorial.md)
    that replaces the pin, reported as a deviation). Its Claude slice runs on Raj's machine, and G7
    can pass only through a dated amendment that moves the slice's end date
@@ -442,12 +456,13 @@ make setup
 make verify
 ```
 
-`make setup` installs the locked environment with uv. In a git clone with full history,
-`make verify` then runs every offline check an outsider can run: the checks under
-[Why these numbers hold up](#why-these-numbers-hold-up) (the E0 cross-checks report SKIPPED where
-R or a reference package is missing), the citation check, and a secrets scan. It runs every step
-even after one fails, ends with a pass or the names of the failed steps, needs no network, and
-calls no model. Run `make` with no target to list every target.
+`make setup` installs the locked environment with uv, which the Makefile needs, and replaces any
+`.venv`, the Quickstart's included. In a git clone with full history, `make verify` then runs every
+offline check an outsider can run: the checks under [Why these numbers hold
+up](#why-these-numbers-hold-up) (the E0 cross-checks report SKIPPED where R or a reference package
+is missing), the citation check, and a secrets scan. It runs every step even after one fails, ends
+with a pass or the names of the failed steps, needs no network, and calls no model. Run `make` with
+no target to list every target.
 
 `make reproduce` re-derives each board's E2 results, E3's bounds included, from the snapshots
 pinned by URL, retrieval date, and hash in [docs/DATA.md](docs/DATA.md), and checks the figures,
@@ -483,11 +498,17 @@ Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the
   such clusters, and the preregistered E2 analysis does not use them.
 - Coverage is validated by simulation at designs like these (for E3, on per-entry bounds only),
   not guaranteed elsewhere; each failing cell (in E0's first part, the small-sample
-  paired-difference bootstrap) makes the library warn.
+  paired-difference bootstrap) makes the library warn. The rank intervals' critical value treats
+  each pairwise standard error as known, so when entries are truly tied their joint coverage can
+  fall below the nominal level (`D-051`); the rank cells had scores far apart and do not test it.
 - Known issue N2 ([docs/REVIEW_LOG.md](docs/REVIEW_LOG.md)): with the default `fixed-se` method,
   marginal rank intervals (`rank --marginal`, `simultaneous=False`) test an entry against another
   entry's critical value on the best-rank side. They back no reported number; the rank code is
-  pinned analysis code, so the fix waits until E1's analysis is banked.
+  pinned analysis code, so the fix waits until E1's analysis is banked. Its docstring's statement
+  that the simultaneous intervals hold at once with probability about the level is withdrawn
+  ([CORRECTIONS.md](CORRECTIONS.md)) and changes with that fix.
+- The design and code were reviewed by adversarial reviewer agents
+  ([docs/REVIEW_LOG.md](docs/REVIEW_LOG.md)), not yet by independent human statisticians.
 - E1 has no results yet. Its tasks are procedurally generated mock tasks, so its results, once
   banked, will be results on those tasks, not on real-world work.
 

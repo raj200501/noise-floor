@@ -67,7 +67,7 @@ What it contains:
 What it is not: a new benchmark, a ranking of anyone's agent, or a statement about why any
 submission scored as it did.
 
-Install from this tag; the PyPI project named evalstats is unrelated:
+Install from this tag; the PyPI project named evalstats is a different project:
 
     pip install "git+https://github.com/raj200501/noise-floor@v0.0.1"
 

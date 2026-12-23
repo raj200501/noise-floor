@@ -47,6 +47,18 @@ category = "threshold"
 reason = "the preregistered confidence level"
 
 [[exempt]]
+text = "its own paired 95% interval excludes zero"
+docs = ["README.md"]
+category = "threshold"
+reason = "the preregistered confidence level"
+
+[[exempt]]
+text = "its simultaneous 95% rank interval"
+docs = ["README.md"]
+category = "threshold"
+reason = "the preregistered confidence level"
+
+[[exempt]]
 text = "(Apache-2.0 and CC-BY-4.0;"
 docs = ["README.md"]
 category = "version"
@@ -72,6 +84,12 @@ category = "threshold"
 reason = "the power and level of the minimum-detectable-effect definition, not a measurement"
 
 [[exempt]]
+text = "run on 2026-11-12"
+docs = ["README.md"]
+category = "date"
+reason = "the date of the latest full ship-check, recorded in STATUS.md"
+
+[[exempt]]
 text = "Report state as of 2026-12-23"
 docs = ["docs/REPORT.md"]
 category = "date"
@@ -91,7 +109,7 @@ reason = "name of the first preregistered part of experiment E0 (prereg 0003)"
 
 [[exempt]]
 text = "E0 part 2"
-docs = ["docs/REPORT.md"]
+docs = ["docs/REPORT.md", "README.md"]
 category = "section-number"
 reason = "name of the second preregistered part of experiment E0 (prereg 0005)"
 
