@@ -1,51 +1,144 @@
 {
- "reviewed_commit": "d9d04b24444eed0b429d07d487a6c321bab8c959",
+ "reviewed_commit": "87ced1559cf4666a39c5c1581dbfca294df81353",
  "verdict": "BLOCK",
- "date": "2026-11-12T01:04:30Z",
- "reviewer": "subagent:reviewer (release, G12)",
+ "date": "2026-12-23T15:47:24Z",
+ "reviewer": "subagent:reviewer",
  "blocking": [
   {
-   "id": "B3",
-   "title": "G12 and make review accept a reviewed tree from which files were moved into artifacts/review/",
-   "where": "tools/ship_check.py:1367 and tools/review.py:80",
-   "evidence": "Both compute the drift since the review with `git diff --name-only <reviewed> HEAD`. Git detects renames by default, and for a rename --name-only prints only the destination path, so moving any tracked file into artifacts/review/ hides that it left its original path. I tested this on a scratch clone at d9d04b2. I committed a SHIP latest.json for d9d04b2, then committed `git mv src/evalstats/rank.py artifacts/review/rank.py` and `git mv tests/test_e2.py artifacts/review/test_e2.py`. After that, `git diff --name-only d9d04b2 HEAD` lists only artifacts/review/latest.json, artifacts/review/rank.py and artifacts/review/test_e2.py. `python3 tools/review.py --validate` ends `REVIEW: SHIP`, and `ship_check.g12` on that clone (setup_ok set, the uv prefix replaced by python3) returns `REVIEW: SHIP for d9d04b24444e`, a PASS, although src/evalstats/rank.py no longer exists. So G12 can pass while its property is false: the review does not cover the current code. The brief's rule (10.1 step 8) allows drift only in artifacts/review/, STATUS.md and docs/LOG.md. Fix in tools/ and tests/ only, which is safe while G6 runs: pass `--no-renames` to both diffs, and add a test in which a rename out of src/ makes the review stale."
+   "id": "B7",
+   "title": "CORRECTIONS.md has no entry for the corrected description of the SWE-bench Verified rank task set",
+   "where": "CORRECTIONS.md (2026-12-23 section); README.md:43-45; docs/REPORT.md:110; commit c41fca8",
+   "evidence": "c41fca8 changed README.md:43-45 and docs/REPORT.md:110 from rank intervals on 'the tasks every entry attempted' ('the 454 tasks every entry attempted (30 dropped)' in REPORT) to 'the tasks where every entry has a scored run' and 'the 454 tasks on which every entry has a scored sample'. The old wording is on origin/main (652146e: README.md:50, docs/REPORT.md:9 and :101) and on the pushed session branch (ba23b1d: README.md:40 and :70, docs/REPORT.md:110), and it was wrong: in the pinned Epoch snapshot every entry attempted all 484 tasks, and the 30 tasks left out are those on which some entry has only infra_error samples, which prereg 0002's reference rule removes. My recount from the snapshot gives 484 tasks attempted by every entry and 454 on which every entry has a scored sample; artifacts/e2/epoch-swebench/results.json gives per-entry scored task counts from 462 to 484. CORRECTIONS.md has no entry for this change (no match for attempted, scored, 454, 484, or infra_error), so brief rule 3 ('Every changed or withdrawn claim gets a dated entry in CORRECTIONS.md') is broken at this commit, and README.md:288-290, which says every changed claim is on record in CORRECTIONS.md, is false. Fix: add a dated entry. The same wording remains for the pair intervals (N38)."
+  },
+  {
+   "id": "B8",
+   "title": "G12 and make review accept a symbolic reviewed_commit such as HEAD, so a review appears to cover code changed after it",
+   "where": "tools/ship_check.py:1862-1870 (strictly_before at :490-496); tools/review.py:80-96",
+   "evidence": "Both read reviewed_commit as a free string, compare it with the SHA from `git rev-parse HEAD`, and then run `git merge-base --is-ancestor <reviewed> HEAD` and `git diff --no-renames --name-only <reviewed> HEAD`. With reviewed_commit set to HEAD, the string differs from the SHA, HEAD is an ancestor of itself, and the diff is empty whatever changed after the review. Reproduced on a scratch clone at 87ced15 (/tmp/claude-0/-home-user-noise-floor/b5fd6b69-b3b0-56ef-9f17-e15c370adddf/scratchpad/g12clone): commit 2841c1f banks a SHIP latest.json naming HEAD, commit 7afdc96 deletes src/evalstats/rank.py and edits src/evalstats/gate.py, and commit d8d7bb5 edits STATUS.md. `git diff --no-renames --name-only 87ced15 HEAD` lists src/evalstats/gate.py and src/evalstats/rank.py, yet `python3 tools/review.py --validate` ends `REVIEW: SHIP` with exit 0, and ship_check.g12 on that clone (setup_ok set, the uv prefix replaced by python) returns `REVIEW: SHIP for HEAD; 1 non-blocking`, a PASS. A branch name or a tag works the same way. So G12 can pass while its property (the latest review ends SHIP for the current code) is false. B3 was about renames; this is a different path. Fix in tools/ and tests/: require a 40-hex SHA that `git rev-parse --verify <sha>^{commit}` returns unchanged, in both places, with a test that a symbolic name makes the review stale."
+  },
+  {
+   "id": "B9",
+   "title": "make test fails at 87ced15, so G1 and G3 fail and CI on main would fail, while STATUS.md reports both PASS",
+   "where": "tests/test_help_text.py:31 and :36; .github/workflows/ci.yml:42; Makefile:72; STATUS.md:14-15, :20, :22",
+   "evidence": "1684a4d (D-064) renamed the CI step to 'ci (lint, typecheck, test, offline demo, secrets scan, claim and plan checks)' (.github/workflows/ci.yml:42) and set 'ci: lint typecheck test demo secrets-scan claimcheck freshness prereg-verify' (Makefile:72). tests/test_help_text.py, unchanged since 4006801, still asserts the old step name at line 31 and the old prerequisites at line 36. At 87ced15, `.venv/bin/python -m pytest tests/test_help_text.py -q -p no:cacheprovider` gives 1 failed: test_ci_step_name_lists_what_make_ci_runs, AssertionError at tests/test_help_text.py:31 (line 36 would fail next). So make test, make ci, and make prepush fail at this commit, G1 and G3 fail in a full ship-check, and the CI workflow would fail on Python 3.11 and 3.12 once this commit is main. STATUS.md:14-15 says the gates were run one by one on the final commit, and :20 and :22 report G1 and G3 PASS ('the tests added since pass in make prepush'); origin's session branch is still at ba23b1d, before 1684a4d. A reported gate result is wrong at the reviewed commit (brief rule 13). Fix: update the test to the new step name and prerequisites, then rerun make prepush."
+  },
+  {
+   "id": "B10",
+   "title": "G3 matches ci.yml as raw text, so comments satisfy it: a workflow that tests only 3.12 and never runs make ci passes",
+   "where": "tools/ship_check.py:734-737",
+   "evidence": "G3 searches the raw file, comments included, for 'run:' followed by 'make ci', for the strings 3.11 and 3.12 anywhere, and for the word matrix; full mode then runs make ci locally, which does not read ci.yml. On the scratch clone I changed the matrix to `python-version: [\"3.12\"]  # 3.11 left to prepush` and the step's `run: make ci` to a comment, `# run: make ci (too slow for now)`, followed by `run: make lint`. ship_check.g3 in fast mode, with the component results set to passing, returned `ci.yml runs make ci on 3.11, 3.12; make ci not run (fast: components pass)`, a PASS, though CI would run only make lint and only on 3.12 (the file was restored afterwards). The property in docs/GATES.md G3 ('ci.yml runs make ci with a matrix naming 3.11 and 3.12') is false while the gate passes. The current ci.yml is correct. Fix in tools/ and tests/: strip YAML comments before matching, require the matrix's python-version list to hold both versions and a step whose run is exactly make ci, and test both evasions."
   }
  ],
  "non_blocking": [
   {
    "id": "N2",
-   "title": "Marginal rank intervals use the other entry's critical value for the best-rank side",
-   "detail": "Still open and deferred as docs/REVIEW_LOG.md and D-039 item 7 say (src/evalstats/rank.py is in the pinned analysis code). No reported number rests on the marginal intervals."
+   "title": "Marginal rank intervals test an entry against another entry's critical value on the best-rank side (pinned rank.py; the fix waits for E1)"
   },
   {
    "id": "N17",
-   "title": "G5 counts the simultaneous rank cells' stored verdicts instead of recounting them from ranks",
-   "detail": "Still open and recorded as a limitation in docs/GATES.md (D-040 item 5). The raw rows of R-tb2-sim, R-ep-sim and R-small-sim carry hit=true with truth=null."
+   "title": "G5 cannot recount the three simultaneous rank cells, whose raw rows hold the simulator's own verdicts"
   },
   {
    "id": "N18",
-   "title": "The E2, E3 and E0 part 1 artifacts carry no git SHA, code hash, environment or command line",
-   "detail": "Still open and deferred to the re-bank after E1 (D-040 item 5). The results reproduce: on a scratch clone `python -m noisefloor.reanalysis verify` printed E2-VERIFY: PASS, and `make report` and `python -m noisefloor.reanalysis report` left docs/figures and docs/leaderboards byte-identical."
+   "title": "The E2, E3, and E0 part 1 artifacts carry no git SHA, code hash, environment, or command line"
   },
   {
-   "id": "N20",
-   "title": "README and REPORT say E0 part 2 is running, but it has not started",
-   "detail": "README.md:93 says 'The GLMM and Wilson cells (E0's second part) are running and not yet banked', and docs/REPORT.md:5, :9 and :24 say the validation studies or the GLMM and Wilson cells are running. runs/e0g6/driver.sh starts the 0005 cells only after g6-run finishes. runs/e0g6/log.txt shows only G6 progress (114/200 at the pause), and no artifacts/e0/raw file exists for any of 0005's 175 cells. docs/REPORT.md:64 ('E0 part 2, which has not') and STATUS.md:19 ('queued after G6') are accurate. Suggested wording: 'G6 is running; E0 part 2 is queued after it'."
+   "id": "REPRO-4",
+   "title": "The banked E0 part 1 coverage artifact is not what its recorded generator produces, and it has no synthetic label (fixed in part)"
   },
   {
-   "id": "N21",
-   "title": "The new README safeguard bullet says every interval method behind the results passed a coverage check, which one did not",
-   "detail": "README.md:49-50 (added in d9d04b2) says 'Each interval method behind these results was checked for coverage by simulation at the boards' designs'. The interval on a pair's bounded difference has no E0 cell, and E3's robust counts (0 and 3) rest on it. README.md:91-93, :54 and :119 and docs/REPORT.md:64 and :93 say so. Scope the bullet, for example 'each interval method behind these results except the bounded-difference interval behind E3's robust counts'. This is the same kind of claim as N4, which was fixed at README.md:75-76 and is now back in a new sentence."
+   "id": "N28",
+   "title": "--ambiguous takes one or more values, so placed before the input path it takes the path as a status"
   },
   {
-   "id": "N22",
-   "title": "G5 recounts E0 part 2 grouped GLMM cells against each raw line's own truth",
-   "detail": "raw_covered (tools/ship_check.py:586-640) checks a grouped line's seed and stamps but takes `truth` from the line itself. Nothing compares it with the planted values that 0005's recovery-config fixes, so a simulator that wrote a wrong truth would be recounted as valid. D-039 added this check to G6 (g6_planted_truths, N6), but G5 has no counterpart. The issue is latent: no 0005 cell is banked yet."
+   "id": "N29",
+   "title": "An unknown model's SchemaError does not list the models, and bad-outcome errors show pandas text (pinned schema.py)"
   },
   {
-   "id": "N23",
-   "title": "No gate checks that stamped raw rows were produced after their preregistration froze",
-   "detail": "G6 checks that recovery.json's first commit comes after 0006, and G5 does the same for each coverage artifact. Neither compares the rows' `stamp.at` with the `frozen_at` in prereg/CHAIN.jsonl. G11 checks only JSON artifacts that cite a prereg, and artifacts/g6/raw.jsonl and artifacts/e0/raw/*.jsonl cite none. So rows run on the preregistered seeds before the freeze would pass. Today all 123 G6 rows carry stamps from 2026-11-11T20:19:58Z onward, after 0006 froze at 04:21:42Z, with one environment (c1569b433f0f5a99), one analysis code (b6b0e09229761233) and a clean src/."
+   "id": "N30",
+   "title": "decompose without a GLMM backend raises a bare ModuleNotFoundError in Python (pinned glmm.py)"
+  },
+  {
+   "id": "N31",
+   "title": "On small evals, the caution about evalstats report's rank table follows the adjacent-orderings table instead of the rank cells"
+  },
+  {
+   "id": "N32",
+   "title": "Some library messages cite this repository's internal labels (E0 part 2, decision ids)"
+  },
+  {
+   "id": "N33",
+   "title": "CLI help lists the reader options first, several options show no default, --help loads the analysis modules, and decompose prints no progress"
+  },
+  {
+   "id": "N34",
+   "title": "The README's section order puts the build story before the results and method sections"
+  },
+  {
+   "id": "N35",
+   "title": "The gate prints its MDE note on rows that show no MDE, and its JSON gives the one-sided level unrounded"
+  },
+  {
+   "id": "N36",
+   "title": "The confidence reports put provenance and the reading guide before the Summary, with no links to it"
+  },
+  {
+   "id": "N37",
+   "title": "The README's Key results and noise-floor tables are wider than a phone's README column"
+  },
+  {
+   "id": "N38",
+   "title": "Pair intervals are described as paired on the tasks both entries attempted, but 10 of SWE-bench Verified's 31 adjacent pairs use fewer than the 484 tasks both entries attempted",
+   "detail": "docs/REPORT.md:53 and :245, docs/leaderboards/tb2.md:12 and epoch-swebench.md:12, and the gap figures' text (src/noisefloor/report.py:701 GAP_PAIRING; src/noisefloor/reanalysis/report.py:155). In artifacts/e2/epoch-swebench/results.json, sets.primary.q1.pairs[].n_tasks is 484 for 21 pairs and 483, 482, 480, 479, or 462 for the other 10, because a task on which an entry has only infra_error samples drops out under prereg 0002. This is the wording c41fca8 corrected for the rank set (B7). Suggested: 'on the tasks where both entries have a scored sample'. Correct on TB2."
+  },
+  {
+   "id": "N39",
+   "title": "evalstats decompose and docs/examples/04_variance_decomposition.py print results from synthetic rows without the synthetic label",
+   "detail": "cmd_decompose (src/evalstats/cli.py:1132-1175) loads rows but does not call _labeled, and example 04 prints its components with no label line (its docstring says the data are synthetic); da67516 labeled compare, rank, power, and examples 01, 02, 03, and 05. docs/LOG.md:26-27 says every command that reads rows labels synthetic ones."
+  },
+  {
+   "id": "N40",
+   "title": "README.md:241-242 and docs/examples/ci-gate.yml:61 overstate that with a margin below the MDE most candidates that change nothing fail",
+   "detail": "In margin mode an unchanged candidate passes with probability about Phi(M/se - 1.96), and the MDE at power 0.8 is about 2.8 se, so most fail only below about 0.7 times the MDE; at the MDE about one in five fail. Suggested: 'with a smaller margin, more candidates that change nothing fail, and below about 0.7 times the MDE most do'."
+  },
+  {
+   "id": "N41",
+   "title": "README.md:529-531 says CORRECTIONS.md withdraws the rank docstring's statement that the simultaneous intervals hold at once with probability about the level; CORRECTIONS.md withdraws REPORT's statement",
+   "detail": "The D-051 entry in CORRECTIONS.md names docs/REPORT.md's method section; src/evalstats/rank.py:4-7 (pinned) still makes the statement. Either add the docstring to the entry or point the README sentence at D-051."
+  },
+  {
+   "id": "N42",
+   "title": "G12 and make review pass a non-blocking item with no id, because str(None) is 'None' and that word occurs in docs/REVIEW_LOG.md",
+   "detail": "tools/ship_check.py:1874-1877 and tools/review.py:98-100 test id_listed(str(issue.get('id')), log_text); docs/REVIEW_LOG.md:285 contains 'None found anything broken'. Any id string that occurs anywhere in the log passes. Require a non-empty id of the form N<n> or a known prefix."
+  },
+  {
+   "id": "N43",
+   "title": "claimcheck skips mermaid code blocks, whose text GitHub renders as a visible diagram, so a number in one would go unchecked",
+   "detail": "tools/claimcheck.py:125 lists mermaid among the code languages; README.md:382-389 holds no number today."
+  },
+  {
+   "id": "N44",
+   "title": "No check compares docs/api/evalstats.md with the output of tools/apidoc.py; G9 checks only that the file says it is generated and names the public API",
+   "detail": "The two match at 87ced15."
+  },
+  {
+   "id": "N45",
+   "title": "prereg 0005's sentence that no commit changes src/ or uv.lock while E0 part 2 runs was departed from without a dated amendment file",
+   "detail": "D-045 items 2 and 8 and D-047 item 3 record the departure before acting, and docs/REPORT.md:199 reports it as a deviation. No row depends on it: all 4,752 committed G-het and H-het rows carry the preregistered seeds, environment c1569b433f0f5a99, analysis code b6b0e09229761233, and a clean src/, and the analysis-code hash at 87ced15 is still b6b0e09229761233. Rule 2 asks for an amendment file for a change to a preregistration."
+  },
+  {
+   "id": "N46",
+   "title": "The usage ledger has no entry for the 2026-12-23 preliminary release review, so with this review 2026-12-23 has two reviewer runs against a cap of one a day",
+   "detail": "docs/REVIEW_LOG.md:238 records the preliminary release review of eb85572 on 2026-12-23; artifacts/usage/ledger.jsonl holds review_run entries only for 2026-11-11 and 2026-11-12; DECISIONS.md D-007 counts reviewer subagent runs against claude_review_runs_per_day, one a day at cap_share 0.2; STATUS.md:67-68 counts 2 review runs in all. Log both runs, and hold the next review for a UTC day with no logged review run."
+  },
+  {
+   "id": "N47",
+   "title": "G13 counts the tokens of claim-marker comments as REPORT words, so the 4,000 to 8,000 range is measured on the source, not on the text a reader sees",
+   "detail": "tools/ship_check.py:1946 counts words after removing only fenced code: 7,968 for docs/REPORT.md, against about 7,571 with the 209 claim-marker comments removed. first_screen_interval in the same gate removes the markers because they do not render."
+  },
+  {
+   "id": "N48",
+   "title": "CHANGELOG.md:25 still says the gate counts a crashed or missing task as a failure, without D-065's missing-run rule, and does not list the synthetic labels compare, rank, and power now print"
   }
  ]
 }

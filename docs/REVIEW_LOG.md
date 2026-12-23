@@ -327,3 +327,60 @@ New, non-blocking, open:
 
 Still open and logged: N2, N17, N18, REPRO-4, and N28 to N37.
 
+
+## 2026-12-23: release review of 87ced15 (G12; verdict BLOCK)
+
+The release review read 87ced15, and its verdict is banked as artifacts/review/latest.json. It was
+the day's second reviewer run against a cap of one (N46, D-068). Blocking, each fixed with a test:
+
+- B7: CORRECTIONS.md had no entry for the corrected description of the SWE-bench Verified rank
+  task set (c41fca8). Fixed (1b925a9): the entry covers it and N38's like correction.
+- B8: G12 and `make review` accepted a symbolic `reviewed_commit` such as HEAD, so a review
+  appeared to cover code changed after it. Fixed (784b4b1): both require a full commit id that
+  git resolves to itself.
+- B9: `make test` failed at 87ced15, so G1 and G3 failed while STATUS.md reported both PASS: a
+  test still pinned the CI step name from before D-064, and a README reflow put a link on a line
+  that the doc-link checker took for a code fence. Fixed (784b4b1): the test follows D-064, and
+  the checker follows CommonMark's fence rule.
+- B10: G3 matched ci.yml as raw text, so a comment satisfied it. Fixed (784b4b1): G3 reads the
+  workflow's YAML structure with comments removed and fails closed, and reads the Makefile's `ci`
+  prerequisites without comments (D-068 item 1).
+
+New, non-blocking:
+
+- N38: pair intervals were described as paired on the tasks both entries attempted; on SWE-bench
+  Verified a task where an entry has only errored samples drops out of that entry's pairs, so
+  some pairs use fewer tasks. Fixed (1b925a9): docs/REPORT.md, both leaderboard reports, and the
+  gap figures say "a scored run", and CORRECTIONS.md records it.
+- N39: `evalstats decompose` and docs/examples/04_variance_decomposition.py printed results from
+  synthetic rows without the label. Fixed (1b925a9).
+- N40: README.md and docs/examples/ci-gate.yml overstated how often a candidate that changes
+  nothing fails at a margin below the MDE. Fixed (1b925a9): both say it fails as often as the
+  power analysis would miss a real effect of the margin's size, and more often below the MDE.
+- N41: README.md said CORRECTIONS.md withdraws the rank docstring's statement; it withdraws
+  REPORT's. Fixed (1b925a9): the README says where the statement was withdrawn and that the
+  pinned docstring keeps it until the fix.
+- N42: G12 and `make review` passed a non-blocking item with no id, which read as the word "None".
+  Fixed (784b4b1): every item needs an id such as N12 or REPRO-4.
+- N43: claimcheck skipped mermaid blocks, whose text GitHub renders as a diagram. Fixed
+  (784b4b1).
+- N44: no check compared docs/api/evalstats.md with the output of `tools/apidoc.py`. Fixed
+  (784b4b1): a test does.
+- N45: prereg 0005's sentence that no commit changes `src/` or `uv.lock` while E0 part 2 runs was
+  departed from without a dated amendment file. Open: D-047 records the departure, docs/REPORT.md
+  reports it as a deviation, and an amendment written now would postdate it.
+- N46: the usage ledger had no entry for the preliminary release review, so with this review the
+  day had two reviewer runs against a cap of one. Recorded: both runs are in
+  artifacts/usage/ledger.jsonl, so `make budget` reports the day as exceeded and G14 fails, and
+  the reviewer subagent now logs its run first with `tools/review.py --log-run`, which refuses
+  once the day's run is used (784b4b1, D-068). How to treat the overrun is under Needs Raj.
+- N47: G13 counted the claim-marker comments as REPORT words. Fixed (784b4b1): G13 counts words
+  outside code blocks and HTML comments.
+- N48: CHANGELOG.md did not state D-065's missing-run rule or the synthetic labels. Fixed
+  (1b925a9).
+
+Still open and logged: N2, N17, N18, REPRO-4, N28 to N37, and N45.
+
+Changes under `src/` from the first-visit audit's base (ba23b1d) to 1b925a9, none of them in the
+analysis-code pin, which stays b6b0e09229761233, and with `uv.lock` unchanged: in evalstats,
+`cli.py` and `gate.py`; in noisefloor, `reanalysis/report.py` and `report.py`.

@@ -469,8 +469,8 @@ the secrets scan, and the claim, freshness, and preregistration checks) on every
 The gates that depend on this work (G5 and G6 for the validity of E1's analysis, G7 for the
 factorial study, and G8 for the E3 bounds on it) fail until it is done, and the independent
 review (G12) is repeated on the finished work. [STATUS.md](STATUS.md#gates) has the live table
-of the fourteen gates that `make ship-check` checks on a fresh clone, with the latest review's
-verdict, and [docs/GATES.md](docs/GATES.md) defines them.
+of the fourteen gates that `make ship-check` checks on a fresh clone: which fail at the latest
+commit and why, and the latest review's verdict. [docs/GATES.md](docs/GATES.md) defines them.
 
 ## Reproduce
 
