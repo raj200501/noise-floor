@@ -530,6 +530,39 @@ def test_mutation_is_detected(
     assert failed(lines, check), f"expected check [{check}] to fail:\n" + "\n".join(lines)
 
 
+def clone(source: Repo, dest: Path, *depth: str) -> Path:
+    proc = subprocess.run(
+        ["git", "clone", "-q", *depth, source.root.as_uri(), str(dest)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return dest
+
+
+def test_full_clone_verifies(seeded: Repo, tmp_path: Path) -> None:
+    lines, problems = prereg.verify(clone(seeded, tmp_path / "full"))
+    assert problems == 0, lines
+
+
+def test_shallow_clone_skips_the_artifact_order_check_in_one_line(
+    seeded: Repo, tmp_path: Path
+) -> None:
+    """REPRO-6: a depth-1 clone cannot show commit order, so (d) says so once, not per artifact."""
+    shallow = clone(seeded, tmp_path / "shallow", "--depth", "1")
+    lines, problems = prereg.verify(shallow)
+    assert lines[-1] == f"PREREG-VERIFY: FAIL {problems} problems"
+    (d,) = [i for i, line in enumerate(lines) if line.startswith("[d]")]
+    assert lines[d] == "[d] artifacts: FAIL 1 problems"
+    assert lines[d + 1] == "    - skipped: shallow clone; run git fetch --unshallow"
+    assert not any("does not strictly predate" in line for line in lines)
+    cmd = [sys.executable, str(TOOLS / "prereg.py"), "--root", str(shallow), "verify"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert proc.stdout.count("[d]") == 1
+
+
 def test_not_a_git_repository_fails(tmp_path: Path) -> None:
     (tmp_path / "docs").mkdir()
     lines, problems = prereg.verify(tmp_path)

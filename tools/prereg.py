@@ -35,7 +35,9 @@ verify checks:
     file's commit and the commit that added its chain entry are strict ancestors of every commit
     that introduced the artifact file. An artifact that is not committed yet passes when the
     prereg is committed, because its first commit will descend from HEAD. A record with
-    "confirmatory": true must cite a prereg.
+    "confirmatory": true must cite a prereg. A shallow clone cuts the history, so commit order
+    cannot be checked there: (d) then reports one problem, `skipped: shallow clone; run git
+    fetch --unshallow`, instead of a false violation per artifact, and verify still fails.
 (e) amendments: a prereg whose front matter has `amends: NNNN` cites an earlier prereg in the
     chain and has a `date: YYYY-MM-DD` line. Front matter is the block between a first line
     `---` and the next `---`.
@@ -82,6 +84,7 @@ FENCE_RE = re.compile(r"```json[ \t]+([\w-]+)[ \t]*\n(.*?)\n```", re.S)
 FENCE_LINE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 FRONT_KEY = re.compile(r"^([A-Za-z_][\w-]*)[ \t]*:[ \t]*(.*?)[ \t]*$")
 AMENDS_LINE = re.compile(r"^[ \t]*amends[ \t]*:", re.I)
+SHALLOW_SKIP = "skipped: shallow clone; run git fetch --unshallow"
 
 
 class PreregError(Exception):
@@ -355,6 +358,7 @@ class History:
     parents: dict[str, list[str]]
     blobs: dict[str, dict[str, str | None]] = field(default_factory=dict)
     contents: dict[str, bytes] = field(default_factory=dict)
+    shallow: bool = False  # a shallow clone: commits past its boundary are missing
 
     def touches(self, path: str) -> list[str]:
         """Commits whose version of path differs from every parent's version."""
@@ -411,14 +415,14 @@ def load_history(root: Path) -> tuple[History | None, list[str]]:
     if not top or Path(top).resolve() != root.resolve():
         return None, [f"{root} is not the top of its git work tree ({top})"]
     problems: list[str] = []
-    shallow = git(root, "rev-parse", "--is-shallow-repository").stdout.strip()
-    if shallow == b"true":
+    shallow = git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == b"true"
+    if shallow:
         problems.append(
             "shallow clone: history checks need the full history (git fetch --unshallow)"
         )
     head = git(root, "rev-parse", "--verify", "-q", "HEAD")
     if head.returncode != 0:
-        return History("", [], {}), problems
+        return History("", [], {}, shallow=shallow), problems
     out = git(root, "rev-list", "--parents", "HEAD")
     if out.returncode != 0:
         return None, [*problems, "git rev-list failed"]
@@ -428,7 +432,7 @@ def load_history(root: Path) -> tuple[History | None, list[str]]:
         parts = line.split()
         commits.append(parts[0])
         parents[parts[0]] = parts[1:]
-    return History(head.stdout.decode().strip(), commits, parents), problems
+    return History(head.stdout.decode().strip(), commits, parents, shallow=shallow), problems
 
 
 def lookup_blobs(root: Path, hist: History, paths: Sequence[str]) -> None:
@@ -766,7 +770,8 @@ def check_citations(
     """Check (d). Appends problems; returns the number of citing records that passed.
 
     Records are grouped by (artifact file, cited prereg), so a JSONL file with many rows citing
-    the same preregistration is checked once and reported once.
+    the same preregistration is checked once and reported once. In a shallow clone the commit
+    order is not checked, and one problem (SHALLOW_SKIP) says so.
     """
     seq_of = {e.get("file"): i for i, e in enumerate(chain.entries, 1)}
     groups: dict[tuple[str, str], list[Citation]] = {}
@@ -774,6 +779,7 @@ def check_citations(
         key = cite.prereg if isinstance(cite.prereg, str) else repr(cite.prereg)
         groups.setdefault((cite.artifact, key), []).append(cite)
     ok = 0
+    skipped = 0
     for (artifact, prereg), group in groups.items():
         rows = f" ({len(group)} records)" if len(group) > 1 else ""
         where = f"{artifact}{group[0].where}{rows}"
@@ -782,6 +788,9 @@ def check_citations(
             continue
         if hist is None:
             problems.append(f"{where}: cannot check commit order without git history")
+            continue
+        if hist.shallow:
+            skipped += len(group)
             continue
         p_intro = hist.introductions(prereg)
         e_intro = entry_introductions(hist, seq_of[prereg])
@@ -804,6 +813,8 @@ def check_citations(
         if late:
             continue
         ok += len(group)
+    if skipped:
+        problems.append(SHALLOW_SKIP)
     return ok
 
 

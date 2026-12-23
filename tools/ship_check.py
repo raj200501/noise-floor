@@ -30,6 +30,7 @@ Standard library only (Python 3.11+).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import os
@@ -46,6 +47,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
@@ -164,9 +166,28 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _secrets_scan() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "ship_check_secrets_scan", REPO / "tools" / "secrets_scan.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SCAN = _secrets_scan()
+
+
+def secret_env(name: str) -> bool:
+    """A variable sub-commands do not get: a credential in SECRET_ENV, or a secret or token file
+    by the secrets scan's own name rule, so the variables removed here are the ones it searches."""
+    return name in SECRET_ENV or bool(SCAN.is_secret_name(name) or SCAN.is_token_file_name(name))
+
+
 def clean_env() -> dict[str, str]:
     """Environment for sub-commands: secrets removed, ship-check marker set."""
-    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+    env = {k: v for k, v in os.environ.items() if not secret_env(k)}
     env["NOISEFLOOR_SHIP_CHECK"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.pop("VIRTUAL_ENV", None)
@@ -541,7 +562,8 @@ def g3(ctx: Ctx) -> str:
         need(re.search(rf"['\"]?{re.escape(ver)}['\"]?", text) is not None, f"ci.yml lacks {ver}")
     need("matrix" in text, "ci.yml has no Python version matrix")
     rule = makefile_rule(ctx, "ci")
-    for target in ("lint", "typecheck", "test", "demo"):
+    # The secrets scan runs in CI through make ci (brief rule 6; D-053).
+    for target in ("lint", "typecheck", "test", "demo", "secrets-scan"):
         need(re.search(rf"\b{target}\b", rule) is not None, f"make ci does not run {target}")
     if ctx.fast:
         keys = ("make-test", "ruff-check", "ruff-format", "mypy", "make-demo")
@@ -1582,7 +1604,7 @@ def g14(ctx: Ctx, pre: list[str]) -> str:
     need_setup(ctx)
     # The scanner also searches for the literal values of sensitive variables, which clean_env
     # removes; it only reads files and prints pattern names, never values (D-040).
-    scan_env = {**ctx.env, **{k: v for k, v in os.environ.items() if k in SECRET_ENV}}
+    scan_env = {**ctx.env, **{k: v for k, v in os.environ.items() if secret_env(k)}}
     res = make(ctx, "secrets-scan", timeout=900, env=scan_env)
     need(res.code == 0, f"make secrets-scan: {tail(res.out)}")
     res = make(ctx, "budget", timeout=300)

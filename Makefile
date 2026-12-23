@@ -29,7 +29,10 @@ lint:
 typecheck:
 	$(RUN) mypy --strict $(PKGS)
 
-ci: lint typecheck test demo
+# CI runs `make setup` and `make ci` only (D-015), so the secrets scan runs in CI, and in
+# prepush, through this rule (brief rule 6; D-053). It reads all of git history, so CI checks
+# out full history; a shallow clone fails the scan.
+ci: lint typecheck test demo secrets-scan
 
 demo:
 	$(RUN) python -m noisefloor.demo

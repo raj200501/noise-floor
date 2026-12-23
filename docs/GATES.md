@@ -9,7 +9,11 @@ A gate is never passed by weakening these checks; a contract may only become str
 - Original checkout: working tree clean, nothing under `private/` tracked, and every entry of
   `artifacts/private_manifest.json` (`{"files": {"private/...": "<sha256>"}}`) matches on disk.
 - Everything else runs in a fresh clone of HEAD in a temporary directory. Sub-commands get an
-  environment with tokens and API keys removed. Nothing is written inside the working tree.
+  environment without the variables the secrets scan treats as secrets: `SECRET_ENV`, and every
+  name that `tools/secrets_scan.py` reads as a secret or a token file (a secret word such as
+  TOKEN, SECRET, PASSWORD, API_KEY, ACCESS_KEY, or PRIVATE_KEY, bounded by underscores or the
+  ends of the name, or a name ending in `_TOKEN_FILE`), so the variables removed are the ones
+  the scan searches for. Nothing is written inside the working tree.
 
 ## G1 Build and tests
 `make setup`, then `make test` with pytest's junit and JSON coverage reports forced through
@@ -27,8 +31,10 @@ a `#` reason; no inline `mypy:` setting comment anywhere in them (D-039).
 
 ## G3 CI parity
 `.github/workflows/ci.yml` runs `make ci` with a matrix naming 3.11 and 3.12; the Makefile `ci`
-target covers lint, typecheck, test, and demo; `make ci` passes in the clone (fast mode infers it
-from the component results).
+target covers lint, typecheck, test, demo, and secrets-scan, so the scan runs in CI and in
+prepush (brief rule 6; D-053; CI checks out full history because the scan fails on a shallow
+clone); `make ci` passes in the clone (fast mode infers it from the component results, and G14
+runs the scan).
 
 ## G4 Offline demo
 `make -s demo` under a network namespace (`unshare -rn`) when the OS allows it, otherwise with
@@ -183,8 +189,11 @@ is in `artifacts/citecheck.json` with `verified: true`; `make citecheck` passes;
 Original checkout clean and `private/` untracked (see above); LICENSE, CITATION.cff, SECURITY.md,
 CONTRIBUTING.md exist; `budget.toml` has `cash_usd = 0` and no cap above the brief's defaults
 (`disk_floor_gb` may only rise); `make secrets-scan` clean, run with the sensitive variables
-that sub-commands otherwise lose, so it also searches for their literal values (it prints
-pattern names only; D-040); `make budget` passes and prints
+that sub-commands otherwise lose, so it also searches for their literal values and for the
+contents of the files `*_TOKEN_FILE` variables name (it prints pattern names and paths only;
+D-040). The scan fails on a shallow clone (`SECRETS-SCAN: INCOMPLETE`, because history before
+the boundary is missing) and outside a git clone of the project (`SECRETS-SCAN: SKIPPED`,
+exit 2); `make budget` passes and prints
 `cash_usd = 0`. Its turn check reads the `agent_usage` rows on which the client logs a Claude
 Code run's turns, and any run above the cap fails it, including one the stream check stopped at
 the first message of a turn over the cap (D-037 item 2, made strict by D-039).

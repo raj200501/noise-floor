@@ -26,6 +26,11 @@ jobs:
       UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # make ci runs the secrets scan, which reads all of git history and fails on a
+          # shallow clone (D-053); no step needs the credentials checkout would persist.
+          fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python-version }}
