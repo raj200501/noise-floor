@@ -66,8 +66,9 @@ dead proxies (evidence says `env-only`), plus `UV_OFFLINE=1`, `NOISEFLOOR_OFFLIN
   comparison has no tolerance, because G5 repeats the bank's double-precision operations in the
   same order and JSON keeps every bit of a float. A tolerance would admit a change of one unit in
   the last place, which moves a coverage printed at three decimals when it sits on a tie, as it
-  does at 2,000 replicates for every odd covered count. A failure names the artifact, the cell,
-  the field, and the banked and re-derived values (review B5).
+  does at 2,000 replicates for every odd covered count. It compares bits, so a -0.0 (printed as
+  -0.000) where the bank writes 0.0 fails too. A failure names the artifact, the cell, the field,
+  and the banked and re-derived values (review B5).
 - `artifacts/e0/raw/<cell>.jsonl` holds one line per replicate (`i`, `truth`, `lo`, `hi`,
   `estimate`, `hit`); G5 recounts each cell's coverage from it and requires the banked count to
   match. A replicate with a missing bound counts as not covered. The line counted for an index
@@ -105,7 +106,11 @@ dead proxies (evidence says `env-only`), plus `UV_OFFLINE=1`, `NOISEFLOOR_OFFLIN
   function (`noisefloor.e0_validity.FUNCTIONS`), interval type, and task count must name it (the
   library warns on those).
 - `artifacts/e0/crosscheck.json`: `{"checks": [{"name", "value", "reference", "tolerance",
-  "reference_impl"}]}`, at least one against statsmodels, each within its stated tolerance.
+  "reference_impl", "abs_diff"}]}`, at least one against statsmodels, each within its stated
+  tolerance. Each `abs_diff` is exactly |value - reference| as `noisefloor.e0_crosscheck.check`
+  writes it, compared bit for bit, because REPORT cites the largest; a failure names the check
+  and both values. G5 does not rerun the checks that give `value` and `reference`
+  (`make crosscheck` does, with R and statsmodels).
 - Property-based suite: `pytest -m property` runs at least one test and all pass.
 
 ## G6 Orchestrator validity

@@ -1,8 +1,8 @@
 """G5 re-derives the coverage and MCSE of every banked E0 cell (review B5).
 
-It also holds each artifact to its grid's cells in the grid's order and refuses a coverage
-artifact of no frozen grid. E0 simulates its data, so every value here is synthetic, the
-banked artifacts' included.
+It also holds each artifact to its grid's cells in the grid's order, refuses a coverage
+artifact of no frozen grid, and re-derives each cross-check's banked difference. E0 simulates
+its data, so every value here is synthetic, the banked artifacts' included.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 PART1 = "artifacts/e0/coverage.json"
+CROSS = "artifacts/e0/crosscheck.json"
 NOT_COUNTS = r"^synthetic cell S-x: covered .+ of .+ replicates are not counts$"
 
 
@@ -176,6 +177,25 @@ def test_a_tampered_mcse_fails() -> None:
             ship_check.GateError, match=summary_message(PART1, cell, "mcse", bad, cell["mcse"])
         ):
             ship_check.check_e0_summary(PART1, {**cell, "mcse": bad})
+
+
+def test_a_negative_zero_fails_though_it_equals_zero() -> None:
+    """``-0.0 == 0.0`` in Python, but REPORT would print -0.000, and the bank never writes it.
+
+    The bank's zeros are positive: 0 / n for a coverage, sqrt(0.0) for an MCSE.
+    """
+    assert f"{-0.0:.3f}" == "-0.000" and -0.0 == 0.0
+    full = part1_cells()["R-tb2-sim"]  # every replicate covered, so an MCSE of zero
+    assert full["covered"] == full["replicates"] and full["mcse"] == 0.0
+    assert math.copysign(1.0, full["mcse"]) == 1.0
+    with pytest.raises(ship_check.GateError, match=summary_message(PART1, full, "mcse", -0.0, 0.0)):
+        ship_check.check_e0_summary(PART1, {**full, "mcse": -0.0})
+    none = {"cell": "S-0", "replicates": 500, "covered": 0, **ship_check.e0_summary(0, 500)}
+    ship_check.check_e0_summary("synthetic", none)  # no replicate covered: both values 0.0
+    for key in ("coverage", "mcse"):
+        assert math.copysign(1.0, none[key]) == 1.0
+        with pytest.raises(ship_check.GateError, match=f"banked {key} -0.0, re-derived 0.0 "):
+            ship_check.check_e0_summary("synthetic", {**none, key: -0.0})
 
 
 def test_one_unit_in_the_last_place_fails_in_every_banked_cell() -> None:
@@ -428,3 +448,109 @@ def test_every_banked_e0_cell_carries_its_grids_params() -> None:
                 assert cell.get("params", {}) == plan.get("params", {}), cell["cell"]
                 checked += 1
     assert checked >= len(part1_cells()) > 0
+
+
+def headlined(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``two_grids`` run to G5's end: ``S-a`` is the base grid's headline cell, one cross-check
+    is banked (synthetic, exact in binary), and the library and pytest runs pass (stubbed)."""
+    e0 = two_grids(root, monkeypatch)
+    grid = root / "prereg" / "0003-grid.md"
+    grid.write_text(
+        grid.read_text() + "\nHeadline cells (synthetic): `S-a`. Every headline cell.\n"
+    )
+    (root / "artifacts" / "headline_cells.json").write_text(json.dumps({"cells": ["S-a"]}))
+    check = {"name": "synthetic check", "value": 0.5, "reference": 0.4375, "tolerance": 0.25}
+    check.update(reference_impl="statsmodels (synthetic)", abs_diff=0.0625)
+    (e0 / "crosscheck.json").write_text(json.dumps({"checks": [check]}))
+    printed = {"unsupported": "[]", "property": ""}
+
+    def ran(ctx: Any, name: str, cmd: list[str], **kw: Any) -> Any:
+        return ship_check.Result(0, printed[name], 0.0, printed[name])
+
+    monkeypatch.setattr(ship_check, "run", ran)
+    monkeypatch.setattr(ship_check, "junit_counts", lambda path: (1, 0))
+    return e0
+
+
+def test_g5_rederives_each_banked_cross_check_difference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REPORT cites the largest ``abs_diff``, so G5 re-derives each one from value and reference.
+
+    Halving it, as a reviewer did with every banked one, leaves it inside the tolerance, so only
+    the re-derivation stops it.
+    """
+    e0 = headlined(tmp_path, monkeypatch)
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [], setup_ok=True)
+    assert ship_check.g5(ctx) == (
+        "3 cells, 0 failing (all unsupported), headline 1 pass; 1 cross-checks; 1 property tests"
+    )
+    path = e0 / "crosscheck.json"
+    data = json.loads(path.read_text())
+    data["checks"][0]["abs_diff"] /= 2  # value and reference as banked
+    path.write_text(json.dumps(data))
+    with pytest.raises(ship_check.GateError) as caught:
+        ship_check.g5(ctx)
+    assert str(caught.value) == (
+        "cross-check synthetic check: banked abs_diff 0.03125, re-derived 0.0625"
+    )
+
+
+# --------------------------------------------------------------------------- cross-checks
+
+
+def cross_checks() -> list[dict[str, Any]]:
+    """The banked E0 cross-checks (the synthetic demo fixture and simulated GLMM data)."""
+    return list(json.loads((REPO / CROSS).read_text())["checks"])
+
+
+def cross_message(check: dict[str, Any], banked: Any, want: float) -> str:
+    """The whole failure text for a cross-check's difference, as a regular expression."""
+    text = f"cross-check {check['name']}: banked abs_diff {json.dumps(banked)}, re-derived "
+    return f"^{re.escape(text + json.dumps(want))}$"
+
+
+def test_every_banked_cross_check_passes() -> None:
+    checks = cross_checks()
+    assert checks
+    for c in checks:
+        ship_check.check_crosscheck(c)
+
+
+def test_the_largest_banked_difference_halved_fails() -> None:
+    """The one REPORT cites (``report.e0.cc.maxdiff``), halved inside its tolerance."""
+    worst = max(cross_checks(), key=lambda c: float(c["abs_diff"]))
+    diff = abs(worst["value"] - worst["reference"])
+    assert worst["abs_diff"] == diff > 0 and diff / 2 <= worst["tolerance"]
+    with pytest.raises(ship_check.GateError, match=cross_message(worst, diff / 2, diff)):
+        ship_check.check_crosscheck({**worst, "abs_diff": diff / 2})
+
+
+def test_each_banked_difference_is_compared_bit_for_bit() -> None:
+    """One unit in the last place either way fails, and so does a negative zero for a zero."""
+    for c in cross_checks():
+        diff = abs(c["value"] - c["reference"])
+        moved = [math.nextafter(diff, -1.0), math.nextafter(diff, 1.0)]
+        for bad in [*moved, -0.0] if diff == 0.0 else moved:
+            with pytest.raises(ship_check.GateError, match=cross_message(c, bad, diff)):
+                ship_check.check_crosscheck({**c, "abs_diff": bad})
+
+
+def test_a_missing_or_mistyped_difference_fails() -> None:
+    zero = next(c for c in cross_checks() if c["value"] == c["reference"])
+    for bad in (0, True, "0.0", None, float("nan")):
+        with pytest.raises(ship_check.GateError, match=r"banked abs_diff .+, re-derived 0\.0$"):
+            ship_check.check_crosscheck({**zero, "abs_diff": bad})
+    gone = {k: v for k, v in zero.items() if k != "abs_diff"}
+    with pytest.raises(ship_check.GateError, match=cross_message(zero, None, 0.0)):
+        ship_check.check_crosscheck(gone)
+
+
+def test_a_cross_check_states_a_tolerance_and_meets_it() -> None:
+    """The rules G5 already had, now in the helper (synthetic changes to a banked check)."""
+    first = cross_checks()[0]
+    with pytest.raises(ship_check.GateError, match=r"states no tolerance$"):
+        ship_check.check_crosscheck({**first, "tolerance": 0.0})
+    off = {**first, "value": 0.5, "reference": 0.25, "abs_diff": 0.25}
+    with pytest.raises(ship_check.GateError, match=r" off by 0\.25 > 1e-10$"):
+        ship_check.check_crosscheck(off)

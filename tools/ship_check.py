@@ -688,6 +688,17 @@ def raw_covered(
     return sum(covered(rows[i]) for i in range(reps))
 
 
+def same_float(got: Any, want: float) -> bool:
+    """True when ``got`` is a float with ``want``'s bits: equal, and of the same sign.
+
+    ``-0.0 == 0.0`` in Python, but a banked -0.0 prints as -0.000; the values G5 re-derives are
+    never a negative zero (their zeros come from 0 / n, sqrt(0.0), and abs()). NaN equals nothing.
+    """
+    return (
+        type(got) is float and got == want and math.copysign(1.0, got) == math.copysign(1.0, want)
+    )
+
+
 def e0_summary(covered: int, reps: int) -> dict[str, float | None]:
     """``coverage`` and ``mcse`` as pinned ``noisefloor.e0.summarize`` banks them (a test pins it).
 
@@ -712,6 +723,7 @@ def check_e0_summary(art: str, cell: dict[str, Any]) -> None:
     order, and JSON keeps every bit of a float, so equal counts give an equal value. A tolerance
     would admit a change of one unit in the last place, which moves a coverage printed at three
     decimals when it sits on a tie, as it does at 2,000 replicates for every odd covered count.
+    The comparison is bit for bit (:func:`same_float`), so a -0.0 for a zero fails too.
     """
     cid, reps, covered = cell.get("cell"), cell.get("replicates"), cell.get("covered")
     if not (type(reps) is int and type(covered) is int and 0 <= covered <= reps):
@@ -721,12 +733,33 @@ def check_e0_summary(art: str, cell: dict[str, Any]) -> None:
         )
     for key, want in e0_summary(covered, reps).items():
         got = cell.get(key)
-        same = got is None if want is None else (type(got) is float and got == want)
+        same = got is None if want is None else same_float(got, want)
         need(
             same,
             f"{art} cell {cid}: banked {key} {json.dumps(got)}, re-derived {json.dumps(want)} "
             f"(covered {covered} of {reps} replicates)",
         )
+
+
+def check_crosscheck(check: dict[str, Any]) -> None:
+    """One check of artifacts/e0/crosscheck.json: a tolerance above zero, value and reference
+    within it, and the banked ``abs_diff`` re-derived from them.
+
+    ``noisefloor.e0_crosscheck.check`` writes ``abs_diff`` as abs(value - reference) from the
+    floats it banks, so it must hold bit for bit (:func:`same_float`); REPORT cites the largest.
+    G5 does not rerun the checks that give value and reference (``make crosscheck`` does, with
+    R and statsmodels).
+    """
+    name = check.get("name")
+    tol = float(check["tolerance"])
+    need(tol > 0, f"cross-check {name} states no tolerance")
+    diff = abs(float(check["value"]) - float(check["reference"]))
+    need(diff <= tol, f"cross-check {name} off by {diff:.3g} > {tol:.3g}")
+    banked = check.get("abs_diff")
+    need(
+        same_float(banked, diff),
+        f"cross-check {name}: banked abs_diff {json.dumps(banked)}, re-derived {json.dumps(diff)}",
+    )
 
 
 PART1_HEADLINE_RE = re.compile(r"Headline cells \([^)]*\):(.*?)\.\s+Every headline cell", re.S)
@@ -1074,10 +1107,7 @@ def g5(ctx: Ctx) -> str:
         "no statsmodels cross-check",
     )
     for c in cross:
-        tol = float(c["tolerance"])
-        need(tol > 0, f"cross-check {c.get('name')} states no tolerance")
-        diff = abs(float(c["value"]) - float(c["reference"]))
-        need(diff <= tol, f"cross-check {c.get('name')} off by {diff:.3g} > {tol:.3g}")
+        check_crosscheck(c)
     logs = ctx.tmp / "logs"
     res = run(
         ctx,
