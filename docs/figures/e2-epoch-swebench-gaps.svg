@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="659" viewBox="0 0 760 659" role="img" aria-labelledby="t d">
 <title id="t">SWE-bench Verified (Epoch AI): 3 of 31 adjacent pairs are statistically separated</title>
-<desc id="d">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval. Accent rows: separated (the interval excludes zero); other rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Separated pairs: #1 vs #2, #30 vs #31, #31 vs #32. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
+<desc id="d">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval. Accent rows, drawn heavier: separated (the interval excludes zero); neutral gray rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Separated pairs: #1 vs #2, #30 vs #31, #31 vs #32. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
 <style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
@@ -25,7 +25,13 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }
 .f1 { fill: var(--s1); } .f2 { fill: var(--s2); } .f3 { fill: var(--s3); }
-.ring { stroke: var(--surface); stroke-width: 2; }</style>
+.ring { stroke: var(--surface); stroke-width: 2; }
+svg { --quiet: #8f8d87; }
+@media (prefers-color-scheme: dark) {
+  svg { --quiet: #6c6b67; }
+}
+.ci { stroke: var(--quiet); } .dot { fill: var(--quiet); }
+.ci.em { stroke: var(--s2); stroke-width: 3; } .dot.em { fill: var(--s2); }</style>
 <rect class="bg" x="0" y="0" width="760" height="659"/>
 <text class="title" x="16" y="24">SWE-bench Verified (Epoch AI):</text>
 <text class="title" x="16" y="43">3 of 31 adjacent pairs are statistically separated</text>

@@ -1,7 +1,7 @@
 {
  "figures": {
   "e2-epoch-swebench-gaps.svg": {
-   "sha256": "a91258f193f8ac1574340ca04dadc3cb35abd15417c40a84da833c2b7e2ba911",
+   "sha256": "75c5146ebf4276039e15ebde723f712abec7e9f6dbeed8a45ea9c1a22a9cb4d6",
    "sources": {
     "artifacts/e2/epoch-swebench/results.json": "771d9fc17d53ebde3058f642c6d65bf2ddf0562f9229ff69f6ca4770edf0eb58"
    }
@@ -19,7 +19,7 @@
    }
   },
   "e2-tb2-gaps.svg": {
-   "sha256": "df87b7e23f1f7c593682934394bccf450657a02af2ae0c645713e91bfd5c83bb",
+   "sha256": "202341f28b9413387dd4451597e2159388139c9d609a7fbae7c0d480505f7cce",
    "sources": {
     "artifacts/e2/tb2/results.json": "578bf9523e201430a1287fcbd01bae8c19592191ab9f4e48ab08867fbfaee726"
    }

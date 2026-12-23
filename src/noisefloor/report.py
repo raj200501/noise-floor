@@ -83,6 +83,22 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .ring { stroke: var(--surface); stroke-width: 2; }
 """.strip()
 )
+# The full gaps figures share STYLE but draw rows that are not separated in the neutral ink of
+# COMPACT_STYLE, --quiet, and separated rows with heavier accent lines, so that they read the
+# same way as the compact figure that links to them. --quiet clears 3:1 against the surface and
+# GitHub's page in both schemes.
+GAPS_STYLE = (
+    STYLE
+    + "\n"
+    + """
+svg { --quiet: #8f8d87; }
+@media (prefers-color-scheme: dark) {
+  svg { --quiet: #6c6b67; }
+}
+.ci { stroke: var(--quiet); } .dot { fill: var(--quiet); }
+.ci.em { stroke: var(--s2); stroke-width: 3; } .dot.em { fill: var(--s2); }
+""".strip()
+)
 
 # Size in pixels and boldness of each text class in STYLE, for the width estimate.
 FONTS: dict[str, tuple[float, bool]] = {
@@ -263,6 +279,7 @@ def interval_chart(
     footer: str = "",
     desc: str = "",
     dot_radius: float = 4.0,
+    quiet_rest: bool = False,
 ) -> str:
     """A dot-and-interval chart: one row per estimate on a shared horizontal axis.
 
@@ -271,7 +288,8 @@ def interval_chart(
     the others keep the series color, and ``legend`` names the two groups. The note column
     is as wide as the longest note; a row's label and note move together by its
     ``label_shift``. ``footer`` is a line under the axis (the source), and ``desc`` extends the
-    screen-reader description.
+    screen-reader description. With ``quiet_rest``, the rows that are not emphasized take the
+    neutral ink of ``GAPS_STYLE`` instead of the series color.
     """
     lo_d, hi_d = domain
     if not hi_d > lo_d:
@@ -298,7 +316,9 @@ def interval_chart(
     # The axis title's baseline is 34 px under the plot; a footer starts 20 px under that.
     foot, last = _footer(footer, width, plot_bottom + 54) if footer else ([], plot_bottom + 34)
     height = math.ceil(last + 12)
-    groups = f" Accent rows: {legend[0]}; other rows: {legend[1]}." if emphasized and legend else ""
+    rest = "neutral gray rows" if quiet_rest else "other rows"
+    accent = "Accent rows, drawn heavier" if quiet_rest else "Accent rows"
+    groups = f" {accent}: {legend[0]}; {rest}: {legend[1]}." if emphasized and legend else ""
     description = (
         f"{subtitle}{groups} One row per item; the dot is the estimate and the line its interval."
         + (f" {desc}" if desc else "")
@@ -308,7 +328,7 @@ def interval_chart(
         f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="t d">',
         f'<title id="t">{_esc(title)}</title>',
         f'<desc id="d">{_esc(description)}</desc>',
-        f"<style>{STYLE}</style>",
+        f"<style>{GAPS_STYLE if quiet_rest else STYLE}</style>",
         f'<rect class="bg" x="0" y="0" width="{width}" height="{height}"/>',
         *head,
         *keys,
@@ -868,6 +888,7 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
         legend=GAP_LEGEND,
         footer=footer,
         desc=f"{GAP_PAIRING} {g.where()} {desc}",
+        quiet_rest=True,
     )
     return svg, [g.path]
 

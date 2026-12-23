@@ -601,6 +601,25 @@ def test_compact_marks_and_text_clear_contrast_in_both_modes(mode: str, page: st
     assert "opacity" not in report.COMPACT_STYLE
 
 
+@pytest.mark.parametrize(("mode", "page"), [("light", "#ffffff"), ("dark", "#0d1117")])
+def test_full_gap_figures_match_the_compact_encoding(mode: str, page: str) -> None:
+    colors = palette(mode, report.GAPS_STYLE)
+    # The full gaps figures keep the shared palette and take the compact figure's neutral ink
+    # for rows that are not separated, so a reader who clicks through sees the same encoding.
+    assert {k: v for k, v in colors.items() if k != "quiet"} == palette(mode)
+    assert colors["quiet"] == palette(mode, report.COMPACT_STYLE)["quiet"]
+    assert re.search(r"\.ci \{ stroke: var\(--quiet\); \}", report.GAPS_STYLE)
+    assert re.search(r"\.ci\.em \{ stroke: var\(--s2\); stroke-width: 3; \}", report.GAPS_STYLE)
+    for mark in ("quiet", "s2"):
+        for background in (colors["surface"], page):
+            assert contrast(colors[mark], background) >= 3.0, (mode, mark, background)
+    assert "opacity" not in report.GAPS_STYLE
+    for name in ("e2-tb2-gaps.svg", "e2-epoch-swebench-gaps.svg"):
+        text = (BANKED / name).read_text()
+        assert "--quiet" in text, name
+        assert "neutral gray rows: not separated" in text, name
+
+
 def test_banked_figures_use_american_spelling() -> None:
     texts = {p.name: p.read_text() for p in sorted(BANKED.glob("*.svg"))}
     assert all("neighbour" not in text for text in texts.values())
