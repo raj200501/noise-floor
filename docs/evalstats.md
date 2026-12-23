@@ -102,19 +102,21 @@ Readers: `read_csv`, `read_jsonl`, and `read_results` take CSV, TSV, or JSON Lin
 records each run's status for the bounds. Recent Inspect versions compress `.eval` logs with
 zstd: unless your Python's standard library reads zstd, also run `pip install zstandard`
 (inspect-ai depends on it, so an environment with Inspect installed has it already), or convert
-the logs with `inspect log convert --to json`.
+the logs with `inspect log convert <log> --to json --output-dir <dir>`.
 
 ## Exploratory additions
 
 These modules are new and exploratory: no preregistered analysis uses them, and each module's
-documentation states what has not been checked.
+documentation states its limits.
 
 - `evalstats.gate`: a regression gate for CI. `gate` compares candidates with a baseline on the
   baseline's tasks, counts a crashed or missing task as a failure by default, and maps the
-  decision to an exit code; on a pass it states the smallest regression the run could detect.
+  decision to an exit code. In the default regression mode, a pass states the regression the
+  gate detects with the requested power, and that a smaller one can pass.
 - `evalstats.passk`: pass@k and pass^k with task-clustered intervals and a paired comparison.
 - `evalstats.plan`: a run-budget planner that splits a budget between tasks and runs per task
-  to minimize the paired t test's exact detectable effect.
+  to minimize the paired t test's detectable effect, computed from the noncentral t
+  distribution.
 - `evalstats.rank_studentized`: rank confidence sets with a studentized critical value, beside
   the unchanged `rank_confidence`.
 
@@ -128,8 +130,8 @@ evidence of coverage. The simulations and their results are in the technical rep
 
 ## More
 
-- [API reference](https://github.com/raj200501/noise-floor/blob/main/docs/api/evalstats.md)
-  of the top-level package and the adapters, generated from the docstrings
+- [API reference](https://github.com/raj200501/noise-floor/blob/main/docs/api/evalstats.md),
+  generated from the docstrings
 - [Runnable examples](https://github.com/raj200501/noise-floor/tree/main/docs/examples), all on
   synthetic or mock data
 - [Changelog](https://github.com/raj200501/noise-floor/blob/main/CHANGELOG.md)

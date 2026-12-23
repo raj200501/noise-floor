@@ -15,11 +15,13 @@ and the changes made.
 - Terminal-Bench 2.0 leaderboard submissions, from the Hugging Face dataset
   `harborframework/terminal-bench-2-leaderboard`: `data/snapshots/tb2-572b2614/` and the
   trimmed job files in `tests/fixtures/tb2/`. License: Apache License, Version 2.0 (full text
-  at the end of this file). The files keep the benchmark's canary string; docs/DATA.md lists
+  at the end of this file). The snapshot files carry the benchmark's canary string, and so does
+  the README beside the fixture job files (`tests/fixtures/tb2/README.md`); docs/DATA.md lists
   the changes from the source.
 - Epoch AI Benchmarking Hub, SWE-bench Verified: `data/snapshots/epoch-swebench/`.
   License: CC BY 4.0. Credit: Epoch AI, Benchmarking Hub (https://epoch.ai). Only derived
-  per-sample outcomes are committed; docs/DATA.md lists the changes from the source.
+  outcomes and per-log metadata are committed, no benchmark content; docs/DATA.md lists the
+  changes from the source.
 
 ## raise-v1-public
 

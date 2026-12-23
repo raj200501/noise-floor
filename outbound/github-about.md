@@ -62,7 +62,7 @@ What it contains:
   Verified from the Epoch AI Benchmarking Hub), which `make reproduce` recomputes from pinned
   snapshots.
 - The E1 factorial study: its design and validation plan were preregistered (locked in advance,
-  before any data), and it has no results yet.
+  before any confirmatory data), and it has no results yet.
 
 What it is not: a new benchmark, a ranking of anyone's agent, or a statement about why any
 submission scored as it did.

@@ -41,7 +41,7 @@ While you work, run the checks for what you touched:
 Before you open a pull request, run `make ci`. `make prepush` runs `make setup` and `make ci`
 on a fresh clone of your last commit, which is what CI does (DECISIONS.md D-015).
 
-Two more checks cover the results rather than the code. `make verify` runs every offline
+Two more checks go beyond the code. `make verify` runs every offline
 integrity check an outsider can run (the recomputation of the leaderboard results from the
 pinned snapshots, the cross-checks of evalstats against statsmodels and R's lme4, the claim and
 freshness checks, the citation and preregistration checks, and the secrets scan) and ends with

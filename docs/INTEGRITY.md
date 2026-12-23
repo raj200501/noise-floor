@@ -145,8 +145,9 @@ rendered); each must make its tool fail.
 network and calls no model.
 
 - `make reproduce` recomputes each board's E2 results (their q3 bounds included) from the
-  pinned snapshots and checks the figures, the leaderboard reports, and the derived summaries
-  (the noise floor, the validation summaries, the method pilots), then lists what it re-derived.
+  pinned snapshots and checks the figures, the leaderboard reports, the reference list
+  (docs/REFERENCES.md), and the derived summaries (the noise floor, the validation summaries,
+  the method pilots, and the E0 validity outputs), then lists what it re-derived.
   It does not rerun the E0 coverage simulations or the E1 study; ship-check's G5 to G7 check
   their banked rows instead.
 - `make crosscheck` reruns the E0 cross-checks, which compare evalstats with reference
