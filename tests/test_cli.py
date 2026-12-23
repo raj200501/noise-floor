@@ -1,11 +1,35 @@
 import json
+import math
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
+import numpy as np
+import pandas as pd
 import pytest
+from scipy import stats
 
-from evalstats import cli, paired_difference
+import evalstats
+from evalstats import (
+    EvalResults,
+    cli,
+    paired_difference,
+    policy_bounds,
+    rank_confidence,
+    read_results,
+    render_report,
+    report,
+    score_interval,
+)
+from evalstats.bounds import AMBIGUOUS
+from evalstats.glmm import Decomposition, FitFailedError, VarianceComponent
+from evalstats.report import pair_verdicts, provenance_line, rank_cautions, report_inputs
 from synth import make_results
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -188,8 +212,9 @@ def test_compare_reads_inspect_logs(tmp_path: Path, capsys: pytest.CaptureFixtur
     args = ["compare", str(tmp_path), "--from", "inspect"]
     assert cli.main([*args, "--a", "mockllm/model-a", "--b", "mockllm/model-b", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["difference"]["estimate"] < 0
-    assert cli.main(["report", str(tmp_path / "log-0.json"), "--from", "inspect"]) == 1
-    assert "need at least 2 models" in capsys.readouterr().err  # one entry: nothing to rank
+    # One entry: nothing to rank, so the report gives its score and bounds instead.
+    assert cli.main(["report", str(tmp_path / "log-0.json"), "--from", "inspect"]) == 0
+    assert "there is nothing to rank" in capsys.readouterr().out
 
 
 def test_one_custom_agent_is_not_reported_as_two(tmp_path: Path) -> None:
@@ -317,3 +342,717 @@ def test_json_is_strict_and_flags_are_checked(
     args = ["power", "--from", "inspect", "--between-var", "0.01", "--within-var", "0.2"]
     assert cli.main(args) == 1
     assert "--from needs an input path" in capsys.readouterr().err
+
+
+# Tests of the audit-round CLI changes (all data here are synthetic or mock fixtures).
+
+DEMO = ROOT / "fixtures" / "demo" / "synthetic_results.csv"
+ZSTD_LOGS = ADAPTERS / "inspect" / "eval-zstd"
+
+
+def _run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    code = cli.main(argv)
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def _json(argv: list[str], capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    code, out, err = _run([*argv, "--json"], capsys)
+    assert code == 0, err
+    payload: dict[str, Any] = json.loads(out)
+    return payload
+
+
+def _status_board(tmp_path: Path) -> Path:
+    """Synthetic runs (labeled synthetic) with statuses the defaults do and do not know.
+
+    At most one run in three of an entry on a task has a status other than ok, so no policy
+    leaves a task without runs.
+    """
+    frame = make_results(n_tasks=12, runs=3, models=("a", "b", "c"), p=(0.7, 0.5, 0.3)).frame
+    frame["status"] = "ok"
+    run = frame["run"].astype(int)  # EvalResults keeps run labels as strings
+    first = run == 0
+    error = first & frame["task"].isin(["t000", "t001", "t002"])
+    frame.loc[error, "status"] = "error"
+    frame.loc[error, "outcome"] = 1.0  # so fail, exclude, and as recorded differ
+    upper = first & frame["task"].isin(["t003", "t004"]) & (frame["model"] == "b")
+    frame.loc[upper, "status"] = "TIMEOUT"
+    timeout = (run == 1) & (frame["task"] == "t005") & (frame["model"] == "c")
+    frame.loc[timeout, "status"] = "timeout"
+    frame["synthetic"] = True
+    path = tmp_path / "statuses.csv"
+    frame.to_csv(path, index=False)
+    return path
+
+
+def _robust_board(seed: int) -> EvalResults:
+    """A small synthetic board (labeled synthetic) with one timeout run, on entry c."""
+    frame = make_results(
+        n_tasks=8, runs=4, models=("a", "b", "c"), p=(0.75, 0.5, 0.3), seed=seed
+    ).frame
+    frame["status"] = "ok"
+    frame.loc[frame.index[frame["model"] == "c"][0], "status"] = "timeout"
+    return EvalResults.from_frame(frame)
+
+
+def test_report_names_other_statuses_and_takes_ambiguous(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _status_board(tmp_path)
+    code, out, err = _run(["report", str(path), "--n-boot", "200"], capsys)
+    assert code == 0
+    assert "11 runs have a status that is neither ok nor ambiguous (error 9, TIMEOUT 2)" in out
+    assert "no bound here covers them" in out and "no score here depends" not in out
+    assert "warning: runs with a status that is neither ok nor ambiguous (error 9" in err
+    payload = _json(["report", str(path), "--n-boot", "200"], capsys)
+    assert payload["other_statuses"] == {"error": 9, "TIMEOUT": 2}
+    assert any("(error 9, TIMEOUT 2)" in w for w in payload["warnings"])
+    narrow = {m["model"]: (m["lower"], m["upper"]) for m in payload["policy_bounds"]["models"]}
+    statuses = ["error", "TIMEOUT", "timeout"]
+    wide_payload = _json(["report", str(path), "--n-boot", "200", "--ambiguous", *statuses], capsys)
+    assert wide_payload["other_statuses"] == {} and wide_payload["warnings"] == []
+    wide = {m["model"]: (m["lower"], m["upper"]) for m in wide_payload["policy_bounds"]["models"]}
+    for m in policy_bounds(read_results(path), ambiguous=statuses).models:
+        assert wide[m.model] == pytest.approx((m.lower, m.upper))
+    assert wide != narrow  # naming more statuses ambiguous widens the bounds
+    for model, (lo, hi) in narrow.items():
+        assert wide[model][0] <= lo + 1e-12 and hi <= wide[model][1] + 1e-12
+    renamed = tmp_path / "state.csv"
+    pd.read_csv(path).rename(columns={"status": "state"}).to_csv(renamed, index=False)
+    code, out, _ = _run(["report", str(renamed), "--n-boot", "200"], capsys)
+    assert code == 0 and "## Ambiguous runs" not in out and "no run statuses" in out
+    payload = _json(["report", str(renamed), "--n-boot", "200", "--status-col", "state"], capsys)
+    assert payload["other_statuses"] == {"error": 9, "TIMEOUT": 2}
+    code, _, err = _run(["report", str(renamed), "--status-col", "status"], capsys)
+    assert code == 1 and "no column 'status' (--status-col)" in err
+    code, _, err = _run(["report", str(path), "--ambiguous", "ok"], capsys)
+    assert code == 1 and "--ambiguous cannot list 'ok'" in err
+
+
+def test_policy_scores_runs_as_the_bounds_policies_do(
+    tmp_path: Path, csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _status_board(tmp_path)
+    results = read_results(path)
+    for statuses in (list(AMBIGUOUS), ["error", "TIMEOUT", "timeout"]):
+        scores = {m.model: m.scores for m in policy_bounds(results, ambiguous=statuses).models}
+        for policy in ("as_scored", "fail", "exclude"):
+            flags = ["--policy", policy, "--ambiguous", *statuses]
+            compared = _json(["compare", str(path), "--a", "a", "--b", "c", *flags], capsys)
+            assert compared["score_a"] == pytest.approx(scores["a"][policy])
+            assert compared["score_b"] == pytest.approx(scores["c"][policy])
+            assert compared["policy"] == {
+                "policy": policy,
+                "ambiguous": statuses,
+                "status_col": "status",
+            }
+            ranked = _json(["rank", str(path), "--n-boot", "200", *flags], capsys)
+            for interval in ranked["intervals"]:
+                assert interval["score"] == pytest.approx(scores[interval["model"]][policy])
+    a = scores["a"]  # the last statuses: the three policies give three scores
+    assert len({round(a[p], 9) for p in ("as_scored", "fail", "exclude")}) == 3
+    powered = _json(["power", str(path), "--a", "a", "--b", "c", "--policy", "fail"], capsys)
+    assert powered["policy"]["policy"] == "fail" and powered["status_counts"]["a"]["not_ok"] == 3
+    code, _, err = _run(
+        ["compare", str(csv_path), "--a", "a", "--b", "b", "--policy", "fail"], capsys
+    )
+    assert code == 1 and "--policy fail needs run statuses" in err
+
+
+def test_no_ordering_is_robust_while_its_paired_interval_includes_zero() -> None:
+    flagged = 0
+    for seed in range(30):
+        ranks, bounds = report_inputs(_robust_board(seed), n_boot=200, seed=0)
+        assert bounds is not None
+        supported = {(p.higher, p.lower): bool(p.supported) for p in ranks.adjacent}
+        cautions = [c for c in rank_cautions(ranks, bounds) if "Imbens and Manski" in c]
+        verdicts = pair_verdicts(bounds, ranks)
+        for pair, verdict in zip(bounds.adjacent, verdicts, strict=True):
+            paired = supported[(pair.higher, pair.lower)]
+            assert verdict["supported"] == paired
+            assert verdict["robust_and_supported"] == (pair.robust and paired)
+            named = any(f"{pair.higher} over {pair.lower}" in c for c in cautions)
+            assert named == (pair.robust and not paired)
+            flagged += int(named)
+        text = render_report(ranks, bounds, title="synthetic")
+        both = sum(bool(v["robust_and_supported"]) for v in verdicts)
+        assert f"and {both} also with it" in text
+        assert all(c in text for c in cautions)
+    assert flagged > 0  # some boards have such a pair, so the property is exercised
+
+
+def test_rank_prints_cautions_and_the_design_note(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _run(["rank", str(HARBOR_JOB), "--from", "harbor"], capsys)
+    assert code == 0 and "Caution: the rank intervals order 1 adjacent pair" in out
+    assert "note: no coverage check exists for rank intervals at 3 tasks" in out
+    payload = _json(["rank", str(HARBOR_JOB), "--from", "harbor"], capsys)
+    from evalstats.adapters import read_harbor
+
+    expected = rank_cautions(rank_confidence(read_harbor(HARBOR_JOB), n_boot=2000, seed=0))
+    assert expected and payload["cautions"] == expected
+    assert all(c in out for c in expected)
+    assert report.design_note(3) in payload["notes"]
+    code, out, _ = _run(["rank", str(DEMO), "--n-boot", "500"], capsys)
+    assert code == 0 and "Caution" not in out and "note:" not in out
+    payload = _json(["rank", str(DEMO), "--n-boot", "500"], capsys)
+    assert payload["cautions"] == [] and payload["notes"] == []
+
+
+def _md_table(text: str, header: str) -> list[list[str]]:
+    lines = text.splitlines()
+    rows = []
+    for line in lines[lines.index(header) + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip() for cell in line.strip("|").split("|")])
+    return rows
+
+
+def _check_report_json(text: str, payload: dict[str, Any]) -> None:
+    """Every verdict the Markdown report shows is in its JSON."""
+    ranks = payload["ranks"]
+    rows = _md_table(text, "| Rank | Entry | Score | Rank interval | Could rank first |")
+    assert rows == [
+        [
+            str(r["rank"]),
+            r["model"],
+            f"{r['score']:.3f}",
+            f"{r['best_rank']} to {r['worst_rank']}",
+            "yes" if r["could_be_best"] else "no",
+        ]
+        for r in sorted(ranks["intervals"], key=lambda r: r["rank"])
+    ]
+    assert set(ranks["top_set"]) == {row[1] for row in rows if row[4] == "yes"}
+    pairs = ranks["adjacent"]
+    assert _md_table(text, "| Higher | Lower | Gap | Interval | Supported |") == [
+        [
+            p["higher"],
+            p["lower"],
+            f"{p['difference']:+.3f}",
+            f"[{p['lo']:+.3f}, {p['hi']:+.3f}]",
+            "yes" if p["supported"] else "no",
+        ]
+        for p in pairs
+    ]
+    n_supported = sum(bool(p["supported"]) for p in pairs)
+    assert f"{n_supported} of {len(pairs)} adjacent orderings are supported" in text
+    assert ranks["share_adjacent_supported"] == pytest.approx(n_supported / len(pairs))
+    lines = text.splitlines()
+    assert [line for line in lines if line.startswith("Caution:")] == payload["cautions"]
+    notes = [line.removeprefix("Note: ") for line in lines if line.startswith("Note: ")]
+    assert all(n in payload["notes"] for n in notes)
+    assert report.provenance_line(payload["provenance"]) in lines
+    assert ("**Synthetic data.**" in text) == payload["synthetic"]
+    bounds = payload["policy_bounds"]
+    if bounds is None:
+        assert "## Ambiguous runs" not in text
+        return
+    others = payload["other_statuses"]
+    if others:
+        listed = sorted(others.items(), key=lambda kv: (-kv[1], kv[0]))  # JSON sorts keys
+        assert "(" + ", ".join(f"{k} {v}" for k, v in listed) + ")" in text
+    if not any(m["ambiguous_runs"] for m in bounds["models"]):
+        assert "hold under every way" not in text
+        return
+    held = sum(bool(p["identified"]) for p in bounds["adjacent"])
+    both = sum(bool(p["robust_and_supported"]) for p in bounds["adjacent"])
+    assert (
+        f"{held} of {len(bounds['adjacent'])} adjacent orderings hold under every way before "
+        f"sampling error, and {both} also with it"
+    ) in text
+    assert _md_table(text, "| Entry | As scored | Bounds | Ambiguous runs |") == [
+        [
+            m["model"],
+            f"{m['scores']['as_scored']:.3f}",
+            f"[{m['lower']:.3f}, {m['upper']:.3f}]",
+            str(m["ambiguous_runs"]),
+        ]
+        for m in bounds["models"]
+    ]
+
+
+def test_every_markdown_verdict_is_in_the_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    statuses = _status_board(tmp_path)
+    robust = tmp_path / "robust.csv"
+    _robust_board(1).frame.to_csv(robust, index=False)
+    inputs = [
+        [str(HARBOR_JOB), "--from", "harbor"],
+        [str(statuses), "--n-boot", "200"],
+        [str(statuses), "--n-boot", "200", "--ambiguous", "error", "TIMEOUT", "timeout"],
+        [str(robust), "--n-boot", "200"],
+        [str(DEMO), "--n-boot", "200"],
+    ]
+    cautions: list[str] = []
+    for argv in inputs:
+        code, text, _ = _run(["report", *argv], capsys)
+        assert code == 0
+        payload = _json(["report", *argv], capsys)
+        _check_report_json(text, payload)
+        cautions += payload["cautions"]
+    # Both kinds of caution were compared.
+    assert any(c.startswith("Caution: the rank intervals order") for c in cautions)
+    assert any(c.startswith("Caution: the Imbens and Manski interval") for c in cautions)
+
+
+def test_json_carries_warnings_version_and_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "small.csv"
+    make_results(n_tasks=12, runs=2).frame.to_csv(path, index=False)
+    argv = [
+        "compare",
+        str(path),
+        "--a",
+        "a",
+        "--b",
+        "b",
+        "--method",
+        "bootstrap",
+        "--n-boot",
+        "500",
+    ]
+    code, out, err = _run([*argv, "--json"], capsys)
+    assert code == 0
+    payload = json.loads(out)
+    assert any("P-small-boot" in w and "--method" in w for w in payload["warnings"])
+    assert "warning:" in err and "P-small-boot" in err
+    assert payload["evalstats_version"] == evalstats.__version__
+    assert payload["input"]["source"] == "table" and payload["input"]["path"] == str(path)
+    assert payload["input"]["outcome"] == "outcome column 'outcome'"
+    harbor = _json(
+        [
+            "power",
+            str(HARBOR_JOB),
+            "--from",
+            "harbor",
+            "--a",
+            "mock/model-a",
+            "--b",
+            "mock/model-b",
+            "--reward-key",
+            "reward",
+        ],
+        capsys,
+    )
+    assert harbor["input"]["source"] == "harbor" and harbor["input"]["reward_key"] == "reward"
+    inspect = _json(["report", str(ADAPTERS / "inspect" / "json"), "--from", "inspect"], capsys)
+    assert inspect["input"]["outcome"] == "scorer 'match'"
+    decomposed = _json(
+        ["decompose", str(path), "--no-intervals", "--backend", "statsmodels", "--random", "task"],
+        capsys,
+    )
+    assert decomposed["level"] == 0.95 and decomposed["warnings"] == []
+
+
+@pytest.mark.parametrize("module", ["statsmodels", "rpy2", "zstandard"])
+def test_missing_optional_modules_give_one_line(
+    module: str,
+    csv_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def missing(*args: object, **kwargs: object) -> None:
+        raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+
+    monkeypatch.setattr(cli, "_load", missing)
+    code, out, err = _run(["rank", str(csv_path)], capsys)
+    assert code == 1 and out == "" and "Traceback" not in err
+    assert len(err.splitlines()) == 1 and module in err
+    assert "pip install evalstats" not in err  # that PyPI name is another project's (D-058)
+    if module != "zstandard":
+        assert "@ git+https://github.com/raj200501/noise-floor" in err
+
+
+@pytest.mark.parametrize(("module", "backend"), [("statsmodels", "statsmodels"), ("rpy2", "lme4")])
+def test_a_missing_glmm_backend_gives_its_install_line(
+    module: str,
+    backend: str,
+    csv_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, module, None)  # as if it were not installed
+    code, out, err = _run(["decompose", str(csv_path), "--backend", backend], capsys)
+    assert code == 1 and out == "" and len(err.splitlines()) == 1
+    assert "@ git+https://github.com/raj200501/noise-floor" in err
+
+
+def test_a_zstd_log_without_zstandard_gives_one_line(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "zstandard", None)
+    code, _, err = _run(["report", str(ZSTD_LOGS), "--from", "inspect"], capsys)
+    if sys.version_info >= (3, 14):  # the standard library reads zstd members itself
+        assert code == 0
+    else:
+        assert code == 1 and len(err.splitlines()) == 1 and "zstandard" in err
+        assert "Traceback" not in err
+
+
+def test_broken_pipe_and_interrupts_end_quietly(
+    csv_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise BrokenPipeError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli, "_emit", broken)
+        assert _run(["compare", str(csv_path), "--a", "a", "--b", "b"], capsys)[::2] == (0, "")
+
+    def interrupted(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_load", interrupted)
+    assert cli.main(["rank", str(csv_path)]) == 130
+
+
+def test_broken_pipe_in_a_real_process(csv_path: Path) -> None:
+    read_end, write_end = os.pipe()
+    os.close(read_end)  # nobody reads: every write to the pipe fails
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from evalstats.cli import main; sys.exit(main(sys.argv[1:]))",
+                "compare",
+                str(csv_path),
+                "--a",
+                "a",
+                "--b",
+                "b",
+            ],
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        os.close(write_end)
+    assert proc.returncode == 0 and proc.stderr == b""
+
+
+def test_fit_failures_and_r_errors_give_one_line(
+    csv_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class RRuntimeError(Exception):  # rpy2's error class, by name
+        pass
+
+    errors: list[BaseException] = [
+        FitFailedError("no optimizer converged"),
+        RRuntimeError("Error in glmer(f):\n  bad formula"),
+    ]
+    expected = [
+        "the model could not be fitted: no optimizer converged",
+        "R: Error in glmer(f): bad",
+    ]
+    for error, text in zip(errors, expected, strict=True):
+
+        def fail(*args: object, error: BaseException = error, **kwargs: object) -> None:
+            raise error
+
+        monkeypatch.setattr(cli, "decompose", fail)
+        code, out, err = _run(["decompose", str(csv_path)], capsys)
+        assert code == 1 and out == "" and len(err.splitlines()) == 1 and text in err
+
+    def other(*args: object, **kwargs: object) -> None:
+        raise ModuleNotFoundError("No module named 'elsewhere'", name="elsewhere")
+
+    monkeypatch.setattr(cli, "decompose", other)
+    with pytest.raises(ModuleNotFoundError):  # an unexpected missing module is not hidden
+        cli.main(["decompose", str(csv_path)])
+
+
+def test_one_entry_report_renders_its_score_and_bounds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    frame = make_results(n_tasks=6, runs=2, models=("a",), p=(0.9,)).frame
+    frame["status"] = "ok"
+    frame.loc[0, "status"] = "timeout"
+    path = tmp_path / "one.csv"
+    frame.to_csv(path, index=False)
+    code, out, _ = _run(["report", str(path)], capsys)
+    assert code == 0 and "there is nothing to rank" in out
+    assert "| Rank |" not in out and "## Adjacent orderings" not in out
+    expected = score_interval(read_results(path), "a", method="cluster_t")
+    lo, hi = max(0.0, expected.interval.lo), min(1.0, expected.interval.hi)
+    assert f"| a | {expected.interval.estimate:.3f} | [{lo:.3f}, {hi:.3f}] | 6 | 2 |" in out
+    assert expected.interval.hi > 1 and "cut to [0, 1]" in out
+    assert "## Ambiguous runs" in out and "the score's bounds cover every way" in out
+    payload = _json(["report", str(path)], capsys)
+    assert payload["ranks"] is None and payload["skipped"] == "one entry: there is nothing to rank"
+    assert payload["score"]["interval"]["lo"] == pytest.approx(lo)
+    assert payload["score"]["interval"]["hi"] == pytest.approx(hi)
+    assert payload["score"]["uncut"]["hi"] == pytest.approx(expected.interval.hi)
+    assert payload["policy_bounds"]["models"][0]["ambiguous_runs"] == 1
+
+
+def test_unknown_models_list_close_matches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "names.csv"
+    models = ("synth-alpha", "synth-beta")
+    make_results(n_tasks=5, runs=1, models=models, p=(0.6, 0.5)).frame.to_csv(path, index=False)
+    code, _, err = _run(["compare", str(path), "--a", "synth-alpah", "--b", "synth-beta"], capsys)
+    assert code == 1 and "unknown model: 'synth-alpah'; did you mean 'synth-alpha'" in err
+    assert "(the input has 2 models: 'synth-alpha', 'synth-beta')" in err
+    code, _, err = _run(["power", str(path), "--a", "zzz", "--b", "synth-beta"], capsys)
+    assert code == 1 and "unknown model: 'zzz' (the input has 2 models" in err
+
+
+def test_rank_and_compare_are_seeded_by_default(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parser = cli.build_parser()
+    for command in ("compare", "rank", "report"):
+        extra = ["--a", "a", "--b", "b"] if command == "compare" else []
+        assert parser.parse_args([command, "x.csv", *extra]).seed == 0
+    argv = ["rank", str(csv_path), "--n-boot", "300"]
+    first, second = _json(argv, capsys), _json(argv, capsys)
+    assert (
+        first["intervals"]
+        == second["intervals"]
+        == _json([*argv, "--seed", "0"], capsys)["intervals"]
+    )
+    assert first["critical_value"] == second["critical_value"]
+    argv = [
+        "compare",
+        str(csv_path),
+        "--a",
+        "a",
+        "--b",
+        "b",
+        "--method",
+        "bootstrap",
+        "--n-boot",
+        "300",
+    ]
+    assert _json(argv, capsys)["difference"] == _json(argv, capsys)["difference"]
+
+
+def test_power_on_one_run_data_uses_the_task_differences(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = make_results(n_tasks=30, runs=1)
+    path = tmp_path / "one_run.csv"
+    results.frame.to_csv(path, index=False)
+    argv = ["power", str(path), "--a", "a", "--b", "b", "--tasks", "30", "60", "--runs", "1", "3"]
+    code, out, err = _run([*argv, "--json"], capsys)
+    assert code == 0 and "cannot be told apart" in err
+    payload = json.loads(out)
+    d = results.paired("a", "b").differences
+    z = stats.norm.ppf(0.975) + stats.norm.ppf(0.8)
+    first = payload["rows"][0]
+    assert (first["tasks"], first["runs"]) == (30, 1)
+    assert first["mde"] == pytest.approx(z * math.sqrt(np.var(d, ddof=1) / 30))
+    assert all(math.isfinite(row["mde"]) for row in payload["rows"])
+    assert payload["design"]["within_task_var"] == 0.0
+    assert any("cannot be told apart" in n for n in payload["notes"])
+    frame = make_results(n_tasks=30, runs=3).frame
+    frame = frame[~(frame["task"].isin(["t000", "t001"]) & (frame["run"].astype(int) > 0))]
+    mixed = tmp_path / "mixed.csv"
+    frame.to_csv(mixed, index=False)
+    payload = _json(["power", str(mixed), "--a", "a", "--b", "b"], capsys)
+    assert any("2 of 30 shared tasks" in n and "conservative" in n for n in payload["notes"])
+
+
+def test_compare_and_power_refuse_degenerate_requests(
+    tmp_path: Path, csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "one_task.csv"
+    make_results(n_tasks=1, runs=3).frame.to_csv(path, index=False)
+    for method in ("bootstrap", "bca"):
+        code, _, err = _run(
+            ["compare", str(path), "--a", "a", "--b", "b", "--method", method], capsys
+        )
+        assert code == 1 and f"--method {method} needs at least 2 shared tasks" in err
+    assert cli.main(["compare", str(path), "--a", "a", "--b", "b"]) == 0  # cluster_t still runs
+    capsys.readouterr()
+    for command in ("compare", "power"):
+        code, _, err = _run([command, str(csv_path), "--a", "a", "--b", "a"], capsys)
+        assert code == 1 and "--a and --b name the same model" in err
+
+
+def test_provenance_line_counts_match_the_frame(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _status_board(tmp_path)
+    frame = pd.read_csv(path)
+    frame = frame[
+        ~((frame["model"] == "a") & frame["task"].isin(["t010", "t011"]) & (frame["run"] == 2))
+    ]
+    frame.to_csv(path, index=False)
+    code, out, _ = _run(["report", str(path), "--n-boot", "200"], capsys)
+    assert code == 0
+    line = next(line for line in out.splitlines() if line.startswith("Input: "))
+    runs = frame.groupby(["model", "task"]).size()
+    assert line.startswith("Input: a results table (outcome column 'outcome'); ")
+    assert (
+        f"{frame['model'].nunique()} entries, {frame['task'].nunique()} tasks, {len(frame)} runs"
+        in line
+    )
+    assert f"min {runs.min()}, median {runs.median():g}, max {runs.max()}" in line
+    counts = frame["status"].value_counts()
+    assert "statuses " + ", ".join(f"{k} {v}" for k, v in counts.items()) in line
+    assert line.endswith(f"evalstats {evalstats.__version__}.")
+    payload = _json(["report", str(path), "--n-boot", "200"], capsys)
+    info = payload["provenance"]
+    assert (info["entries"], info["tasks"], info["runs"]) == (3, 12, len(frame))
+    assert info["runs_per_task"] == {"min": 2, "median": 3.0, "max": 3}
+    assert info["status_counts"] == {str(k): int(v) for k, v in counts.items()}
+    assert provenance_line(info) == line
+
+
+def test_smallest_rank_cell_matches_the_coverage_study() -> None:
+    cells = json.loads((ROOT / "artifacts" / "e0" / "coverage.json").read_text())["cells"]
+    rank_cells = {
+        c["cell"]: c["params"]["n_tasks"] for c in cells if c["method"].startswith("rank_")
+    }
+    assert rank_cells["R-small-sim"] == report.SMALLEST_RANK_CELL_TASKS == min(rank_cells.values())
+
+
+def test_help_is_plain_and_options_name_their_caveats(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    helps = []
+    for argv in ([], *([c] for c in cli.SUBCOMMANDS)):
+        with pytest.raises(SystemExit):
+            cli.main([*argv, "--help"])
+        helps.append(capsys.readouterr().out)
+    assert all("``" not in text for text in helps)
+    assert cli.DESCRIPTION in helps[0]
+    rank_help = " ".join(helps[1 + list(cli.SUBCOMMANDS).index("rank")].split())
+    assert "known issue N2" in rank_help
+    payload = _json(
+        ["compare", str(csv_path), "--a", "a", "--b", "b", "--method", "mover_wilson"], capsys
+    )
+    expected = paired_difference(read_results(csv_path), "a", "b", method="mover_wilson")
+    assert payload["difference"]["method"] == expected.difference.method
+    assert payload["difference"]["lo"] == pytest.approx(expected.difference.lo)
+
+
+def test_marginal_ranks_warn_on_stderr_and_keep_the_json(
+    csv_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = _run(
+        ["rank", str(csv_path), "--marginal", "--n-boot", "300", "--json"], capsys
+    )
+    assert code == 0 and "warning: marginal rank intervals have a known issue (N2)" in err
+    payload = json.loads(out)
+    assert any("(N2)" in w for w in payload["warnings"]) and payload["simultaneous"] is False
+    expected = rank_confidence(read_results(csv_path), simultaneous=False, n_boot=300, seed=0)
+    assert [(i["model"], i["best_rank"], i["worst_rank"]) for i in payload["intervals"]] == [
+        (r.model, r.best_rank, r.worst_rank) for r in expected.intervals
+    ]
+    assert "known issue (N2)" in render_report(expected, title="m")
+    code, _, err = _run(["rank", str(csv_path), "--n-boot", "300"], capsys)
+    assert code == 0 and "N2" not in err
+
+
+def test_input_errors_say_what_to_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, _, err = _run(["report", str(HARBOR_JOB)], capsys)
+    assert code == 1 and "is a directory" in err and "--from harbor" in err
+    path = tmp_path / "renamed.csv"
+    frame = make_results(n_tasks=4, runs=2).frame.rename(columns={"model": "entry", "run": "trial"})
+    frame.to_csv(path, index=False)
+    code, _, err = _run(["rank", str(path)], capsys)
+    assert code == 1 and "missing columns: model, run" in err
+    assert "the file's columns are entry, task, trial, outcome" in err
+    assert "--model-col" in err and "--run-col ''" in err
+    argv = ["rank", str(path), "--model-col", "entry", "--run-col", "trial", "--n-boot", "200"]
+    assert cli.main(argv) == 0
+
+
+def _decomposition(backend: str, interval: str, messages: tuple[str, ...] = ()) -> Decomposition:
+    component = VarianceComponent(
+        name="task",
+        kind="random",
+        variance=1.0,
+        share=0.5,
+        lo=0.8,
+        hi=1.2,
+        interval_method=interval,
+    )
+    return Decomposition(
+        backend=backend,
+        formula="outcome ~ 1 + (1 | task)",
+        n_obs=240,
+        level=0.95,
+        components=(component,),
+        fixed_effects={},
+        converged=True,
+        messages=messages,
+    )
+
+
+def test_decompose_warns_about_variational_bayes_intervals(
+    csv_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vb = _decomposition(
+        "statsmodels 0.15.0 BinomialBayesMixedGLM (variational Bayes)",
+        "vb_posterior",
+        ("VB fitting did not converge",),
+    )
+    monkeypatch.setattr(cli, "decompose", lambda *args, **kwargs: vb)
+    code, out, err = _run(["decompose", str(csv_path)], capsys)
+    assert code == 0 and "converged: False" in out
+    assert "warning: statsmodels' variational-Bayes posterior intervals (vb_posterior)" in err
+    assert "--no-intervals" in err and "evalstats[r] @ git+" in err
+    payload = _json(["decompose", str(csv_path)], capsys)
+    assert payload["converged"] is False and payload["level"] == 0.95
+    assert any("vb_posterior" in w for w in payload["warnings"])
+    assert "vb_posterior" not in _run(["decompose", str(csv_path), "--no-intervals"], capsys)[2]
+    lme4 = _decomposition("lme4 1.1-35.5 via rpy2", "profile")
+    monkeypatch.setattr(cli, "decompose", lambda *args, **kwargs: lme4)
+    code, out, err = _run(["decompose", str(csv_path)], capsys)
+    assert code == 0 and err == "" and "converged: True" in out
+    payload = _json(["decompose", str(csv_path)], capsys)
+    assert payload["warnings"] == [] and payload["converged"] is True
+
+
+def test_the_real_statsmodels_backend_gets_the_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "small.csv"
+    make_results(n_tasks=15, runs=2).frame.to_csv(path, index=False)
+    code, _, err = _run(
+        ["decompose", str(path), "--backend", "statsmodels", "--random", "task"], capsys
+    )
+    assert code == 0 and "variational-Bayes posterior intervals (vb_posterior)" in err
+
+
+def test_compare_rank_and_power_count_runs_that_are_not_ok(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from evalstats.adapters import read_harbor
+
+    frame = read_harbor(HARBOR_JOB).frame
+    pair = ["--a", "mock/model-a", "--b", "mock/model-b"]
+    for command in (["compare", *pair], ["rank"], ["power", *pair]):
+        code, out, err = _run(
+            [command[0], str(HARBOR_JOB), "--from", "harbor", *command[1:], "--json"], capsys
+        )
+        assert code == 0
+        counts = json.loads(out)["status_counts"]
+        for model, rows in frame.groupby("model"):
+            bad = rows[rows["status"] != "ok"]
+            assert counts[model]["runs"] == len(rows) and counts[model]["not_ok"] == len(bad)
+            labels = (bad["status"] + "/" + bad["status_reason"]).value_counts()
+            assert counts[model]["by_status"] == {str(k): int(v) for k, v in labels.items()}
+            assert f"note: {model}: {len(bad)} of {len(rows)} runs are not ok (" in err
+
+
+def test_a_narrow_critical_value_is_cautioned_without_a_conflict() -> None:
+    # Synthetic: 3 entries on 4 tasks, where the bootstrap critical value is below the paired t.
+    results = make_results(n_tasks=4, runs=2, models=("a", "b", "c"), p=(0.9, 0.5, 0.1), seed=1)
+    ranks = rank_confidence(results, n_boot=300, seed=0)
+    assert ranks.critical_value < stats.t.ppf(0.975, df=ranks.n_tasks - 1)
+    assert not any(p.supported_simultaneous and not p.supported for p in ranks.adjacent)
+    cautions = rank_cautions(ranks)
+    assert len(cautions) == 1 and cautions[0].startswith("Caution: with 4 tasks the bootstrap")
+    assert cautions[0] in render_report(ranks, title="synthetic")
+    pair = make_results(n_tasks=4, runs=2, models=("a", "b"), p=(0.9, 0.1), seed=1)
+    assert rank_cautions(rank_confidence(pair, n_boot=300, seed=0)) == []  # nothing else to order

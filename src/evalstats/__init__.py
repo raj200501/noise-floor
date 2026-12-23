@@ -16,7 +16,7 @@ from evalstats.compare import (
     paired_difference,
     score_interval,
 )
-from evalstats.glmm import Decomposition, VarianceComponent, decompose
+from evalstats.glmm import Decomposition, FitFailedError, VarianceComponent, decompose
 from evalstats.intervals import (
     Interval,
     bca_interval,
@@ -39,6 +39,7 @@ from evalstats.rank import AdjacentPair, RankConfidence, RankInterval, rank_conf
 from evalstats.readers import read_csv, read_jsonl, read_results
 from evalstats.report import confidence_report, render_report
 from evalstats.schema import EvalResults, PairedScores, SchemaError
+from evalstats.validity import UnsupportedDesignWarning
 
 __version__ = "0.0.1"
 
@@ -49,6 +50,7 @@ __all__ = [
     "ContrastDifference",
     "Decomposition",
     "EvalResults",
+    "FitFailedError",
     "Interval",
     "PairedComparison",
     "PairedDesign",
@@ -58,6 +60,7 @@ __all__ = [
     "RankInterval",
     "SchemaError",
     "ScoreInterval",
+    "UnsupportedDesignWarning",
     "VarianceComponent",
     "__version__",
     "bca_interval",
