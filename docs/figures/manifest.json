@@ -13,7 +13,7 @@
    }
   },
   "e2-tb2-gaps-compact.svg": {
-   "sha256": "56403d20096eb3bf5d7c0e69f42b1c42f9f320e87273635d64b255c83af5387a",
+   "sha256": "4d3438f8012a8e1f9e24e923b76184b7f828a85eaa7aeb5def787beb5046404d",
    "sources": {
     "artifacts/e2/tb2/results.json": "578bf9523e201430a1287fcbd01bae8c19592191ab9f4e48ab08867fbfaee726"
    }

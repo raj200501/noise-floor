@@ -764,3 +764,25 @@ def test_no_text_comes_near_the_right_edge(tmp_path, monkeypatch) -> None:
         limit = int(ET.fromstring(svg).get("width")) - report.RIGHT_MARGIN
         for edge, text in right_edges(svg):
             assert edge <= limit, f"{name}: {text!r} reaches {edge:.0f} > {limit}"
+
+
+def test_compact_labels_stop_short_of_the_margin_by_more_than_float_noise() -> None:
+    # The compact figure's label column is set against the margin, and a label with two-digit
+    # ranks and "separated" (179.4 px by text_px) would end exactly on it. Whether it then passes
+    # test_no_text_comes_near_the_right_edge turns on the last bit of text_px's sum, which
+    # Python 3.11 and 3.12 round differently. So the labels keep more room than float noise:
+    # 1e-9 px is far above that noise and far below the 0.1 px steps the SVG writes.
+    svg = (BANKED / "e2-tb2-gaps-compact.svg").read_text()
+    root = ET.fromstring(svg)
+    limit = int(root.get("width")) - report.RIGHT_MARGIN
+    font = style_fonts(style_of(svg))
+    column = [
+        e
+        for e in root.iter(f"{{{NS['s']}}}text")
+        if e.get("class") in ("label", "label em", "note")
+    ]
+    assert len(column) == 2 * len(compact_labels(svg))  # each label's ranks and numbers
+    for e in column:
+        size, bold = font(e.get("class") or "")
+        end = float(e.get("x")) + report.text_px(e.text or "", size, bold=bold)
+        assert end < limit - 1e-9, (e.text, end)

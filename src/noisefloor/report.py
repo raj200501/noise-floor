@@ -994,7 +994,12 @@ def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
     ticks = nice_ticks(-g.bound, g.bound)
     tick_text = [_gap_ticks(t) for t in ticks]
     tick_half = max(text_px(t, size) for t in tick_text) / 2
-    lx = width - RIGHT_MARGIN - label_px  # the labels' left edge
+    # The labels' left edge: the start that would put the widest label's end on the margin,
+    # less 1e-7 px, rounded down to the 0.1 px steps the SVG writes. Rounding to the nearest
+    # step could put a label up to 0.05 px past the margin. And a label can end exactly on it
+    # (two-digit ranks and "separated" do), where the last bit of text_px's sum, which Python
+    # 3.11 and 3.12 round differently, would decide which side it falls on.
+    lx = math.floor(10 * (width - RIGHT_MARGIN - label_px) - 1e-6) / 10
     x0, x1 = LEFT + tick_half, lx - 24  # the leader lines bend in the gap between them
 
     def x(v: float) -> float:
