@@ -17,8 +17,10 @@
 # Exit codes: 0 pass; 3 fail, when the data support a regression (or, with --margin, do not
 # show non-inferiority within the margin); 1 unreadable or invalid data; 2 a usage error.
 # A baseline task with no rows for the candidate counts as a failure (--missing fail, the
-# default), so a crash cannot pass as a tie. On a pass, the summary states the smallest
-# regression the pass could have missed (an MDE, by the normal approximation).
+# default), so a crash cannot pass as a tie. A pass is not evidence of no regression: the
+# summary states the largest regression the interval allows, and the regression the gate
+# detects with 80% power, the default (an MDE, by the normal approximation); a smaller
+# regression can pass.
 #
 # evalstats installs from git at a pinned commit; the name evalstats on PyPI belongs to an
 # unrelated project.

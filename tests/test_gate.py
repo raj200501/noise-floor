@@ -2,8 +2,10 @@
 
 import itertools
 import math
+import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +13,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from evalstats import EvalResults, SchemaError, paired_difference
+from evalstats import EvalResults, SchemaError, paired_difference, validity
 from evalstats.gate import (
     EXIT_DATA_ERROR,
     EXIT_FAIL,
@@ -29,6 +31,30 @@ from synth import make_results
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "docs" / "examples"
+
+
+def cell(method: str, max_tasks: int, alternative: str = "more tasks") -> dict[str, object]:
+    """A hypothetical failing paired cell for the validity table (not an E0 result)."""
+    return {
+        "function": "paired_difference",
+        "method": method,
+        "max_tasks": max_tasks,
+        "coverage": 0.9,
+        "nominal": 0.95,
+        "alternative": alternative,
+    }
+
+
+@pytest.fixture(autouse=True)
+def pinned_validity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run these tests against a fixed validity table with one stand-in cell like P-small-boot.
+
+    E0 part 2 can add failing cells when it banks (prereg 0005 has paired cluster_t cells at 85
+    tasks and mover_wilson cells at 30), which would change these tests' warnings and notes;
+    test_bootstrap_is_refused_at_20_tasks_in_the_live_table reads the live table.
+    """
+    table = {"unsupported": {"X-small-boot": cell("bootstrap", 20, "method='cluster_t'")}}
+    monkeypatch.setattr(validity, "_DATA", table)
 
 
 def frame_of(rows: list[tuple[str, str, int, float]]) -> EvalResults:
@@ -141,10 +167,18 @@ def test_holm_can_turn_a_one_candidate_fail_into_a_pass() -> None:
     res = make_results(n_tasks=40, runs=2, models=models, p=(0.6, 0.5, 0.6, 0.6), seed=7)
     alone = gate(res, "base", ["c1"]).rows[0]
     assert 0.025 / 3 < alone.p_one_sided < 0.025 and alone.decision == "fail"
-    rows = gate(res, "base", ["c1", "c2", "c3"]).rows
+    together = gate(res, "base", ["c1", "c2", "c3"])
+    rows = together.rows
     assert rows[0].p_one_sided == alone.p_one_sided
     assert [r.p_holm for r in rows] == pytest.approx(holm([r.p_one_sided for r in rows]))
     assert rows[0].p_holm is not None and rows[0].p_holm > 0.025 and rows[0].decision == "pass"
+    # The pass says so, and the interval's bound is marked as not adjusted.
+    assert rows[0].comparison.difference.hi < 0  # the unadjusted interval lies below zero
+    assert all(r.p_one_sided >= 0.025 for r in rows[1:])
+    text = render_gate(together)
+    assert text.count("it passes only after the Holm adjustment across 3 candidates") == 1
+    assert f"would fail (one-sided p {alone.p_one_sided:.3g} < 0.025)" in text
+    assert "not adjusted for the 3 candidates" in text
 
 
 # --- missing and extra tasks -------------------------------------------------------------
@@ -264,6 +298,32 @@ def test_a_pass_that_depends_on_the_baselines_crashes_is_flagged() -> None:
     assert "this candidate would fail" in render_gate(result)
 
 
+def test_a_flip_through_holm_names_the_adjustment() -> None:
+    # Synthetic, one run per task on 60 tasks. Candidate a loses 11 of the baseline's successes
+    # and wins 3 tasks (one-sided p between 0.0125 and 0.025); candidate b loses 22, each a
+    # timeout. Beside b, a fails; with b's timeouts counted as successes, b ties the baseline,
+    # Holm doubles a's p-value, and a passes, though a's own pair has no ambiguous run.
+    rows = []
+    for i in range(60):
+        task, base = f"t{i:02d}", float(i < 30)
+        a = 0.0 if i < 11 else float(i < 33)
+        b, b_status = (0.0, "timeout") if i < 22 else (base, "ok")
+        rows += [("base", task, 0, base, "ok"), ("a", task, 0, a, "ok")]
+        rows.append(("b", task, 0, b, b_status))
+    res = EvalResults.from_frame(
+        pd.DataFrame(rows, columns=["model", "task", "run", "outcome", "status"])
+    )
+    result = gate(res, "base", ["a", "b"])
+    a_row, b_row = result.rows
+    assert 0.0125 < a_row.p_one_sided < 0.025 and a_row.decision == "fail"
+    assert a_row.ambiguous_runs == 0 and a_row.holds_if_ambiguous_succeed is False
+    assert b_row.ambiguous_runs == 22 and b_row.holds_if_ambiguous_succeed is False
+    text = render_gate(result)
+    assert "its pair has no ambiguous runs, so the change comes from the Holm adjustment" in text
+    assert "(0 such runs in this pair)" not in text
+    assert "this candidate would pass (22 such runs in this pair)" in text
+
+
 # --- margin mode -------------------------------------------------------------------------
 
 
@@ -278,7 +338,12 @@ def test_margin_mode_boundaries() -> None:
     assert above.decision == "pass" and above.exit_code == EXIT_PASS
     assert above.mode == "margin" and above.rows[0].p_holm is None
     assert "non-inferiority" in above.rows[0].reason
-    assert f"a regression larger than {-lo:.4f} is ruled out" in render_gate(above)
+    text = render_gate(above)
+    assert f"the interval allows a regression up to {-lo:.4f} and rules out a larger one" in text
+    assert "not adjusted" not in text  # margin mode needs no adjustment
+    assert "the gate detects a regression of" not in text  # the MDE line is regression mode's
+    md = render_gate(above, markdown=True)
+    assert "one-sided p (vs 0)" in md  # not the test against the margin
 
 
 def test_margin_mode_needs_every_candidate_and_skips_holm() -> None:
@@ -305,7 +370,7 @@ def test_a_regression_pass_need_not_show_non_inferiority() -> None:
     assert "MDE" in render_gate(tight)
 
 
-# --- what a pass rules out ---------------------------------------------------------------
+# --- what a pass says about size ---------------------------------------------------------
 
 
 def test_mde_is_reported_on_a_pass() -> None:
@@ -316,10 +381,49 @@ def test_mde_is_reported_on_a_pass() -> None:
     z = stats.norm.ppf(0.975) + stats.norm.ppf(0.8)
     assert row.mde == pytest.approx(z * row.comparison.se)
     text = render_gate(result)
-    assert f"{row.mde:.4f}" in text and "normal approximation" in text
-    other = gate(res, "base", ["cand"], level=0.9, power=0.9).rows[0]
+    # A power statement, not a bound: a smaller regression can pass.
+    assert f"the gate detects a regression of {row.mde:.4f} with power 0.8" in text
+    assert "normal approximation" in text and "a smaller regression can pass" in text
+    assert "does not rule out" not in text
+    # Beside it, the bound the interval gives.
+    lo = row.comparison.difference.lo
+    assert lo < 0 and f"the interval allows a regression up to {-lo:.4f}" in text
+    other = gate(res, "base", ["cand"], level=0.9, power=0.9)
     z = stats.norm.ppf(0.95) + stats.norm.ppf(0.9)
-    assert other.mde == pytest.approx(z * other.comparison.se)
+    assert other.rows[0].mde == pytest.approx(z * other.rows[0].comparison.se)
+    other_text = render_gate(other)
+    assert "with power 0.9" in other_text and "one-sided level 0.05" in other_text
+
+
+def test_a_pass_with_a_negative_estimate_states_the_regression_its_interval_allows() -> None:
+    # Synthetic, one run per task on 50 tasks: the candidate loses 6 tasks the baseline solves
+    # and wins 3, a difference of -0.06 with standard error 0.06. It passes, and its interval
+    # allows a regression larger than the MDE, so the MDE alone would understate what the data
+    # allow.
+    rows = []
+    for i in range(50):
+        base = float(i < 6 or 9 <= i < 30)
+        cand = float(6 <= i < 30)
+        rows += [("base", f"t{i:02d}", 0, base), ("cand", f"t{i:02d}", 0, cand)]
+    result = gate(frame_of(rows), "base", ["cand"])
+    row = result.rows[0]
+    d = row.comparison.difference
+    assert result.decision == "pass" and d.estimate == pytest.approx(-0.06)
+    assert row.comparison.se == pytest.approx(0.06)
+    assert -d.lo > row.mde > 0
+    for out in (render_gate(result), render_gate(result, markdown=True)):
+        assert f"the interval allows a regression up to {-d.lo:.4f}" in out
+        assert "rules out a larger one at one-sided level 0.025" in out
+        assert f"the gate detects a regression of {row.mde:.4f} with power 0.8" in out
+        assert "a smaller regression can pass" in out
+
+
+def test_a_pass_above_zero_says_the_interval_allows_no_regression() -> None:
+    res = make_results(n_tasks=60, models=("cand", "base"), p=(0.85, 0.4), seed=1)
+    result = gate(res, "base", ["cand"])
+    lo = result.rows[0].comparison.difference.lo
+    assert result.decision == "pass" and lo > 0
+    assert f"the interval allows no regression (lower end {lo:+.4f})" in render_gate(result)
 
 
 def test_mde_with_several_candidates_uses_holms_first_step() -> None:
@@ -343,6 +447,9 @@ def test_zero_standard_error_is_handled_as_compare_handles_it() -> None:
     assert row.comparison.t_stat == 0.0 and row.comparison.p_value == 1.0
     assert row.p_one_sided == 0.5 and row.decision == "pass" and row.mde == 0.0
     assert any("standard error is 0" in note for note in result.notes)
+    text = render_gate(result)  # no claim that the gate detects a regression of size 0
+    assert "the gate detects a regression of" not in text
+    assert "the interval allows no regression" in text
     better = frame_of([("base", t, 0, 0.0) for t in tasks] + [("cand", t, 0, 1.0) for t in tasks])
     row = gate(better, "base", ["cand"]).rows[0]
     assert row.p_one_sided == 1.0 and row.decision == "pass"
@@ -351,15 +458,62 @@ def test_zero_standard_error_is_handled_as_compare_handles_it() -> None:
 # --- methods -----------------------------------------------------------------------------
 
 
-def test_bootstrap_is_refused_at_20_tasks() -> None:
+def test_bootstrap_is_refused_at_20_tasks_in_the_live_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(validity, "_DATA", validity._load())  # the packaged table, not the pin
+    assert validity.unsupported_rules()["P-small-boot"]["max_tasks"] == 20
     small = make_results(n_tasks=20, models=("cand", "base"), seed=1)
     with pytest.raises(GateUsageError, match="P-small-boot") as err:
+        gate(small, "base", ["cand"], method="bootstrap")
+    assert exit_code_for(err.value) == EXIT_USAGE_ERROR
+
+
+def test_bootstrap_is_refused_up_to_its_cells_task_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    small = make_results(n_tasks=20, models=("cand", "base"), seed=1)
+    with pytest.raises(GateUsageError, match="X-small-boot") as err:
         gate(small, "base", ["cand"], method="bootstrap")
     assert exit_code_for(err.value) == EXIT_USAGE_ERROR
     ok = make_results(n_tasks=21, models=("cand", "base"), seed=1)
     result = gate(ok, "base", ["cand"], method="bootstrap", n_boot=500)
     assert result.rows[0].comparison.difference.method == "bootstrap"
     assert any("paired t-test" in note for note in result.notes)
+    # The refusal follows the table: a bootstrap cell at 85 tasks refuses 60.
+    monkeypatch.setattr(validity, "_DATA", {"unsupported": {"X-boot-85": cell("bootstrap", 85)}})
+    mid = make_results(n_tasks=60, models=("cand", "base"), seed=1)
+    with pytest.raises(GateUsageError, match="X-boot-85") as err:
+        gate(mid, "base", ["cand"], method="bootstrap")
+    assert exit_code_for(err.value) == EXIT_USAGE_ERROR
+
+
+def test_another_methods_failing_cell_warns_and_is_noted_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Hypothetical cells of the kinds E0 part 2 could list (not E0 results). Only bootstrap is
+    # refused; another method runs with the library's warning, as it does elsewhere, and the
+    # notes name the cell. The decision is the one the gate gives without the cell.
+    res = make_results(n_tasks=60, models=("cand", "base"), p=(0.5, 0.6), seed=3)
+    before = gate(res, "base", ["cand"])
+    table = {"X-t-85": cell("cluster_t", 85), "X-mw-30": cell("mover_wilson", 30)}
+    monkeypatch.setattr(validity, "_DATA", {"unsupported": table})
+    with pytest.warns(validity.UnsupportedDesignWarning, match="X-t-85"):
+        after = gate(res, "base", ["cand"])
+    assert after.rows == before.rows and after.exit_code == before.exit_code
+    flagged = [n for n in after.notes if "X-t-85" in n]
+    assert len(flagged) == 1 and flagged[0].startswith("cand: method cluster_t under-covered")
+    assert "this pair has 60" in flagged[0] and "prefer more tasks" in flagged[0]
+    assert flagged[0] in render_gate(after) and flagged[0] in render_gate(after, markdown=True)
+    assert not any("X-t-85" in n for n in before.notes)
+    with warnings.catch_warnings():  # a design larger than the cell's: no warning, no note
+        warnings.simplefilter("error")
+        large = gate(make_results(n_tasks=86, models=("cand", "base"), seed=3), "base", "cand")
+    assert not any("X-t-85" in n for n in large.notes)
+    # mover_wilson: a listed cell means E0 part 2 has checked it, so the pending note gives way.
+    small = make_results(n_tasks=30, models=("cand", "base"), seed=2)
+    with pytest.warns(validity.UnsupportedDesignWarning, match="X-mw-30"):
+        mw = gate(small, "base", ["cand"], method="mover_wilson")
+    assert any("X-mw-30" in n for n in mw.notes)
+    assert not any(PENDING_NOTE in n for n in mw.notes)
 
 
 def test_bootstrap_refusal_counts_paired_tasks_after_dropping() -> None:
@@ -485,12 +639,24 @@ def test_null_smoke_false_fail_rate() -> None:
         fails += result.decision == "fail"
     rate, mcse = fails / n, math.sqrt(0.025 * 0.975 / n)
     assert abs(rate - 0.025) <= 3 * mcse
+    assert fails > 0  # the band alone would accept a gate that never fails
 
 
-def test_example_runs_offline_and_says_its_data_are_synthetic() -> None:
+def no_network_prefix() -> list[str]:
+    """``unshare -rn`` where the OS allows it without privileges, as G9 runs the examples."""
+    if shutil.which("unshare"):
+        probe = subprocess.run(["unshare", "-rn", "true"], capture_output=True, check=False)
+        if probe.returncode == 0:
+            return ["unshare", "-rn"]
+    return []
+
+
+def test_example_runs_and_says_its_data_are_synthetic() -> None:
+    # tools/ship_check.py's G9 runs each example in a network namespace where it can; so does
+    # this test, and where the OS allows none it runs the example as it is.
     script = EXAMPLES / "06_ci_gate.py"
     out = subprocess.run(
-        [sys.executable, str(script)],
+        [*no_network_prefix(), sys.executable, str(script)],
         cwd=EXAMPLES,
         capture_output=True,
         text=True,
@@ -500,6 +666,17 @@ def test_example_runs_offline_and_says_its_data_are_synthetic() -> None:
     assert out.returncode == 0, out.stderr
     assert "Synthetic data" in out.stdout and "not model results" in out.stdout
     assert "evalstats gate: FAIL" in out.stdout and "evalstats gate: PASS" in out.stdout
+    assert "the interval allows a regression up to" in out.stdout
+    assert "a smaller regression can pass" in out.stdout
+
+
+@pytest.mark.parametrize("path", ["06_ci_gate.py", "ci-gate.yml"])
+def test_the_examples_state_the_mde_as_a_power_statement(path: str) -> None:
+    # The MDE is the regression the gate detects with the stated power; a smaller one can pass.
+    text = " ".join((EXAMPLES / path).read_text().replace("#", " ").split())
+    assert "could have missed" not in text
+    assert "a smaller regression can pass" in text
+    assert "the largest regression the interval allows" in text
 
 
 def test_draft_workflow_is_inert_and_uses_the_gate() -> None:

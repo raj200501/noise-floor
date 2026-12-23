@@ -4,7 +4,8 @@ A baseline (main) and three candidates run on the same tasks: one with a planted
 one that crashed on some tasks (it has no rows for them), and one with no planted difference.
 The gate fails only when the data support a regression, or, with a margin, when they do not show
 non-inferiority within it. Tasks a candidate has no rows for count as failures unless you say
-otherwise, and on a pass the gate states the smallest regression the pass could have missed.
+otherwise. On a pass the gate states the largest regression the interval allows and the
+regression it detects with the stated power (an MDE); a smaller regression can pass.
 A CI job exits with result.exit_code (0 pass, 3 fail), and exit_code_for gives 1 for bad data
 and 2 for bad arguments; docs/examples/ci-gate.yml is a draft workflow to copy.
 Usage: python docs/examples/06_ci_gate.py

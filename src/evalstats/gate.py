@@ -26,26 +26,38 @@ with a :class:`MissingTasksWarning` that gives their number, and ``"error"`` rai
 :class:`~evalstats.schema.SchemaError` naming them. Tasks only the candidate has are left out
 and counted.
 
-What a pass rules out. Each row's ``mde`` is ``(z_(1 - a) + z_power) * se``, from the paired
-standard error by the normal approximation: the true regression that the gate detects with
-probability ``power``, where ``a`` is the one-sided level ``(1 - level) / 2``, divided by the
-number of candidates in regression mode (the level of Holm's first step; Holm rejects whenever
-that level does, so under the approximation its power at that effect is at least ``power``).
-Paired-t power at that effect is lower when there are few tasks.
+What a pass says about size. A pass is not evidence that there is no regression. On a pass,
+:func:`render_gate` states the largest regression the candidate's interval allows (minus its
+lower end, or none if that end is at or above zero): a larger one is ruled out at the one-sided
+level ``(1 - level) / 2``, not adjusted for the number of candidates. In regression mode it
+also states each row's ``mde``, ``(z_(1 - a) + z_power) * se`` from the paired standard error
+by the normal approximation: the true regression that the gate detects with probability
+``power``, where ``a`` is the one-sided level ``(1 - level) / 2``, divided by the number of
+candidates in regression mode (the level of Holm's first step; Holm rejects whenever that level
+does, so under the approximation its power at that effect is at least ``power``). A smaller
+regression can pass, and paired-t power at that effect is lower when there are few tasks. The
+two statements differ: a pass whose estimate is below zero can have an interval that allows a
+regression larger than its ``mde``. A candidate that passes only after the Holm adjustment
+(gated alone, it would fail) says so.
 
 Ambiguous runs. When the rows have a status column, or the gate added rows for missing tasks,
 each row says whether its decision stands when every ambiguous run counts as a success (the
 ``success`` policy of :func:`evalstats.policy_bounds`): the whole gate runs again on those
-outcomes.
+outcomes, so in regression mode another candidate's ambiguous runs can change a decision
+through the Holm adjustment.
 
 Limits. The decision reads a two-sided interval at one end, which is a one-sided test at
-``(1 - level) / 2``; that one-sided use has no coverage check of its own. A method is refused
-at designs where its paired interval failed its coverage check in E0
-(``evalstats/data/validity.json``; at present ``bootstrap`` at 20 or fewer paired tasks, cell
-P-small-boot), and ``bootstrap``'s regression decision uses the paired t-test's p-value, so near
-zero it can disagree with the bootstrap interval shown beside it. ``mover_wilson`` is accepted
-with the note "coverage check pending (E0 part 2)". ``bca`` has no paired coverage cell and is
-not offered. The gate is exploratory: no preregistered analysis uses it.
+``(1 - level) / 2``; that one-sided use has no coverage check of its own. ``bootstrap`` is
+refused at designs where its paired interval failed its coverage check in E0
+(``evalstats/data/validity.json``; at present 20 or fewer paired tasks, cell P-small-boot), and
+its regression decision uses the paired t-test's p-value, so near zero it can disagree with the
+bootstrap interval shown beside it. Any other method at a design that a failing cell covers
+runs, as it does elsewhere in evalstats, with the
+:class:`~evalstats.validity.UnsupportedDesignWarning` of :func:`evalstats.paired_difference`,
+and the result's ``notes`` name the cell. ``mover_wilson`` carries the note "coverage check
+pending (E0 part 2)" while the validity table lists no failing ``mover_wilson`` cell (E0 part 1
+has none, so a listed one means E0 part 2 has checked it). ``bca`` has no paired coverage cell
+and is not offered. The gate is exploratory: no preregistered analysis uses it.
 
 Exit codes: :data:`EXIT_PASS` (0) and :data:`EXIT_FAIL` (3) from the decision, and from
 :func:`exit_code_for`, :data:`EXIT_DATA_ERROR` (1) for unreadable or invalid data and
@@ -57,7 +69,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pandas as pd
 from scipy import stats
@@ -101,7 +113,8 @@ class GateRow:
     candidate has no rows for and ``n_candidate_only`` the tasks only the candidate has.
     ``ambiguous_runs`` counts the pair's ambiguous runs on the paired tasks, and
     ``holds_if_ambiguous_succeed`` says whether the decision stands when every ambiguous run
-    counts as a success; both are ``None`` when the rows carry no status.
+    counts as a success; both are ``None`` when neither the input nor the rows the gate added
+    for missing tasks carry a status.
     """
 
     candidate: str
@@ -232,15 +245,22 @@ def gate(
         name: base_tasks if missing == "fail" else base_tasks - set(lacking[name]) for name in names
     }
     _apply_missing_policy(missing, lacking, len(base_tasks))
+    # (candidate, paired tasks, cell, rule) for a failing cell of a method that is not refused
+    flagged: list[tuple[str, int, str, dict[str, Any]]] = []
     for name in names:
         n_paired = len(paired_tasks[name])
         if n_paired < 2:
             raise SchemaError(
                 f"{name!r} and {baseline!r} have {n_paired} paired tasks; the gate needs at least 2"
             )
-        refusal = _refusal(method, n_paired)
-        if refusal:
-            raise GateUsageError(refusal)
+        for cell, rule in _failing_cells(method, n_paired):
+            if method == "bootstrap":
+                raise GateUsageError(
+                    f"method {method!r} is refused on {n_paired} paired tasks: its paired "
+                    f"interval under-covered in simulation with {rule['max_tasks']} tasks (E0 "
+                    f"cell {cell}); prefer {rule['alternative']}"
+                )
+            flagged.append((name, n_paired, cell, rule))
     work = results.subset(models=[baseline, *names])
     if missing == "fail" and any(lacking.values()):
         added = pd.DataFrame(
@@ -305,7 +325,7 @@ def gate(
         power=power,
         alpha_one_sided=options.alpha,
         synthetic=is_synthetic(results),
-        notes=_notes(options, power, k, rows),
+        notes=_notes(options, power, k, rows, flagged),
     )
 
 
@@ -378,20 +398,27 @@ def _apply_missing_policy(missing: str, lacking: dict[str, list[str]], n_base: i
             )
 
 
-def _refusal(method: str, n_tasks: int) -> str | None:
-    """Why ``method`` is refused on ``n_tasks`` paired tasks (an E0 failing cell), if it is."""
-    for cell, rule in validity.unsupported_rules().items():
-        if (
-            rule["function"] == "paired_difference"
-            and rule["method"] == method
-            and n_tasks <= int(rule["max_tasks"])
-        ):
-            return (
-                f"method {method!r} is refused on {n_tasks} paired tasks: its paired interval "
-                f"under-covered in simulation with {rule['max_tasks']} tasks (E0 cell {cell}); "
-                f"prefer {rule['alternative']}"
-            )
-    return None
+def _failing_cells(method: str, n_tasks: int) -> list[tuple[str, dict[str, Any]]]:
+    """The E0 failing cells of paired ``method`` that cover a design with ``n_tasks`` tasks.
+
+    The same match as :func:`evalstats.validity.check`, without its warning. The gate refuses
+    ``bootstrap`` on a match; any other method runs with paired_difference's warning.
+    """
+    return [
+        (cell, rule)
+        for cell, rule in validity.unsupported_rules().items()
+        if rule["function"] == "paired_difference"
+        and rule["method"] == method
+        and n_tasks <= int(rule["max_tasks"])
+    ]
+
+
+def _has_failing_cell(method: str) -> bool:
+    """True if the validity table lists a failing paired cell of ``method`` at any size."""
+    return any(
+        rule["function"] == "paired_difference" and rule["method"] == method
+        for rule in validity.unsupported_rules().values()
+    )
 
 
 def _one_sided_p(comparison: PairedComparison, method: str) -> float:
@@ -475,7 +502,13 @@ def _reason(
     return f"{within} shown (lower end {lo:+.4f} > {floor:+g})"
 
 
-def _notes(options: _Options, power: float, k: int, rows: Sequence[GateRow]) -> tuple[str, ...]:
+def _notes(
+    options: _Options,
+    power: float,
+    k: int,
+    rows: Sequence[GateRow],
+    flagged: Sequence[tuple[str, int, str, dict[str, Any]]],
+) -> tuple[str, ...]:
     pct = f"{100 * options.level:g}%"
     notes = [
         f"the decision reads the two-sided {pct} interval at one end, a one-sided test at "
@@ -485,12 +518,20 @@ def _notes(options: _Options, power: float, k: int, rows: Sequence[GateRow]) -> 
         "when there are few tasks"
         + (f"; with {k} candidates, at one-sided level {options.alpha / k:.3g}" if k > 1 else ""),
     ]
-    if options.method == "mover_wilson":
+    if options.method == "mover_wilson" and not _has_failing_cell("mover_wilson"):
         notes.append(f"method mover_wilson: {PENDING_NOTE}")
     if options.method == "bootstrap" and options.margin is None:
         notes.append(
             "method bootstrap: the regression decision uses the paired t-test's one-sided "
             "p-value; near zero it can disagree with the bootstrap interval shown beside it"
+        )
+    for name, n_paired, cell, rule in flagged:
+        notes.append(
+            f"{name}: method {options.method} under-covered in simulation with "
+            f"{rule['max_tasks']} paired tasks (E0 cell {cell}: coverage "
+            f"{float(rule['coverage']):.3f} at nominal {float(rule['nominal']):g}) and this "
+            f"pair has {n_paired}, so its decision rests on an interval that failed its coverage "
+            f"check in a design like this one; prefer {rule['alternative']}"
         )
     notes.extend(
         f"{row.candidate}: every paired task has the same difference, so the standard error is 0 "
@@ -523,7 +564,10 @@ def _rule(result: GateResult) -> str:
 
 
 def _details(result: GateResult, row: GateRow) -> list[str]:
-    """The lines under a row: missing tasks, the ambiguous-run check, what a pass rules out."""
+    """The lines under a row: missing tasks, the ambiguous-run check, and what a pass says.
+
+    On a pass: the regression the interval allows, and the regression the gate detects (MDE).
+    """
     lines = []
     n_base = result.n_baseline_tasks
     if row.n_missing:
@@ -534,36 +578,65 @@ def _details(result: GateResult, row: GateRow) -> list[str]:
         )
     if row.n_candidate_only:
         lines.append(f"{row.n_candidate_only} tasks only this candidate has are left out")
-    if row.holds_if_ambiguous_succeed is False:
-        other = "pass" if row.failed else "fail"
-        lines.append(
-            f"with every ambiguous run counted as a success, this candidate would {other} "
-            f"({row.ambiguous_runs} such runs in this pair)"
-        )
-    elif row.holds_if_ambiguous_succeed and row.ambiguous_runs:
-        lines.append(
-            f"with the {row.ambiguous_runs} ambiguous runs in this pair counted as successes, "
-            "the decision stands"
-        )
-    lo = row.comparison.difference.lo
-    if result.margin is None:
-        if not row.failed:
-            lines.append(
-                f"a pass does not rule out a regression smaller than {row.mde:.4f} (the "
-                f"regression this gate detects with power {result.power:g}; normal approximation)"
-            )
-    elif not row.failed:
-        lines.append(
-            "the interval lies above zero"
-            if lo >= 0
-            else f"a regression larger than {-lo:.4f} is ruled out at one-sided level "
-            f"{result.alpha_one_sided:g}"
-        )
-    elif result.margin < row.mde:
+    lines.extend(_ambiguous_lines(row))
+    if not row.failed:
+        lines.extend(_size_lines(result, row))
+    elif result.margin is not None and result.margin < row.mde:
         lines.append(
             f"the margin is below this design's MDE of {row.mde:.4f}: with no true difference, "
             f"the chance of showing non-inferiority within it is below {result.power:g} (normal "
             "approximation)"
+        )
+    return lines
+
+
+def _ambiguous_lines(row: GateRow) -> list[str]:
+    """Whether the row's decision stands with every ambiguous run counted as a success."""
+    if row.holds_if_ambiguous_succeed is False:
+        other = "pass" if row.failed else "fail"
+        head = f"with every ambiguous run counted as a success, this candidate would {other}"
+        if row.ambiguous_runs:
+            return [f"{head} ({row.ambiguous_runs} such runs in this pair)"]
+        # Its own comparison is unchanged, so only the Holm adjustment can move it.
+        return [
+            f"{head}: its pair has no ambiguous runs, so the change comes from the Holm "
+            "adjustment once the other candidates' ambiguous runs count as successes"
+        ]
+    if row.holds_if_ambiguous_succeed and row.ambiguous_runs:
+        return [
+            f"with the {row.ambiguous_runs} ambiguous runs in this pair counted as successes, "
+            "the decision stands"
+        ]
+    return []
+
+
+def _size_lines(result: GateResult, row: GateRow) -> list[str]:
+    """What a pass says about the size of a regression.
+
+    The regression its interval allows, and in regression mode the regression the gate detects
+    with the requested power (a smaller one can pass).
+    """
+    lines = []
+    alpha, k = result.alpha_one_sided, len(result.rows)
+    regression = result.margin is None
+    if regression and k > 1 and row.p_one_sided < alpha:
+        lines.append(
+            f"it passes only after the Holm adjustment across {k} candidates: gated alone, it "
+            f"would fail (one-sided p {row.p_one_sided:.3g} < {alpha:g})"
+        )
+    lo = row.comparison.difference.lo
+    if lo >= 0:
+        lines.append(f"the interval allows no regression (lower end {lo:+.4f})")
+    else:
+        unadjusted = f", not adjusted for the {k} candidates" if regression and k > 1 else ""
+        lines.append(
+            f"the interval allows a regression up to {-lo:.4f} and rules out a larger one at "
+            f"one-sided level {alpha:g}{unadjusted}"
+        )
+    if regression and row.comparison.se > 0:  # with se 0 a note says the MDE means nothing
+        lines.append(
+            f"the gate detects a regression of {row.mde:.4f} with power {result.power:g} (the "
+            "MDE, by the normal approximation), and a smaller regression can pass"
         )
     return lines
 
@@ -607,7 +680,7 @@ def _markdown(result: GateResult) -> str:
         f"Rule: {_rule(result)}. Exploratory.",
         "",
         f"| candidate | decision | candidate - baseline [{pct} CI] | paired tasks | missing "
-        f"| one-sided p | Holm p | MDE |",
+        f"| one-sided p (vs 0) | Holm p | MDE |",
         "|---|---|---|---:|---:|---:|---:|---:|",
     ]
     for row in result.rows:
