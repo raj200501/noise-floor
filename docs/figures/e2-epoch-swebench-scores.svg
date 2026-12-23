@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="636" viewBox="0 0 760 636" role="img" aria-labelledby="t d">
 <title id="t">SWE-bench Verified (Epoch AI): score of each entry with its 95% interval</title>
 <desc id="d">32 entries in rank order, 462 to 484 tasks; task-clustered t intervals. One row per item; the dot is the estimate and the line its interval. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
-<style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+<style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
-  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #9c9c9c;
     --grid: #2c2c2a; --axis: #383835; --s1: #3987e5; --s2: #d95926; --s3: #199e70; }
 }
 text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -21,7 +21,6 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .ci { stroke: var(--s1); stroke-width: 2; stroke-linecap: round; }
 .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
 .ci.em { stroke: var(--s2); } .dot.em { fill: var(--s2); }
-.dim { opacity: 0.4; }
 .dot.sm { stroke-width: 1; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }

@@ -40,12 +40,15 @@ RIGHT_MARGIN = 10  # no text comes closer than this to a figure's right edge (pi
 COMPACT_HEIGHT = 540  # height limit of the compact gaps figure for README's first screen
 
 # Reference palette roles (light, dark): chart surface, inks, hairlines, and series slots. The
-# accent (slot 2) marks emphasized rows; the zero line wears the secondary ink, 1.5 px.
+# accent (slot 2) marks emphasized rows and every other row keeps slot 1 at full strength, so
+# that all intervals and dots clear 3:1 against the surface (and against GitHub's light and
+# dark pages) in both schemes; nothing is drawn faded. Text wears the inks, each at least 4.5:1;
+# ticks and axis titles take the reference secondary inks. The zero line wears ink2, 1.5 px.
 STYLE = """
-svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
-  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #9c9c9c;
     --grid: #2c2c2a; --axis: #383835; --s1: #3987e5; --s2: #d95926; --s3: #199e70; }
 }
 text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -62,7 +65,6 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .ci { stroke: var(--s1); stroke-width: 2; stroke-linecap: round; }
 .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
 .ci.em { stroke: var(--s2); } .dot.em { fill: var(--s2); }
-.dim { opacity: 0.4; }
 .dot.sm { stroke-width: 1; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }
@@ -141,8 +143,9 @@ def wrap(text: str, max_px: float, size: float, *, bold: bool = False) -> list[s
 class Row:
     """One labeled estimate with its interval (``lo``/``hi`` may be missing).
 
-    ``emphasis`` marks a row for the accent color; when any row of a chart has it, the other
-    rows are dimmed.
+    ``emphasis`` marks a row for the accent color; the other rows keep the series color.
+    ``label_shift`` moves the row's label and note down by that many pixels (up when
+    negative), so that labels of nearby rows in a dense chart keep their distance.
     """
 
     label: str
@@ -151,6 +154,7 @@ class Row:
     hi: float | None
     note: str = ""
     emphasis: bool = False
+    label_shift: float = 0.0
 
 
 def _esc(text: str) -> str:
@@ -209,9 +213,10 @@ def _footer(text: str, width: int, y: float) -> tuple[list[str], float]:
 def _legend(
     entries: Sequence[tuple[str, str]], y: float, width: int, radius: float, small: str = ""
 ) -> tuple[list[str], float]:
-    """A one-line legend of interval keys (``(css class, text)``) from baseline ``y``.
+    """A one-line legend of interval keys (``(class suffix, text)``) from baseline ``y``.
 
-    Each key is a short interval with its dot beside the text, which stays in an ink color.
+    Each key is a short interval with its dot beside the text, which stays in an ink color; a
+    key's class suffix (``" em"``, or ``""`` for the series color) is the one its rows wear.
     An entry that would cross the right margin starts a new line.
     """
     out: list[str] = []
@@ -223,11 +228,9 @@ def _legend(
             x, y = float(LEFT), y + 16
         ky = y - 4
         out.append(
-            f'<line class="ci {cls}" x1="{x:.1f}" y1="{ky:g}" x2="{x + 18:.1f}" y2="{ky:g}"/>'
+            f'<line class="ci{cls}" x1="{x:.1f}" y1="{ky:g}" x2="{x + 18:.1f}" y2="{ky:g}"/>'
         )
-        out.append(
-            f'<circle class="dot {cls}{small}" cx="{x + 9:.1f}" cy="{ky:g}" r="{radius:g}"/>'
-        )
+        out.append(f'<circle class="dot{cls}{small}" cx="{x + 9:.1f}" cy="{ky:g}" r="{radius:g}"/>')
         out.append(f'<text class="label" x="{x + 24:.1f}" y="{y:g}">{_esc(text)}</text>')
         x += needed + 20
     return out, y
@@ -253,9 +256,10 @@ def interval_chart(
 
     Zero gets its own reference line (class ``zero``) whenever it lies strictly inside
     ``domain``. When any row has ``emphasis``, those rows take the accent color (class ``em``),
-    the others are dimmed (class ``dim``), and ``legend`` names the two groups. The note column
-    is as wide as the longest note; ``footer`` is a line under the axis (the source), and
-    ``desc`` extends the screen-reader description.
+    the others keep the series color, and ``legend`` names the two groups. The note column
+    is as wide as the longest note; a row's label and note move together by its
+    ``label_shift``. ``footer`` is a line under the axis (the source), and ``desc`` extends the
+    screen-reader description.
     """
     lo_d, hi_d = domain
     if not hi_d > lo_d:
@@ -275,16 +279,14 @@ def interval_chart(
     head, y = _header(title, subtitle, width)
     keys: list[str] = []
     if emphasized and legend:
-        entries = list(zip(("em", "dim"), legend, strict=True))
+        entries = list(zip((" em", ""), legend, strict=True))
         keys, y = _legend(entries, y + 20, width, dot_radius, small)
     top = y + 16
     plot_bottom = top + row_height * len(rows)
     # The axis title's baseline is 34 px under the plot; a footer starts 20 px under that.
     foot, last = _footer(footer, width, plot_bottom + 54) if footer else ([], plot_bottom + 34)
     height = math.ceil(last + 12)
-    groups = (
-        f" Accent rows: {legend[0]}; dimmed rows: {legend[1]}." if emphasized and legend else ""
-    )
+    groups = f" Accent rows: {legend[0]}; other rows: {legend[1]}." if emphasized and legend else ""
     description = (
         f"{subtitle}{groups} One row per item; the dot is the estimate and the line its interval."
         + (f" {desc}" if desc else "")
@@ -326,10 +328,11 @@ def interval_chart(
     )
     for i, row in enumerate(rows):
         cy = top + row_height * i + row_height / 2
-        role = (" em" if row.emphasis else " dim") if emphasized else ""
+        ty = cy + 4 + row.label_shift  # the baseline of the row's label and note
+        role = " em" if emphasized and row.emphasis else ""
         if row.label:
             out.append(
-                f'<text class="label" x="{label_width}" y="{cy + 4:.1f}" text-anchor="end">'
+                f'<text class="label" x="{label_width}" y="{ty:.1f}" text-anchor="end">'
                 f"{_esc(_fit(row.label, label_width - LEFT))}</text>"
             )
         if row.lo is not None and row.hi is not None:
@@ -342,9 +345,7 @@ def interval_chart(
             f'r="{dot_radius:g}"/>'
         )
         if row.note:
-            out.append(
-                f'<text class="note" x="{x1 + 12:.1f}" y="{cy + 4:.1f}">{_esc(row.note)}</text>'
-            )
+            out.append(f'<text class="note" x="{x1 + 12:.1f}" y="{ty:.1f}">{_esc(row.note)}</text>')
     out += foot
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -655,10 +656,76 @@ class _Gaps:
             f"{BOARDS.get(board, board)}: {k} of {n} adjacent pairs {verb} statistically separated"
         )
 
+    def where(self) -> str:
+        """Which pairs are separated, by rank, for the screen-reader description."""
+        found = [_rank_pair(i) for i, p in enumerate(self.pairs) if p["supported"]]
+        if not found:
+            return "No adjacent pair is separated."
+        return f"Separated pairs: {', '.join(found)}."
+
 
 GAP_LEGEND = ("separated (the interval excludes zero)", "not separated")
 GAP_AXIS = "difference in success rate, higher-ranked minus lower-ranked entry"
 GAP_PAIRING = "Intervals are paired on the tasks both entries attempted and clustered by task."
+GAP_LABEL_WIDTH = 300  # the full gaps figure's label column, which names each row's pair
+LABEL_PITCH = 15.0  # least distance between two label baselines in the compact figure (pixels)
+LABEL_SHIFT = 3.0  # how far a compact label may move off its row to keep that distance
+
+
+def _rank_pair(i: int) -> str:
+    """Adjacent pair ``i`` (from 0) by the ranks of its entries: ``#1 vs #2``."""
+    return f"#{i + 1} vs #{i + 2}"
+
+
+def _pair_label(i: int, higher: str, room: float) -> str:
+    """``#1 <higher entry> vs #2``, the entry's name cut (with an ellipsis) to fit ``room``.
+
+    The row is the gap between the entry ranked ``i + 1`` and the one below it, so the label
+    names the higher entry and gives both ranks; the lower entry's name opens the next row.
+    """
+    size = FONTS["label"][0]
+    head, tail = f"#{i + 1} ", f" vs #{i + 2}"
+    name = short_label(higher)
+    full = f"{head}{name}{tail}"
+    if text_px(full, size) <= room:
+        return full
+    return f"{head}{_fit(name, room - text_px(head + tail, size) - 0.01, size)}{tail}"
+
+
+def spread(ys: Sequence[float], pitch: float) -> list[float]:
+    """The positions nearest to ``ys`` (sorted) that keep their order and ``pitch`` apart.
+
+    Nearest in the least-squares sense: with ``z[k] = y[k] - k * pitch``, the spacing rule is
+    that ``z`` never decreases, so pool adjacent violators on ``ys[k] - k * pitch`` gives the
+    answer. Labels closer than ``pitch`` move apart as one block centered where their rows are.
+    """
+    blocks: list[list[float]] = []  # [sum, count] of each pooled run of targets
+    for k, y in enumerate(ys):
+        blocks.append([y - k * pitch, 1.0])
+        while len(blocks) > 1 and blocks[-2][0] * blocks[-1][1] > blocks[-1][0] * blocks[-2][1]:
+            total, count = blocks.pop()
+            blocks[-1][0] += total
+            blocks[-1][1] += count
+    pooled = [total / count for total, count in blocks for _ in range(int(count))]
+    return [z + k * pitch for k, z in enumerate(pooled)]
+
+
+def _place_labels(candidates: Sequence[int], row_height: float) -> dict[int, float]:
+    """The rows to label, from ``candidates`` in order, with each label's shift in pixels.
+
+    A candidate gets a label when it and every label placed before it can keep
+    ``LABEL_PITCH`` between baselines with none moved more than ``LABEL_SHIFT`` off its row;
+    otherwise it is left out (its row keeps its color, and the full figure labels it).
+    """
+    chosen: list[int] = []
+    shifts: list[float] = []
+    for i in candidates:
+        trial = [*chosen, i]
+        rows = [row_height * j for j in trial]
+        moved = [p - y for p, y in zip(spread(rows, LABEL_PITCH), rows, strict=True)]
+        if max(abs(m) for m in moved) <= LABEL_SHIFT + 1e-9:
+            chosen, shifts = trial, moved
+    return dict(zip(chosen, shifts, strict=True))
 
 
 def _gaps(board: str) -> _Gaps | None:
@@ -684,14 +751,16 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
 
     A pair is separated (prereg 0001, question 1) when its interval excludes zero; the zero
     line is the plot's reference, separated pairs carry the accent color and the word
-    "separated", and the title counts them.
+    "separated", and the title counts them. Each row's label names the higher-ranked entry
+    and the ranks of both (``#1 <entry> vs #2``).
     """
     g = _gaps(board)
     if g is None:
         return None
+    room = GAP_LABEL_WIDTH - LEFT
     rows = [
         Row(
-            label=f"{i + 1} vs {i + 2}: {short_label(str(p['higher']))}",
+            label=_pair_label(i, str(p["higher"]), room),
             estimate=float(p["difference"]),
             lo=float(p["lo"]),
             hi=float(p["hi"]),
@@ -705,15 +774,16 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
         rows,
         title=g.title(board),
         subtitle=(
-            f"Each row is the gap between neighbouring entries with its {g.level}% paired, "
+            f"Each row is the gap between neighboring entries with its {g.level}% paired, "
             "task-clustered interval."
         ),
         axis_label=GAP_AXIS,
         domain=(-g.bound, g.bound),
         tick_format=_gap_ticks,
+        label_width=GAP_LABEL_WIDTH,
         legend=GAP_LEGEND,
         footer=footer,
-        desc=f"{GAP_PAIRING} {desc}",
+        desc=f"{GAP_PAIRING} {g.where()} {desc}",
     )
     return svg, [g.path]
 
@@ -721,24 +791,21 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
 def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
     """The gaps figure at a fixed height (``COMPACT_HEIGHT``) for README's first screen.
 
-    Every adjacent pair is a thin row; only the top pair and the separated pairs are labeled
-    (a label closer than 12 px to the one above it is left out), and the full figure labels
-    every row.
+    Every adjacent pair is a thin row; only the top pair and the separated pairs are labeled,
+    by rank. Labels of nearby rows move apart to ``LABEL_PITCH``, each by at most
+    ``LABEL_SHIFT``; a label that cannot is left out, and the full figure labels every row.
     """
     g = _gaps(board)
     if g is None:
         return None
     footer, desc = _provenance(g.path, g.data)
+    candidates = [i for i, p in enumerate(g.pairs) if i == 0 or p["supported"]]
 
     def rows_at(row_height: float) -> list[Row]:
-        spacing = math.ceil(12 / row_height)  # rows between labels, so they stay 12 px apart
-        labeled: list[int] = []
-        for i, p in enumerate(g.pairs):
-            if (i == 0 or p["supported"]) and (not labeled or i - labeled[-1] >= spacing):
-                labeled.append(i)
+        labeled = _place_labels(candidates, row_height)
         return [
             Row(
-                label=f"{i + 1} vs {i + 2}" if i in labeled else "",
+                label=_rank_pair(i) if i in labeled else "",
                 estimate=float(p["difference"]),
                 lo=float(p["lo"]),
                 hi=float(p["hi"]),
@@ -749,6 +816,7 @@ def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
                 if i in labeled
                 else "",
                 emphasis=bool(p["supported"]),
+                label_shift=labeled.get(i, 0.0),
             )
             for i, p in enumerate(g.pairs)
         ]
@@ -760,7 +828,7 @@ def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
             rows,
             title=g.title(board),
             subtitle=(
-                "Each row is the gap between neighbouring entries, top of the board first, "
+                "Each row is the gap between neighboring entries, top of the board first, "
                 f"with its {g.level}% paired interval."
             ),
             axis_label=GAP_AXIS,
@@ -770,7 +838,7 @@ def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
             label_width=LEFT + math.ceil(widest),
             legend=GAP_LEGEND,
             footer=footer,
-            desc=f"{GAP_PAIRING} {desc} The full figure labels every row.",
+            desc=f"{GAP_PAIRING} {g.where()} {desc} The full figure labels every row.",
             dot_radius=3.0,
         )
 

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="659" viewBox="0 0 760 659" role="img" aria-labelledby="t d">
 <title id="t">SWE-bench Verified (Epoch AI): 3 of 31 adjacent pairs are statistically separated</title>
-<desc id="d">Each row is the gap between neighbouring entries with its 95% paired, task-clustered interval. Accent rows: separated (the interval excludes zero); dimmed rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
-<style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+<desc id="d">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval. Accent rows: separated (the interval excludes zero); other rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Separated pairs: #1 vs #2, #30 vs #31, #31 vs #32. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
+<style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #666666;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
-  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  svg { --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #9c9c9c;
     --grid: #2c2c2a; --axis: #383835; --s1: #3987e5; --s2: #d95926; --s3: #199e70; }
 }
 text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -21,7 +21,6 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .ci { stroke: var(--s1); stroke-width: 2; stroke-linecap: round; }
 .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
 .ci.em { stroke: var(--s2); } .dot.em { fill: var(--s2); }
-.dim { opacity: 0.4; }
 .dot.sm { stroke-width: 1; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }
@@ -30,148 +29,148 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <rect class="bg" x="0" y="0" width="760" height="659"/>
 <text class="title" x="16" y="24">SWE-bench Verified (Epoch AI):</text>
 <text class="title" x="16" y="43">3 of 31 adjacent pairs are statistically separated</text>
-<text class="sub" x="16" y="61">Each row is the gap between neighbouring entries with its 95% paired, task-clustered interval.</text>
+<text class="sub" x="16" y="61">Each row is the gap between neighboring entries with its 95% paired, task-clustered interval.</text>
 <line class="ci em" x1="16.0" y1="77" x2="34.0" y2="77"/>
 <circle class="dot em" cx="25.0" cy="77" r="4"/>
 <text class="label" x="40.0" y="81">separated (the interval excludes zero)</text>
-<line class="ci dim" x1="287.3" y1="77" x2="305.3" y2="77"/>
-<circle class="dot dim" cx="296.3" cy="77" r="4"/>
+<line class="ci" x1="287.3" y1="77" x2="305.3" y2="77"/>
+<circle class="dot" cx="296.3" cy="77" r="4"/>
 <text class="label" x="311.3" y="81">not separated</text>
-<line class="grid" x1="308.1" y1="93" x2="308.1" y2="593"/>
-<text class="tick" x="308.1" y="609" text-anchor="middle">-0.20</text>
-<line class="grid" x1="380.3" y1="93" x2="380.3" y2="593"/>
-<text class="tick" x="380.3" y="609" text-anchor="middle">-0.10</text>
-<text class="tick" x="452.4" y="609" text-anchor="middle">0</text>
-<line class="grid" x1="524.6" y1="93" x2="524.6" y2="593"/>
-<text class="tick" x="524.6" y="609" text-anchor="middle">+0.10</text>
-<line class="grid" x1="596.8" y1="93" x2="596.8" y2="593"/>
-<text class="tick" x="596.8" y="609" text-anchor="middle">+0.20</text>
-<line class="zero" x1="452.4" y1="93" x2="452.4" y2="593"/>
-<line class="axis" x1="272" y1="593" x2="632.8" y2="593"/>
-<text class="tick" x="452.4" y="627" text-anchor="middle">difference in success rate, higher-ranked minus lower-ranked entry</text>
-<text class="label" x="260" y="109.0" text-anchor="end">1 vs 2: claude-opus-4-7_max [nCmG]</text>
-<line class="ci em" x1="459.7" y1="105.0" x2="504.8" y2="105.0"/>
-<circle class="dot em" cx="482.2" cy="105.0" r="4"/>
+<line class="grid" x1="344.1" y1="93" x2="344.1" y2="593"/>
+<text class="tick" x="344.1" y="609" text-anchor="middle">-0.20</text>
+<line class="grid" x1="408.3" y1="93" x2="408.3" y2="593"/>
+<text class="tick" x="408.3" y="609" text-anchor="middle">-0.10</text>
+<text class="tick" x="472.4" y="609" text-anchor="middle">0</text>
+<line class="grid" x1="536.6" y1="93" x2="536.6" y2="593"/>
+<text class="tick" x="536.6" y="609" text-anchor="middle">+0.10</text>
+<line class="grid" x1="600.8" y1="93" x2="600.8" y2="593"/>
+<text class="tick" x="600.8" y="609" text-anchor="middle">+0.20</text>
+<line class="zero" x1="472.4" y1="93" x2="472.4" y2="593"/>
+<line class="axis" x1="312" y1="593" x2="632.8" y2="593"/>
+<text class="tick" x="472.4" y="627" text-anchor="middle">difference in success rate, higher-ranked minus lower-ranked entry</text>
+<text class="label" x="300" y="109.0" text-anchor="end">#1 claude-opus-4-7_max [nCmG] vs #2</text>
+<line class="ci em" x1="478.9" y1="105.0" x2="519.0" y2="105.0"/>
+<circle class="dot em" cx="498.9" cy="105.0" r="4"/>
 <text class="note" x="644.8" y="109.0">+0.041 separated</text>
-<text class="label" x="260" y="125.0" text-anchor="end">2 vs 3: gemini-3.5-flash_high [dwRz]</text>
-<line class="ci dim" x1="436.0" y1="121.0" x2="477.8" y2="121.0"/>
-<circle class="dot dim" cx="456.9" cy="121.0" r="4"/>
+<text class="label" x="300" y="125.0" text-anchor="end">#2 gemini-3.5-flash_high [dwRz] vs #3</text>
+<line class="ci" x1="457.8" y1="121.0" x2="495.0" y2="121.0"/>
+<circle class="dot" cx="476.4" cy="121.0" r="4"/>
 <text class="note" x="644.8" y="125.0">+0.006</text>
-<text class="label" x="260" y="141.0" text-anchor="end">3 vs 4: claude-opus-4-6 [2hH2]</text>
-<line class="ci dim" x1="434.6" y1="137.0" x2="473.2" y2="137.0"/>
-<circle class="dot dim" cx="453.9" cy="137.0" r="4"/>
+<text class="label" x="300" y="141.0" text-anchor="end">#3 claude-opus-4-6 [2hH2] vs #4</text>
+<line class="ci" x1="456.6" y1="137.0" x2="490.9" y2="137.0"/>
+<circle class="dot" cx="473.7" cy="137.0" r="4"/>
 <text class="note" x="644.8" y="141.0">+0.002</text>
-<text class="label" x="260" y="157.0" text-anchor="end">4 vs 5: glm-5.2_max [4Afh]</text>
-<line class="ci dim" x1="436.4" y1="153.0" x2="480.4" y2="153.0"/>
-<circle class="dot dim" cx="458.4" cy="153.0" r="4"/>
+<text class="label" x="300" y="157.0" text-anchor="end">#4 glm-5.2_max [4Afh] vs #5</text>
+<line class="ci" x1="458.2" y1="153.0" x2="497.3" y2="153.0"/>
+<circle class="dot" cx="477.7" cy="153.0" r="4"/>
 <text class="note" x="644.8" y="157.0">+0.008</text>
-<text class="label" x="260" y="173.0" text-anchor="end">5 vs 6: deepseek-v4-pro_max [WUk3]</text>
-<line class="ci dim" x1="433.8" y1="169.0" x2="474.1" y2="169.0"/>
-<circle class="dot dim" cx="453.9" cy="169.0" r="4"/>
+<text class="label" x="300" y="173.0" text-anchor="end">#5 deepseek-v4-pro_max [WUk3] vs #6</text>
+<line class="ci" x1="455.8" y1="169.0" x2="491.7" y2="169.0"/>
+<circle class="dot" cx="473.7" cy="169.0" r="4"/>
 <text class="note" x="644.8" y="173.0">+0.002</text>
-<text class="label" x="260" y="189.0" text-anchor="end">6 vs 7: qwen3.7-max [83hh]</text>
-<line class="ci dim" x1="431.2" y1="185.0" x2="479.6" y2="185.0"/>
-<circle class="dot dim" cx="455.4" cy="185.0" r="4"/>
+<text class="label" x="300" y="189.0" text-anchor="end">#6 qwen3.7-max [83hh] vs #7</text>
+<line class="ci" x1="453.6" y1="185.0" x2="496.6" y2="185.0"/>
+<circle class="dot" cx="475.1" cy="185.0" r="4"/>
 <text class="note" x="644.8" y="189.0">+0.004</text>
-<text class="label" x="260" y="205.0" text-anchor="end">7 vs 8: gpt-5.4-2026-03-05_high [i9HT]</text>
-<line class="ci dim" x1="428.2" y1="201.0" x2="479.6" y2="201.0"/>
-<circle class="dot dim" cx="453.9" cy="201.0" r="4"/>
+<text class="label" x="300" y="205.0" text-anchor="end">#7 gpt-5.4-2026-03-05_high [i9HT] vs #8</text>
+<line class="ci" x1="450.9" y1="201.0" x2="496.6" y2="201.0"/>
+<circle class="dot" cx="473.7" cy="201.0" r="4"/>
 <text class="note" x="644.8" y="205.0">+0.002</text>
-<text class="label" x="260" y="221.0" text-anchor="end">8 vs 9: claude-opus-4-5-20251101 [mK…</text>
-<line class="ci dim" x1="430.1" y1="217.0" x2="474.8" y2="217.0"/>
-<circle class="dot dim" cx="452.4" cy="217.0" r="4"/>
+<text class="label" x="300" y="221.0" text-anchor="end">#8 claude-opus-4-5-20251101 [mKQK] vs #9</text>
+<line class="ci" x1="452.6" y1="217.0" x2="492.3" y2="217.0"/>
+<circle class="dot" cx="472.4" cy="217.0" r="4"/>
 <text class="note" x="644.8" y="221.0">0.000</text>
-<text class="label" x="260" y="237.0" text-anchor="end">9 vs 10: kimi-k2.6 [bUPt]</text>
-<line class="ci dim" x1="436.6" y1="233.0" x2="483.1" y2="233.0"/>
-<circle class="dot dim" cx="459.9" cy="233.0" r="4"/>
+<text class="label" x="300" y="237.0" text-anchor="end">#9 kimi-k2.6 [bUPt] vs #10</text>
+<line class="ci" x1="458.4" y1="233.0" x2="499.7" y2="233.0"/>
+<circle class="dot" cx="479.0" cy="233.0" r="4"/>
 <text class="note" x="644.8" y="237.0">+0.010</text>
-<text class="label" x="260" y="253.0" text-anchor="end">10 vs 11: claude-opus-4-6 [aQiA]</text>
-<line class="ci dim" x1="428.2" y1="249.0" x2="476.6" y2="249.0"/>
-<circle class="dot dim" cx="452.4" cy="249.0" r="4"/>
+<text class="label" x="300" y="253.0" text-anchor="end">#10 claude-opus-4-6 [aQiA] vs #11</text>
+<line class="ci" x1="450.9" y1="249.0" x2="493.9" y2="249.0"/>
+<circle class="dot" cx="472.4" cy="249.0" r="4"/>
 <text class="note" x="644.8" y="253.0">0.000</text>
-<text class="label" x="260" y="269.0" text-anchor="end">11 vs 12: gemini-3.1-pro-preview-cust…</text>
-<line class="ci dim" x1="429.5" y1="265.0" x2="478.3" y2="265.0"/>
-<circle class="dot dim" cx="453.9" cy="265.0" r="4"/>
+<text class="label" x="300" y="269.0" text-anchor="end">#11 gemini-3.1-pro-preview-customto… vs #12</text>
+<line class="ci" x1="452.1" y1="265.0" x2="495.4" y2="265.0"/>
+<circle class="dot" cx="473.7" cy="265.0" r="4"/>
 <text class="note" x="644.8" y="269.0">+0.002</text>
-<text class="label" x="260" y="285.0" text-anchor="end">12 vs 13: gemini-3-flash-preview [jxoy]</text>
-<line class="ci dim" x1="428.9" y1="281.0" x2="479.0" y2="281.0"/>
-<circle class="dot dim" cx="453.9" cy="281.0" r="4"/>
+<text class="label" x="300" y="285.0" text-anchor="end">#12 gemini-3-flash-preview [jxoy] vs #13</text>
+<line class="ci" x1="451.5" y1="281.0" x2="496.0" y2="281.0"/>
+<circle class="dot" cx="473.7" cy="281.0" r="4"/>
 <text class="note" x="644.8" y="285.0">+0.002</text>
-<text class="label" x="260" y="301.0" text-anchor="end">13 vs 14: claude-sonnet-4-6 [KEdg]</text>
-<line class="ci dim" x1="432.7" y1="297.0" x2="478.1" y2="297.0"/>
-<circle class="dot dim" cx="455.4" cy="297.0" r="4"/>
+<text class="label" x="300" y="301.0" text-anchor="end">#13 claude-sonnet-4-6 [KEdg] vs #14</text>
+<line class="ci" x1="454.9" y1="297.0" x2="495.3" y2="297.0"/>
+<circle class="dot" cx="475.1" cy="297.0" r="4"/>
 <text class="note" x="644.8" y="301.0">+0.004</text>
-<text class="label" x="260" y="317.0" text-anchor="end">14 vs 15: gpt-5.3-codex_high [6w5b]</text>
-<line class="ci dim" x1="436.6" y1="313.0" x2="483.1" y2="313.0"/>
-<circle class="dot dim" cx="459.9" cy="313.0" r="4"/>
+<text class="label" x="300" y="317.0" text-anchor="end">#14 gpt-5.3-codex_high [6w5b] vs #15</text>
+<line class="ci" x1="458.4" y1="313.0" x2="499.7" y2="313.0"/>
+<circle class="dot" cx="479.0" cy="313.0" r="4"/>
 <text class="note" x="644.8" y="317.0">+0.010</text>
-<text class="label" x="260" y="333.0" text-anchor="end">15 vs 16: gpt-5.2-2025-12-11_high [9o…</text>
-<line class="ci dim" x1="428.6" y1="329.0" x2="476.2" y2="329.0"/>
-<circle class="dot dim" cx="452.4" cy="329.0" r="4"/>
+<text class="label" x="300" y="333.0" text-anchor="end">#15 gpt-5.2-2025-12-11_high [9owd] vs #16</text>
+<line class="ci" x1="451.2" y1="329.0" x2="493.6" y2="329.0"/>
+<circle class="dot" cx="472.4" cy="329.0" r="4"/>
 <text class="note" x="644.8" y="333.0">0.000</text>
-<text class="label" x="260" y="349.0" text-anchor="end">16 vs 17: kimi-k2.5 [5wVj]</text>
-<line class="ci dim" x1="429.2" y1="345.0" x2="478.6" y2="345.0"/>
-<circle class="dot dim" cx="453.9" cy="345.0" r="4"/>
+<text class="label" x="300" y="349.0" text-anchor="end">#16 kimi-k2.5 [5wVj] vs #17</text>
+<line class="ci" x1="451.8" y1="345.0" x2="495.7" y2="345.0"/>
+<circle class="dot" cx="473.7" cy="345.0" r="4"/>
 <text class="note" x="644.8" y="349.0">+0.002</text>
-<text class="label" x="260" y="365.0" text-anchor="end">17 vs 18: gpt-5-2025-08-07_high [C85B]</text>
-<line class="ci dim" x1="428.5" y1="361.0" x2="479.3" y2="361.0"/>
-<circle class="dot dim" cx="453.9" cy="361.0" r="4"/>
+<text class="label" x="300" y="365.0" text-anchor="end">#17 gpt-5-2025-08-07_high [C85B] vs #18</text>
+<line class="ci" x1="451.2" y1="361.0" x2="496.3" y2="361.0"/>
+<circle class="dot" cx="473.7" cy="361.0" r="4"/>
 <text class="note" x="644.8" y="365.0">+0.002</text>
-<text class="label" x="260" y="381.0" text-anchor="end">18 vs 19: claude-opus-4-1-20250805 [c…</text>
-<line class="ci dim" x1="427.3" y1="377.0" x2="483.5" y2="377.0"/>
-<circle class="dot dim" cx="455.4" cy="377.0" r="4"/>
+<text class="label" x="300" y="381.0" text-anchor="end">#18 claude-opus-4-1-20250805 [cA6M] vs #19</text>
+<line class="ci" x1="450.1" y1="377.0" x2="500.1" y2="377.0"/>
+<circle class="dot" cx="475.1" cy="377.0" r="4"/>
 <text class="note" x="644.8" y="381.0">+0.004</text>
-<text class="label" x="260" y="397.0" text-anchor="end">19 vs 20: gemini-3-pro-preview [5XdY]</text>
-<line class="ci dim" x1="428.4" y1="393.0" x2="482.7" y2="393.0"/>
-<circle class="dot dim" cx="455.5" cy="393.0" r="4"/>
+<text class="label" x="300" y="397.0" text-anchor="end">#19 gemini-3-pro-preview [5XdY] vs #20</text>
+<line class="ci" x1="451.1" y1="393.0" x2="499.3" y2="393.0"/>
+<circle class="dot" cx="475.2" cy="393.0" r="4"/>
 <text class="note" x="644.8" y="397.0">+0.004</text>
-<text class="label" x="260" y="413.0" text-anchor="end">20 vs 21: glm-5 [hKkJ]</text>
-<line class="ci dim" x1="430.4" y1="409.0" x2="477.6" y2="409.0"/>
-<circle class="dot dim" cx="454.0" cy="409.0" r="4"/>
+<text class="label" x="300" y="413.0" text-anchor="end">#20 glm-5 [hKkJ] vs #21</text>
+<line class="ci" x1="452.8" y1="409.0" x2="494.8" y2="409.0"/>
+<circle class="dot" cx="473.8" cy="409.0" r="4"/>
 <text class="note" x="644.8" y="413.0">+0.002</text>
-<text class="label" x="260" y="429.0" text-anchor="end">21 vs 22: gpt-5-2025-08-07_medium [F…</text>
-<line class="ci dim" x1="429.9" y1="425.0" x2="477.9" y2="425.0"/>
-<circle class="dot dim" cx="453.9" cy="425.0" r="4"/>
+<text class="label" x="300" y="429.0" text-anchor="end">#21 gpt-5-2025-08-07_medium [FCCk] vs #22</text>
+<line class="ci" x1="452.4" y1="425.0" x2="495.1" y2="425.0"/>
+<circle class="dot" cx="473.7" cy="425.0" r="4"/>
 <text class="note" x="644.8" y="429.0">+0.002</text>
-<text class="label" x="260" y="445.0" text-anchor="end">22 vs 23: claude-sonnet-4-5-20250929 …</text>
-<line class="ci dim" x1="433.6" y1="441.0" x2="480.2" y2="441.0"/>
-<circle class="dot dim" cx="456.9" cy="441.0" r="4"/>
+<text class="label" x="300" y="445.0" text-anchor="end">#22 claude-sonnet-4-5-20250929 [Lti6] vs #23</text>
+<line class="ci" x1="455.7" y1="441.0" x2="497.1" y2="441.0"/>
+<circle class="dot" cx="476.4" cy="441.0" r="4"/>
 <text class="note" x="644.8" y="445.0">+0.006</text>
-<text class="label" x="260" y="461.0" text-anchor="end">23 vs 24: claude-opus-4-20250514 [Rb…</text>
-<line class="ci dim" x1="445.1" y1="457.0" x2="498.5" y2="457.0"/>
-<circle class="dot dim" cx="471.8" cy="457.0" r="4"/>
+<text class="label" x="300" y="461.0" text-anchor="end">#23 claude-opus-4-20250514 [Rbcv] vs #24</text>
+<line class="ci" x1="465.9" y1="457.0" x2="513.4" y2="457.0"/>
+<circle class="dot" cx="489.7" cy="457.0" r="4"/>
 <text class="note" x="644.8" y="461.0">+0.027</text>
-<text class="label" x="260" y="477.0" text-anchor="end">24 vs 25: gpt-5.1-2025-11-13_high [Yo…</text>
-<line class="ci dim" x1="438.6" y1="473.0" x2="496.0" y2="473.0"/>
-<circle class="dot dim" cx="467.3" cy="473.0" r="4"/>
+<text class="label" x="300" y="477.0" text-anchor="end">#24 gpt-5.1-2025-11-13_high [YoHt] vs #25</text>
+<line class="ci" x1="460.2" y1="473.0" x2="511.2" y2="473.0"/>
+<circle class="dot" cx="485.7" cy="473.0" r="4"/>
 <text class="note" x="644.8" y="477.0">+0.021</text>
-<text class="label" x="260" y="493.0" text-anchor="end">25 vs 26: gpt-5.1-2025-11-13_high [G5…</text>
-<line class="ci dim" x1="429.5" y1="489.0" x2="493.2" y2="489.0"/>
-<circle class="dot dim" cx="461.4" cy="489.0" r="4"/>
+<text class="label" x="300" y="493.0" text-anchor="end">#25 gpt-5.1-2025-11-13_high [G5hT] vs #26</text>
+<line class="ci" x1="452.1" y1="489.0" x2="508.7" y2="489.0"/>
+<circle class="dot" cx="480.4" cy="489.0" r="4"/>
 <text class="note" x="644.8" y="493.0">+0.012</text>
-<text class="label" x="260" y="509.0" text-anchor="end">26 vs 27: gpt-5-mini-2025-08-07_mediu…</text>
-<line class="ci dim" x1="443.1" y1="505.0" x2="494.6" y2="505.0"/>
-<circle class="dot dim" cx="468.9" cy="505.0" r="4"/>
+<text class="label" x="300" y="509.0" text-anchor="end">#26 gpt-5-mini-2025-08-07_medium [… vs #27</text>
+<line class="ci" x1="464.1" y1="505.0" x2="509.9" y2="505.0"/>
+<circle class="dot" cx="487.0" cy="505.0" r="4"/>
 <text class="note" x="644.8" y="509.0">+0.023</text>
-<text class="label" x="260" y="525.0" text-anchor="end">27 vs 28: o3-2025-04-16_medium [AKt7]</text>
-<line class="ci dim" x1="431.7" y1="521.0" x2="491.1" y2="521.0"/>
-<circle class="dot dim" cx="461.4" cy="521.0" r="4"/>
+<text class="label" x="300" y="525.0" text-anchor="end">#27 o3-2025-04-16_medium [AKt7] vs #28</text>
+<line class="ci" x1="454.0" y1="521.0" x2="506.8" y2="521.0"/>
+<circle class="dot" cx="480.4" cy="521.0" r="4"/>
 <text class="note" x="644.8" y="525.0">+0.012</text>
-<text class="label" x="260" y="541.0" text-anchor="end">28 vs 29: claude-3-7-sonnet-20250219 …</text>
-<line class="ci dim" x1="445.4" y1="537.0" x2="504.2" y2="537.0"/>
-<circle class="dot dim" cx="474.8" cy="537.0" r="4"/>
+<text class="label" x="300" y="541.0" text-anchor="end">#28 claude-3-7-sonnet-20250219 [cn… vs #29</text>
+<line class="ci" x1="466.2" y1="537.0" x2="518.5" y2="537.0"/>
+<circle class="dot" cx="492.3" cy="537.0" r="4"/>
 <text class="note" x="644.8" y="541.0">+0.031</text>
-<text class="label" x="260" y="557.0" text-anchor="end">29 vs 30: qwen3.6-plus [8HV4]</text>
-<line class="ci dim" x1="423.0" y1="553.0" x2="484.9" y2="553.0"/>
-<circle class="dot dim" cx="453.9" cy="553.0" r="4"/>
+<text class="label" x="300" y="557.0" text-anchor="end">#29 qwen3.6-plus [8HV4] vs #30</text>
+<line class="ci" x1="446.2" y1="553.0" x2="501.3" y2="553.0"/>
+<circle class="dot" cx="473.7" cy="553.0" r="4"/>
 <text class="note" x="644.8" y="557.0">+0.002</text>
-<text class="label" x="260" y="573.0" text-anchor="end">30 vs 31: gemini-2.5-pro [KL72]</text>
-<line class="ci em" x1="483.5" y1="569.0" x2="544.9" y2="569.0"/>
-<circle class="dot em" cx="514.2" cy="569.0" r="4"/>
+<text class="label" x="300" y="573.0" text-anchor="end">#30 gemini-2.5-pro [KL72] vs #31</text>
+<line class="ci em" x1="500.0" y1="569.0" x2="554.7" y2="569.0"/>
+<circle class="dot em" cx="527.3" cy="569.0" r="4"/>
 <text class="note" x="644.8" y="573.0">+0.086 separated</text>
-<text class="label" x="260" y="589.0" text-anchor="end">31 vs 32: gpt-4.1-2025-04-14 [SheU]</text>
-<line class="ci em" x1="549.2" y1="585.0" x2="611.2" y2="585.0"/>
-<circle class="dot em" cx="580.2" cy="585.0" r="4"/>
+<text class="label" x="300" y="589.0" text-anchor="end">#31 gpt-4.1-2025-04-14 [SheU] vs #32</text>
+<line class="ci em" x1="558.5" y1="585.0" x2="613.6" y2="585.0"/>
+<circle class="dot em" cx="586.1" cy="585.0" r="4"/>
 <text class="note" x="644.8" y="589.0">+0.177 separated</text>
 <text class="foot" x="16" y="647">Source: artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001, amended by prereg/0002.</text>
 </svg>
