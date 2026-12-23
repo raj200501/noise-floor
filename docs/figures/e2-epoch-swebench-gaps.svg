@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="600" viewBox="0 0 760 600" role="img" aria-labelledby="t d">
-<title id="t">SWE-bench Verified (Epoch AI): each adjacent gap with its 95% paired interval</title>
-<desc id="d">3 of 31 intervals exclude zero; paired on shared tasks, clustered by task; analysis plan prereg/0001-e2-leaderboard-reanalysis.md. One row per item; the dot is the estimate and the line its interval.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="659" viewBox="0 0 760 659" role="img" aria-labelledby="t d">
+<title id="t">SWE-bench Verified (Epoch AI): 3 of 31 adjacent pairs are statistically separated</title>
+<desc id="d">Each row is the gap between neighbouring entries with its 95% paired, task-clustered interval. Accent rows: separated (the interval excludes zero); dimmed rows: not separated. One row per item; the dot is the estimate and the line its interval. Intervals are paired on the tasks both entries attempted and clustered by task. Drawn from artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001-e2-leaderboard-reanalysis.md, amended by prereg/0002-e2-amend-epoch-reference-rule.md.</desc>
 <style>svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
 @media (prefers-color-scheme: dark) {
@@ -14,151 +14,164 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .label { fill: var(--ink2); font-size: 11px; }
 .note { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.foot { fill: var(--ink2); font-size: 11px; }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .axis { stroke: var(--axis); stroke-width: 1; }
+.zero { stroke: var(--ink2); stroke-width: 1.5; }
 .ci { stroke: var(--s1); stroke-width: 2; stroke-linecap: round; }
 .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
+.ci.em { stroke: var(--s2); } .dot.em { fill: var(--s2); }
+.dim { opacity: 0.4; }
+.dot.sm { stroke-width: 1; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }
 .f1 { fill: var(--s1); } .f2 { fill: var(--s2); } .f3 { fill: var(--s3); }
 .ring { stroke: var(--surface); stroke-width: 2; }</style>
-<rect class="bg" x="0" y="0" width="760" height="600"/>
-<text class="title" x="16" y="24">SWE-bench Verified (Epoch AI): each adjacent gap with its 95% paired interval</text>
-<text class="sub" x="16" y="42">3 of 31 intervals exclude zero; paired on shared tasks, clustered by task; analysis plan prereg/0001-e2-leaderboard-reanalysis.md.</text>
-<line class="grid" x1="307.6" y1="54" x2="307.6" y2="554"/>
-<text class="tick" x="307.6" y="570" text-anchor="middle">-0.20</text>
-<line class="grid" x1="378.8" y1="54" x2="378.8" y2="554"/>
-<text class="tick" x="378.8" y="570" text-anchor="middle">-0.10</text>
-<line class="grid" x1="450.0" y1="54" x2="450.0" y2="554"/>
-<text class="tick" x="450.0" y="570" text-anchor="middle">0</text>
-<line class="grid" x1="521.2" y1="54" x2="521.2" y2="554"/>
-<text class="tick" x="521.2" y="570" text-anchor="middle">+0.10</text>
-<line class="grid" x1="592.4" y1="54" x2="592.4" y2="554"/>
-<text class="tick" x="592.4" y="570" text-anchor="middle">+0.20</text>
-<line class="axis" x1="272" y1="554" x2="628" y2="554"/>
-<text class="tick" x="450.0" y="588" text-anchor="middle">difference in success rate, higher-ranked minus lower-ranked entry</text>
-<text class="label" x="260" y="70.0" text-anchor="end">1 vs 2: claude-opus-4-7_max [nCmG]</text>
-<line class="ci" x1="457.2" y1="66.0" x2="501.7" y2="66.0"/>
-<circle class="dot" cx="479.4" cy="66.0" r="4"/>
-<text class="note" x="640" y="70.0">+0.041 separated</text>
-<text class="label" x="260" y="86.0" text-anchor="end">2 vs 3: gemini-3.5-flash_high [dw…</text>
-<line class="ci" x1="433.8" y1="82.0" x2="475.1" y2="82.0"/>
-<circle class="dot" cx="454.4" cy="82.0" r="4"/>
-<text class="note" x="640" y="86.0">+0.006</text>
-<text class="label" x="260" y="102.0" text-anchor="end">3 vs 4: claude-opus-4-6 [2hH2]</text>
-<line class="ci" x1="432.5" y1="98.0" x2="470.5" y2="98.0"/>
-<circle class="dot" cx="451.5" cy="98.0" r="4"/>
-<text class="note" x="640" y="102.0">+0.002</text>
-<text class="label" x="260" y="118.0" text-anchor="end">4 vs 5: glm-5.2_max [4Afh]</text>
-<line class="ci" x1="434.2" y1="114.0" x2="477.6" y2="114.0"/>
-<circle class="dot" cx="455.9" cy="114.0" r="4"/>
-<text class="note" x="640" y="118.0">+0.008</text>
-<text class="label" x="260" y="134.0" text-anchor="end">5 vs 6: deepseek-v4-pro_max [WUk3]</text>
-<line class="ci" x1="431.6" y1="130.0" x2="471.4" y2="130.0"/>
-<circle class="dot" cx="451.5" cy="130.0" r="4"/>
-<text class="note" x="640" y="134.0">+0.002</text>
-<text class="label" x="260" y="150.0" text-anchor="end">6 vs 7: qwen3.7-max [83hh]</text>
-<line class="ci" x1="429.1" y1="146.0" x2="476.8" y2="146.0"/>
-<circle class="dot" cx="452.9" cy="146.0" r="4"/>
-<text class="note" x="640" y="150.0">+0.004</text>
-<text class="label" x="260" y="166.0" text-anchor="end">7 vs 8: gpt-5.4-2026-03-05_high […</text>
-<line class="ci" x1="426.1" y1="162.0" x2="476.9" y2="162.0"/>
-<circle class="dot" cx="451.5" cy="162.0" r="4"/>
-<text class="note" x="640" y="166.0">+0.002</text>
-<text class="label" x="260" y="182.0" text-anchor="end">8 vs 9: claude-opus-4-5-20251101 …</text>
-<line class="ci" x1="428.0" y1="178.0" x2="472.0" y2="178.0"/>
-<circle class="dot" cx="450.0" cy="178.0" r="4"/>
-<text class="note" x="640" y="182.0">0.000</text>
-<text class="label" x="260" y="198.0" text-anchor="end">9 vs 10: kimi-k2.6 [bUPt]</text>
-<line class="ci" x1="434.4" y1="194.0" x2="480.3" y2="194.0"/>
-<circle class="dot" cx="457.4" cy="194.0" r="4"/>
-<text class="note" x="640" y="198.0">+0.010</text>
-<text class="label" x="260" y="214.0" text-anchor="end">10 vs 11: claude-opus-4-6 [aQiA]</text>
-<line class="ci" x1="426.1" y1="210.0" x2="473.9" y2="210.0"/>
-<circle class="dot" cx="450.0" cy="210.0" r="4"/>
-<text class="note" x="640" y="214.0">0.000</text>
-<text class="label" x="260" y="230.0" text-anchor="end">11 vs 12: gemini-3.1-pro-preview-…</text>
-<line class="ci" x1="427.4" y1="226.0" x2="475.5" y2="226.0"/>
-<circle class="dot" cx="451.5" cy="226.0" r="4"/>
-<text class="note" x="640" y="230.0">+0.002</text>
-<text class="label" x="260" y="246.0" text-anchor="end">12 vs 13: gemini-3-flash-preview …</text>
-<line class="ci" x1="426.7" y1="242.0" x2="476.2" y2="242.0"/>
-<circle class="dot" cx="451.5" cy="242.0" r="4"/>
-<text class="note" x="640" y="246.0">+0.002</text>
-<text class="label" x="260" y="262.0" text-anchor="end">13 vs 14: claude-sonnet-4-6 [KEdg]</text>
-<line class="ci" x1="430.5" y1="258.0" x2="475.4" y2="258.0"/>
-<circle class="dot" cx="452.9" cy="258.0" r="4"/>
-<text class="note" x="640" y="262.0">+0.004</text>
-<text class="label" x="260" y="278.0" text-anchor="end">14 vs 15: gpt-5.3-codex_high [6w5…</text>
-<line class="ci" x1="434.4" y1="274.0" x2="480.3" y2="274.0"/>
-<circle class="dot" cx="457.4" cy="274.0" r="4"/>
-<text class="note" x="640" y="278.0">+0.010</text>
-<text class="label" x="260" y="294.0" text-anchor="end">15 vs 16: gpt-5.2-2025-12-11_high…</text>
-<line class="ci" x1="426.5" y1="290.0" x2="473.5" y2="290.0"/>
-<circle class="dot" cx="450.0" cy="290.0" r="4"/>
-<text class="note" x="640" y="294.0">0.000</text>
-<text class="label" x="260" y="310.0" text-anchor="end">16 vs 17: kimi-k2.5 [5wVj]</text>
-<line class="ci" x1="427.1" y1="306.0" x2="475.9" y2="306.0"/>
-<circle class="dot" cx="451.5" cy="306.0" r="4"/>
-<text class="note" x="640" y="310.0">+0.002</text>
-<text class="label" x="260" y="326.0" text-anchor="end">17 vs 18: gpt-5-2025-08-07_high […</text>
-<line class="ci" x1="426.4" y1="322.0" x2="476.5" y2="322.0"/>
-<circle class="dot" cx="451.5" cy="322.0" r="4"/>
-<text class="note" x="640" y="326.0">+0.002</text>
-<text class="label" x="260" y="342.0" text-anchor="end">18 vs 19: claude-opus-4-1-2025080…</text>
-<line class="ci" x1="425.2" y1="338.0" x2="480.7" y2="338.0"/>
-<circle class="dot" cx="452.9" cy="338.0" r="4"/>
-<text class="note" x="640" y="342.0">+0.004</text>
-<text class="label" x="260" y="358.0" text-anchor="end">19 vs 20: gemini-3-pro-preview [5…</text>
-<line class="ci" x1="426.3" y1="354.0" x2="479.9" y2="354.0"/>
-<circle class="dot" cx="453.1" cy="354.0" r="4"/>
-<text class="note" x="640" y="358.0">+0.004</text>
-<text class="label" x="260" y="374.0" text-anchor="end">20 vs 21: glm-5 [hKkJ]</text>
-<line class="ci" x1="428.3" y1="370.0" x2="474.8" y2="370.0"/>
-<circle class="dot" cx="451.5" cy="370.0" r="4"/>
-<text class="note" x="640" y="374.0">+0.002</text>
-<text class="label" x="260" y="390.0" text-anchor="end">21 vs 22: gpt-5-2025-08-07_medium…</text>
-<line class="ci" x1="427.8" y1="386.0" x2="475.2" y2="386.0"/>
-<circle class="dot" cx="451.5" cy="386.0" r="4"/>
-<text class="note" x="640" y="390.0">+0.002</text>
-<text class="label" x="260" y="406.0" text-anchor="end">22 vs 23: claude-sonnet-4-5-20250…</text>
-<line class="ci" x1="431.5" y1="402.0" x2="477.4" y2="402.0"/>
-<circle class="dot" cx="454.4" cy="402.0" r="4"/>
-<text class="note" x="640" y="406.0">+0.006</text>
-<text class="label" x="260" y="422.0" text-anchor="end">23 vs 24: claude-opus-4-20250514 …</text>
-<line class="ci" x1="442.8" y1="418.0" x2="495.4" y2="418.0"/>
-<circle class="dot" cx="469.1" cy="418.0" r="4"/>
-<text class="note" x="640" y="422.0">+0.027</text>
-<text class="label" x="260" y="438.0" text-anchor="end">24 vs 25: gpt-5.1-2025-11-13_high…</text>
-<line class="ci" x1="436.4" y1="434.0" x2="493.0" y2="434.0"/>
-<circle class="dot" cx="464.7" cy="434.0" r="4"/>
-<text class="note" x="640" y="438.0">+0.021</text>
-<text class="label" x="260" y="454.0" text-anchor="end">25 vs 26: gpt-5.1-2025-11-13_high…</text>
-<line class="ci" x1="427.4" y1="450.0" x2="490.2" y2="450.0"/>
-<circle class="dot" cx="458.8" cy="450.0" r="4"/>
-<text class="note" x="640" y="454.0">+0.012</text>
-<text class="label" x="260" y="470.0" text-anchor="end">26 vs 27: gpt-5-mini-2025-08-07_m…</text>
-<line class="ci" x1="440.8" y1="466.0" x2="491.6" y2="466.0"/>
-<circle class="dot" cx="466.2" cy="466.0" r="4"/>
-<text class="note" x="640" y="470.0">+0.023</text>
-<text class="label" x="260" y="486.0" text-anchor="end">27 vs 28: o3-2025-04-16_medium [A…</text>
-<line class="ci" x1="429.6" y1="482.0" x2="488.1" y2="482.0"/>
-<circle class="dot" cx="458.8" cy="482.0" r="4"/>
-<text class="note" x="640" y="486.0">+0.012</text>
-<text class="label" x="260" y="502.0" text-anchor="end">28 vs 29: claude-3-7-sonnet-20250…</text>
-<line class="ci" x1="443.1" y1="498.0" x2="501.1" y2="498.0"/>
-<circle class="dot" cx="472.1" cy="498.0" r="4"/>
-<text class="note" x="640" y="502.0">+0.031</text>
-<text class="label" x="260" y="518.0" text-anchor="end">29 vs 30: qwen3.6-plus [8HV4]</text>
-<line class="ci" x1="420.9" y1="514.0" x2="482.0" y2="514.0"/>
-<circle class="dot" cx="451.5" cy="514.0" r="4"/>
-<text class="note" x="640" y="518.0">+0.002</text>
-<text class="label" x="260" y="534.0" text-anchor="end">30 vs 31: gemini-2.5-pro [KL72]</text>
-<line class="ci" x1="480.6" y1="530.0" x2="541.3" y2="530.0"/>
-<circle class="dot" cx="510.9" cy="530.0" r="4"/>
-<text class="note" x="640" y="534.0">+0.086 separated</text>
-<text class="label" x="260" y="550.0" text-anchor="end">31 vs 32: gpt-4.1-2025-04-14 [She…</text>
-<line class="ci" x1="545.5" y1="546.0" x2="606.7" y2="546.0"/>
-<circle class="dot" cx="576.1" cy="546.0" r="4"/>
-<text class="note" x="640" y="550.0">+0.177 separated</text>
+<rect class="bg" x="0" y="0" width="760" height="659"/>
+<text class="title" x="16" y="24">SWE-bench Verified (Epoch AI):</text>
+<text class="title" x="16" y="43">3 of 31 adjacent pairs are statistically separated</text>
+<text class="sub" x="16" y="61">Each row is the gap between neighbouring entries with its 95% paired, task-clustered interval.</text>
+<line class="ci em" x1="16.0" y1="77" x2="34.0" y2="77"/>
+<circle class="dot em" cx="25.0" cy="77" r="4"/>
+<text class="label" x="40.0" y="81">separated (the interval excludes zero)</text>
+<line class="ci dim" x1="287.3" y1="77" x2="305.3" y2="77"/>
+<circle class="dot dim" cx="296.3" cy="77" r="4"/>
+<text class="label" x="311.3" y="81">not separated</text>
+<line class="grid" x1="308.1" y1="93" x2="308.1" y2="593"/>
+<text class="tick" x="308.1" y="609" text-anchor="middle">-0.20</text>
+<line class="grid" x1="380.3" y1="93" x2="380.3" y2="593"/>
+<text class="tick" x="380.3" y="609" text-anchor="middle">-0.10</text>
+<text class="tick" x="452.4" y="609" text-anchor="middle">0</text>
+<line class="grid" x1="524.6" y1="93" x2="524.6" y2="593"/>
+<text class="tick" x="524.6" y="609" text-anchor="middle">+0.10</text>
+<line class="grid" x1="596.8" y1="93" x2="596.8" y2="593"/>
+<text class="tick" x="596.8" y="609" text-anchor="middle">+0.20</text>
+<line class="zero" x1="452.4" y1="93" x2="452.4" y2="593"/>
+<line class="axis" x1="272" y1="593" x2="632.8" y2="593"/>
+<text class="tick" x="452.4" y="627" text-anchor="middle">difference in success rate, higher-ranked minus lower-ranked entry</text>
+<text class="label" x="260" y="109.0" text-anchor="end">1 vs 2: claude-opus-4-7_max [nCmG]</text>
+<line class="ci em" x1="459.7" y1="105.0" x2="504.8" y2="105.0"/>
+<circle class="dot em" cx="482.2" cy="105.0" r="4"/>
+<text class="note" x="644.8" y="109.0">+0.041 separated</text>
+<text class="label" x="260" y="125.0" text-anchor="end">2 vs 3: gemini-3.5-flash_high [dwRz]</text>
+<line class="ci dim" x1="436.0" y1="121.0" x2="477.8" y2="121.0"/>
+<circle class="dot dim" cx="456.9" cy="121.0" r="4"/>
+<text class="note" x="644.8" y="125.0">+0.006</text>
+<text class="label" x="260" y="141.0" text-anchor="end">3 vs 4: claude-opus-4-6 [2hH2]</text>
+<line class="ci dim" x1="434.6" y1="137.0" x2="473.2" y2="137.0"/>
+<circle class="dot dim" cx="453.9" cy="137.0" r="4"/>
+<text class="note" x="644.8" y="141.0">+0.002</text>
+<text class="label" x="260" y="157.0" text-anchor="end">4 vs 5: glm-5.2_max [4Afh]</text>
+<line class="ci dim" x1="436.4" y1="153.0" x2="480.4" y2="153.0"/>
+<circle class="dot dim" cx="458.4" cy="153.0" r="4"/>
+<text class="note" x="644.8" y="157.0">+0.008</text>
+<text class="label" x="260" y="173.0" text-anchor="end">5 vs 6: deepseek-v4-pro_max [WUk3]</text>
+<line class="ci dim" x1="433.8" y1="169.0" x2="474.1" y2="169.0"/>
+<circle class="dot dim" cx="453.9" cy="169.0" r="4"/>
+<text class="note" x="644.8" y="173.0">+0.002</text>
+<text class="label" x="260" y="189.0" text-anchor="end">6 vs 7: qwen3.7-max [83hh]</text>
+<line class="ci dim" x1="431.2" y1="185.0" x2="479.6" y2="185.0"/>
+<circle class="dot dim" cx="455.4" cy="185.0" r="4"/>
+<text class="note" x="644.8" y="189.0">+0.004</text>
+<text class="label" x="260" y="205.0" text-anchor="end">7 vs 8: gpt-5.4-2026-03-05_high [i9HT]</text>
+<line class="ci dim" x1="428.2" y1="201.0" x2="479.6" y2="201.0"/>
+<circle class="dot dim" cx="453.9" cy="201.0" r="4"/>
+<text class="note" x="644.8" y="205.0">+0.002</text>
+<text class="label" x="260" y="221.0" text-anchor="end">8 vs 9: claude-opus-4-5-20251101 [mK…</text>
+<line class="ci dim" x1="430.1" y1="217.0" x2="474.8" y2="217.0"/>
+<circle class="dot dim" cx="452.4" cy="217.0" r="4"/>
+<text class="note" x="644.8" y="221.0">0.000</text>
+<text class="label" x="260" y="237.0" text-anchor="end">9 vs 10: kimi-k2.6 [bUPt]</text>
+<line class="ci dim" x1="436.6" y1="233.0" x2="483.1" y2="233.0"/>
+<circle class="dot dim" cx="459.9" cy="233.0" r="4"/>
+<text class="note" x="644.8" y="237.0">+0.010</text>
+<text class="label" x="260" y="253.0" text-anchor="end">10 vs 11: claude-opus-4-6 [aQiA]</text>
+<line class="ci dim" x1="428.2" y1="249.0" x2="476.6" y2="249.0"/>
+<circle class="dot dim" cx="452.4" cy="249.0" r="4"/>
+<text class="note" x="644.8" y="253.0">0.000</text>
+<text class="label" x="260" y="269.0" text-anchor="end">11 vs 12: gemini-3.1-pro-preview-cust…</text>
+<line class="ci dim" x1="429.5" y1="265.0" x2="478.3" y2="265.0"/>
+<circle class="dot dim" cx="453.9" cy="265.0" r="4"/>
+<text class="note" x="644.8" y="269.0">+0.002</text>
+<text class="label" x="260" y="285.0" text-anchor="end">12 vs 13: gemini-3-flash-preview [jxoy]</text>
+<line class="ci dim" x1="428.9" y1="281.0" x2="479.0" y2="281.0"/>
+<circle class="dot dim" cx="453.9" cy="281.0" r="4"/>
+<text class="note" x="644.8" y="285.0">+0.002</text>
+<text class="label" x="260" y="301.0" text-anchor="end">13 vs 14: claude-sonnet-4-6 [KEdg]</text>
+<line class="ci dim" x1="432.7" y1="297.0" x2="478.1" y2="297.0"/>
+<circle class="dot dim" cx="455.4" cy="297.0" r="4"/>
+<text class="note" x="644.8" y="301.0">+0.004</text>
+<text class="label" x="260" y="317.0" text-anchor="end">14 vs 15: gpt-5.3-codex_high [6w5b]</text>
+<line class="ci dim" x1="436.6" y1="313.0" x2="483.1" y2="313.0"/>
+<circle class="dot dim" cx="459.9" cy="313.0" r="4"/>
+<text class="note" x="644.8" y="317.0">+0.010</text>
+<text class="label" x="260" y="333.0" text-anchor="end">15 vs 16: gpt-5.2-2025-12-11_high [9o…</text>
+<line class="ci dim" x1="428.6" y1="329.0" x2="476.2" y2="329.0"/>
+<circle class="dot dim" cx="452.4" cy="329.0" r="4"/>
+<text class="note" x="644.8" y="333.0">0.000</text>
+<text class="label" x="260" y="349.0" text-anchor="end">16 vs 17: kimi-k2.5 [5wVj]</text>
+<line class="ci dim" x1="429.2" y1="345.0" x2="478.6" y2="345.0"/>
+<circle class="dot dim" cx="453.9" cy="345.0" r="4"/>
+<text class="note" x="644.8" y="349.0">+0.002</text>
+<text class="label" x="260" y="365.0" text-anchor="end">17 vs 18: gpt-5-2025-08-07_high [C85B]</text>
+<line class="ci dim" x1="428.5" y1="361.0" x2="479.3" y2="361.0"/>
+<circle class="dot dim" cx="453.9" cy="361.0" r="4"/>
+<text class="note" x="644.8" y="365.0">+0.002</text>
+<text class="label" x="260" y="381.0" text-anchor="end">18 vs 19: claude-opus-4-1-20250805 [c…</text>
+<line class="ci dim" x1="427.3" y1="377.0" x2="483.5" y2="377.0"/>
+<circle class="dot dim" cx="455.4" cy="377.0" r="4"/>
+<text class="note" x="644.8" y="381.0">+0.004</text>
+<text class="label" x="260" y="397.0" text-anchor="end">19 vs 20: gemini-3-pro-preview [5XdY]</text>
+<line class="ci dim" x1="428.4" y1="393.0" x2="482.7" y2="393.0"/>
+<circle class="dot dim" cx="455.5" cy="393.0" r="4"/>
+<text class="note" x="644.8" y="397.0">+0.004</text>
+<text class="label" x="260" y="413.0" text-anchor="end">20 vs 21: glm-5 [hKkJ]</text>
+<line class="ci dim" x1="430.4" y1="409.0" x2="477.6" y2="409.0"/>
+<circle class="dot dim" cx="454.0" cy="409.0" r="4"/>
+<text class="note" x="644.8" y="413.0">+0.002</text>
+<text class="label" x="260" y="429.0" text-anchor="end">21 vs 22: gpt-5-2025-08-07_medium [F…</text>
+<line class="ci dim" x1="429.9" y1="425.0" x2="477.9" y2="425.0"/>
+<circle class="dot dim" cx="453.9" cy="425.0" r="4"/>
+<text class="note" x="644.8" y="429.0">+0.002</text>
+<text class="label" x="260" y="445.0" text-anchor="end">22 vs 23: claude-sonnet-4-5-20250929 …</text>
+<line class="ci dim" x1="433.6" y1="441.0" x2="480.2" y2="441.0"/>
+<circle class="dot dim" cx="456.9" cy="441.0" r="4"/>
+<text class="note" x="644.8" y="445.0">+0.006</text>
+<text class="label" x="260" y="461.0" text-anchor="end">23 vs 24: claude-opus-4-20250514 [Rb…</text>
+<line class="ci dim" x1="445.1" y1="457.0" x2="498.5" y2="457.0"/>
+<circle class="dot dim" cx="471.8" cy="457.0" r="4"/>
+<text class="note" x="644.8" y="461.0">+0.027</text>
+<text class="label" x="260" y="477.0" text-anchor="end">24 vs 25: gpt-5.1-2025-11-13_high [Yo…</text>
+<line class="ci dim" x1="438.6" y1="473.0" x2="496.0" y2="473.0"/>
+<circle class="dot dim" cx="467.3" cy="473.0" r="4"/>
+<text class="note" x="644.8" y="477.0">+0.021</text>
+<text class="label" x="260" y="493.0" text-anchor="end">25 vs 26: gpt-5.1-2025-11-13_high [G5…</text>
+<line class="ci dim" x1="429.5" y1="489.0" x2="493.2" y2="489.0"/>
+<circle class="dot dim" cx="461.4" cy="489.0" r="4"/>
+<text class="note" x="644.8" y="493.0">+0.012</text>
+<text class="label" x="260" y="509.0" text-anchor="end">26 vs 27: gpt-5-mini-2025-08-07_mediu…</text>
+<line class="ci dim" x1="443.1" y1="505.0" x2="494.6" y2="505.0"/>
+<circle class="dot dim" cx="468.9" cy="505.0" r="4"/>
+<text class="note" x="644.8" y="509.0">+0.023</text>
+<text class="label" x="260" y="525.0" text-anchor="end">27 vs 28: o3-2025-04-16_medium [AKt7]</text>
+<line class="ci dim" x1="431.7" y1="521.0" x2="491.1" y2="521.0"/>
+<circle class="dot dim" cx="461.4" cy="521.0" r="4"/>
+<text class="note" x="644.8" y="525.0">+0.012</text>
+<text class="label" x="260" y="541.0" text-anchor="end">28 vs 29: claude-3-7-sonnet-20250219 …</text>
+<line class="ci dim" x1="445.4" y1="537.0" x2="504.2" y2="537.0"/>
+<circle class="dot dim" cx="474.8" cy="537.0" r="4"/>
+<text class="note" x="644.8" y="541.0">+0.031</text>
+<text class="label" x="260" y="557.0" text-anchor="end">29 vs 30: qwen3.6-plus [8HV4]</text>
+<line class="ci dim" x1="423.0" y1="553.0" x2="484.9" y2="553.0"/>
+<circle class="dot dim" cx="453.9" cy="553.0" r="4"/>
+<text class="note" x="644.8" y="557.0">+0.002</text>
+<text class="label" x="260" y="573.0" text-anchor="end">30 vs 31: gemini-2.5-pro [KL72]</text>
+<line class="ci em" x1="483.5" y1="569.0" x2="544.9" y2="569.0"/>
+<circle class="dot em" cx="514.2" cy="569.0" r="4"/>
+<text class="note" x="644.8" y="573.0">+0.086 separated</text>
+<text class="label" x="260" y="589.0" text-anchor="end">31 vs 32: gpt-4.1-2025-04-14 [SheU]</text>
+<line class="ci em" x1="549.2" y1="585.0" x2="611.2" y2="585.0"/>
+<circle class="dot em" cx="580.2" cy="585.0" r="4"/>
+<text class="note" x="644.8" y="589.0">+0.177 separated</text>
+<text class="foot" x="16" y="647">Source: artifacts/e2/epoch-swebench/results.json; analysis plan prereg/0001, amended by prereg/0002.</text>
 </svg>

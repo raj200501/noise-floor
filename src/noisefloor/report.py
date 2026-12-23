@@ -1,11 +1,19 @@
 """Figures for README.md and docs/REPORT.md, generated from banked artifacts (``make report``).
 
 ``python -m noisefloor.report`` writes static SVG figures into ``docs/figures/`` and a
-``manifest.json`` with the SHA-256 of every artifact each figure was drawn from;
-``--check`` exits 1 when a figure is missing or differs from what the artifacts give now.
+``manifest.json`` with the SHA-256 of every artifact each figure was drawn from. ``--check``
+writes nothing: it lists every stale output and exits 1 if there is one. A stale output is a
+figure or the manifest that is missing or differs from what the artifacts give now, an SVG in
+``docs/figures/`` that no builder makes, or a leaderboard confidence report in
+``docs/leaderboards/`` that differs from what ``python -m noisefloor.reanalysis report`` makes
+of its banked artifacts.
+
 Figures carry their own light and dark colors (CSS custom properties with a
 ``prefers-color-scheme`` query) and an SVG title and description for screen readers. A
-figure whose artifact does not exist yet is skipped and listed as skipped.
+figure whose artifact does not exist yet is skipped and listed as skipped. A gap figure's title
+states its takeaway, computed from the artifact; zero gets its own reference line whenever the
+axis spans it; and text is placed by a conservative width estimate (``text_px``), wrapping where
+needed, so that none comes within ``RIGHT_MARGIN`` pixels of the right edge.
 """
 
 from __future__ import annotations
@@ -15,17 +23,24 @@ import hashlib
 import html
 import json
 import math
+import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from noisefloor.reanalysis import report as leaderboards
+
 REPO = Path(__file__).resolve().parents[2]
 FIGURES = REPO / "docs" / "figures"
 BOARDS = {"tb2": "Terminal-Bench 2.0", "epoch-swebench": "SWE-bench Verified (Epoch AI)"}
+LEFT = 16  # x of left-aligned text
+RIGHT_MARGIN = 10  # no text comes closer than this to a figure's right edge (pixels)
+COMPACT_HEIGHT = 540  # height limit of the compact gaps figure for README's first screen
 
-# Reference palette roles (light, dark): chart surface, inks, hairlines, and series slot 1.
+# Reference palette roles (light, dark): chart surface, inks, hairlines, and series slots. The
+# accent (slot 2) marks emphasized rows; the zero line wears the secondary ink, 1.5 px.
 STYLE = """
 svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; }
@@ -40,36 +55,115 @@ text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .label { fill: var(--ink2); font-size: 11px; }
 .note { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.foot { fill: var(--ink2); font-size: 11px; }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .axis { stroke: var(--axis); stroke-width: 1; }
+.zero { stroke: var(--ink2); stroke-width: 1.5; }
 .ci { stroke: var(--s1); stroke-width: 2; stroke-linecap: round; }
 .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
+.ci.em { stroke: var(--s2); } .dot.em { fill: var(--s2); }
+.dim { opacity: 0.4; }
+.dot.sm { stroke-width: 1; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .c1 { stroke: var(--s1); } .c2 { stroke: var(--s2); } .c3 { stroke: var(--s3); }
 .f1 { fill: var(--s1); } .f2 { fill: var(--s2); } .f3 { fill: var(--s3); }
 .ring { stroke: var(--surface); stroke-width: 2; }
 """.strip()
 
+# Size in pixels and boldness of each text class in STYLE, for the width estimate.
+FONTS: dict[str, tuple[float, bool]] = {
+    "title": (15.0, True),
+    "sub": (12.0, False),
+    "label": (11.0, False),
+    "note": (11.0, False),
+    "tick": (11.0, False),
+    "foot": (11.0, False),
+}
+
+# Advance widths in em, rounded up from DejaVu Sans, one of the widest fonts that system-ui
+# resolves to; its bold face is at most 15% wider. A character not listed counts as 1 em.
+_WIDTH_CLASSES = (
+    ("ijl'", 0.30),
+    ("IJ|.,:;/ ", 0.40),
+    ('frt!()[]{}-"', 0.46),
+    ("_", 0.52),
+    ("cksvxyz", 0.60),
+    ("abdeghnopqu0123456789$?", 0.64),
+    ("ABEFKLPRSTVXYZ", 0.70),
+    ("CDGHNOQU&", 0.79),
+    ("w+=<>~^#*", 0.84),
+    ("mMW%@", 1.0),
+)
+_EM = {ch: em for chars, em in _WIDTH_CLASSES for ch in chars}
+
+
+def text_px(text: str, size: float, *, bold: bool = False) -> float:
+    """An upper estimate of the rendered width of ``text`` at ``size`` pixels."""
+    return sum(_EM.get(ch, 1.0) for ch in text) * size * (1.15 if bold else 1.0)
+
+
+def wrap(text: str, max_px: float, size: float, *, bold: bool = False) -> list[str]:
+    """Lines of ``text`` that each fit ``max_px`` by ``text_px``.
+
+    A text that does not fit breaks after its first ``": "`` when the part before it fills at
+    least a quarter of the line, then between words; two lines are balanced so that the second
+    is not a stub. A single word wider than ``max_px`` stays whole on its own line.
+    """
+
+    def width(line: str) -> float:
+        return text_px(line, size, bold=bold)
+
+    if width(text) <= max_px:
+        return [text]
+    head, sep, tail = text.partition(": ")
+    if sep and tail and max_px / 4 <= width(head + ":") <= max_px:
+        return [head + ":", *wrap(tail, max_px, size, bold=bold)]
+    words = text.split()
+    lines: list[str] = []
+    line = ""
+    for word in words:
+        candidate = f"{line} {word}" if line else word
+        if line and width(candidate) > max_px:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+    lines.append(line)
+    if len(lines) == 2:
+        splits = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+        fitting = [pair for pair in splits if max(map(width, pair)) <= max_px]
+        if fitting:
+            lines = list(min(fitting, key=lambda pair: max(map(width, pair))))
+    return lines
+
 
 @dataclass(frozen=True)
 class Row:
-    """One labeled estimate with its interval (``lo``/``hi`` may be missing)."""
+    """One labeled estimate with its interval (``lo``/``hi`` may be missing).
+
+    ``emphasis`` marks a row for the accent color; when any row of a chart has it, the other
+    rows are dimmed.
+    """
 
     label: str
     estimate: float
     lo: float | None
     hi: float | None
     note: str = ""
+    emphasis: bool = False
 
 
 def _esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _fit(text: str, width: float, px_per_char: float = 7.0) -> str:
-    """Shorten a label to fit ``width`` pixels at 11px (an ellipsis marks the cut)."""
-    room = max(4, int(width / px_per_char))
-    return text if len(text) <= room else text[: room - 1] + "…"
+def _fit(text: str, width: float, size: float = 11.0) -> str:
+    """Shorten a label to fit ``width`` pixels by ``text_px`` (an ellipsis marks the cut)."""
+    if text_px(text, size) <= width:
+        return text
+    while text and text_px(text + "…", size) > width:
+        text = text[:-1]
+    return text + "…"
 
 
 def nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
@@ -88,6 +182,57 @@ def nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
     return ticks
 
 
+def _header(title: str, subtitle: str, width: int) -> tuple[list[str], float]:
+    """SVG text for the title and subtitle, each wrapped to the figure, and the last baseline."""
+    room = width - LEFT - RIGHT_MARGIN
+    size, bold = FONTS["title"]
+    out: list[str] = []
+    y = 24.0
+    for i, line in enumerate(wrap(title, room, size, bold=bold)):
+        y += 19 if i else 0
+        out.append(f'<text class="title" x="{LEFT}" y="{y:g}">{_esc(line)}</text>')
+    for i, line in enumerate(wrap(subtitle, room, FONTS["sub"][0])):
+        y += 16 if i else 18
+        out.append(f'<text class="sub" x="{LEFT}" y="{y:g}">{_esc(line)}</text>')
+    return out, y
+
+
+def _footer(text: str, width: int, y: float) -> tuple[list[str], float]:
+    """SVG text for a footer (wrapped to the figure) from baseline ``y``, and the last baseline."""
+    out = []
+    for i, line in enumerate(wrap(text, width - LEFT - RIGHT_MARGIN, FONTS["foot"][0])):
+        y += 14 if i else 0
+        out.append(f'<text class="foot" x="{LEFT}" y="{y:g}">{_esc(line)}</text>')
+    return out, y
+
+
+def _legend(
+    entries: Sequence[tuple[str, str]], y: float, width: int, radius: float, small: str = ""
+) -> tuple[list[str], float]:
+    """A one-line legend of interval keys (``(css class, text)``) from baseline ``y``.
+
+    Each key is a short interval with its dot beside the text, which stays in an ink color.
+    An entry that would cross the right margin starts a new line.
+    """
+    out: list[str] = []
+    x = float(LEFT)
+    size = FONTS["label"][0]
+    for cls, text in entries:
+        needed = 24 + text_px(text, size)
+        if x > LEFT and x + needed > width - RIGHT_MARGIN:
+            x, y = float(LEFT), y + 16
+        ky = y - 4
+        out.append(
+            f'<line class="ci {cls}" x1="{x:.1f}" y1="{ky:g}" x2="{x + 18:.1f}" y2="{ky:g}"/>'
+        )
+        out.append(
+            f'<circle class="dot {cls}{small}" cx="{x + 9:.1f}" cy="{ky:g}" r="{radius:g}"/>'
+        )
+        out.append(f'<text class="label" x="{x + 24:.1f}" y="{y:g}">{_esc(text)}</text>')
+        x += needed + 20
+    return out, y
+
+
 def interval_chart(
     rows: Sequence[Row],
     *,
@@ -97,61 +242,117 @@ def interval_chart(
     domain: tuple[float, float],
     tick_format: Callable[[float], str] = lambda v: f"{v:g}",
     width: int = 760,
-    row_height: int = 16,
+    row_height: float = 16,
     label_width: int = 260,
-    note_width: int = 120,
+    legend: tuple[str, str] | None = None,
+    footer: str = "",
+    desc: str = "",
+    dot_radius: float = 4.0,
 ) -> str:
-    """A dot-and-interval chart: one row per estimate on a shared horizontal axis."""
-    top, bottom = 58, 46
-    height = top + row_height * len(rows) + bottom
-    x0, x1 = label_width + 12, width - note_width - 12
+    """A dot-and-interval chart: one row per estimate on a shared horizontal axis.
+
+    Zero gets its own reference line (class ``zero``) whenever it lies strictly inside
+    ``domain``. When any row has ``emphasis``, those rows take the accent color (class ``em``),
+    the others are dimmed (class ``dim``), and ``legend`` names the two groups. The note column
+    is as wide as the longest note; ``footer`` is a line under the axis (the source), and
+    ``desc`` extends the screen-reader description.
+    """
     lo_d, hi_d = domain
+    if not hi_d > lo_d:
+        raise ValueError("domain needs hi > lo")
+    emphasized = any(r.emphasis for r in rows)
+    ticks = nice_ticks(lo_d, hi_d)
+    tick_text = [tick_format(t) for t in ticks]
+    note_px = max((text_px(r.note, FONTS["note"][0]) for r in rows if r.note), default=0.0)
+    tick_half = max(text_px(t, FONTS["tick"][0]) for t in tick_text) / 2
+    x0 = label_width + 12
+    x1 = width - RIGHT_MARGIN - max(12 + note_px if note_px else 0.0, tick_half)
 
     def x(v: float) -> float:
         return x0 + (min(max(v, lo_d), hi_d) - lo_d) / (hi_d - lo_d) * (x1 - x0)
 
-    desc = f"{subtitle} One row per item; the dot is the estimate and the line its interval."
+    small = " sm" if dot_radius < 4 else ""
+    head, y = _header(title, subtitle, width)
+    keys: list[str] = []
+    if emphasized and legend:
+        entries = list(zip(("em", "dim"), legend, strict=True))
+        keys, y = _legend(entries, y + 20, width, dot_radius, small)
+    top = y + 16
+    plot_bottom = top + row_height * len(rows)
+    # The axis title's baseline is 34 px under the plot; a footer starts 20 px under that.
+    foot, last = _footer(footer, width, plot_bottom + 54) if footer else ([], plot_bottom + 34)
+    height = math.ceil(last + 12)
+    groups = (
+        f" Accent rows: {legend[0]}; dimmed rows: {legend[1]}." if emphasized and legend else ""
+    )
+    description = (
+        f"{subtitle}{groups} One row per item; the dot is the estimate and the line its interval."
+        + (f" {desc}" if desc else "")
+    )
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="t d">',
         f'<title id="t">{_esc(title)}</title>',
-        f'<desc id="d">{_esc(desc)}</desc>',
+        f'<desc id="d">{_esc(description)}</desc>',
         f"<style>{STYLE}</style>",
         f'<rect class="bg" x="0" y="0" width="{width}" height="{height}"/>',
-        f'<text class="title" x="16" y="24">{_esc(title)}</text>',
-        f'<text class="sub" x="16" y="42">{_esc(subtitle)}</text>',
+        *head,
+        *keys,
     ]
-    plot_bottom = top + row_height * len(rows)
-    for tick in nice_ticks(lo_d, hi_d):
+    spans_zero = lo_d < 0.0 < hi_d
+    for tick, text in zip(ticks, tick_text, strict=True):
         tx = x(tick)
+        if not (spans_zero and tick == 0):
+            out.append(
+                f'<line class="grid" x1="{tx:.1f}" y1="{top - 4:g}" x2="{tx:.1f}" '
+                f'y2="{plot_bottom:g}"/>'
+            )
         out.append(
-            f'<line class="grid" x1="{tx:.1f}" y1="{top - 4}" x2="{tx:.1f}" y2="{plot_bottom}"/>'
+            f'<text class="tick" x="{tx:.1f}" y="{plot_bottom + 16:g}" text-anchor="middle">'
+            f"{_esc(text)}</text>"
         )
+    if spans_zero:
+        zx = x(0.0)
         out.append(
-            f'<text class="tick" x="{tx:.1f}" y="{plot_bottom + 16}" text-anchor="middle">'
-            f"{_esc(tick_format(tick))}</text>"
+            f'<line class="zero" x1="{zx:.1f}" y1="{top - 4:g}" x2="{zx:.1f}" '
+            f'y2="{plot_bottom:g}"/>'
         )
-    out.append(f'<line class="axis" x1="{x0}" y1="{plot_bottom}" x2="{x1}" y2="{plot_bottom}"/>')
     out.append(
-        f'<text class="tick" x="{(x0 + x1) / 2:.1f}" y="{plot_bottom + 34}" '
+        f'<line class="axis" x1="{x0}" y1="{plot_bottom:g}" x2="{x1:.1f}" y2="{plot_bottom:g}"/>'
+    )
+    out.append(
+        f'<text class="tick" x="{(x0 + x1) / 2:.1f}" y="{plot_bottom + 34:g}" '
         f'text-anchor="middle">{_esc(axis_label)}</text>'
     )
     for i, row in enumerate(rows):
         cy = top + row_height * i + row_height / 2
-        out.append(
-            f'<text class="label" x="{label_width}" y="{cy + 4:.1f}" text-anchor="end">'
-            f"{_esc(_fit(row.label, label_width - 16))}</text>"
-        )
+        role = (" em" if row.emphasis else " dim") if emphasized else ""
+        if row.label:
+            out.append(
+                f'<text class="label" x="{label_width}" y="{cy + 4:.1f}" text-anchor="end">'
+                f"{_esc(_fit(row.label, label_width - LEFT))}</text>"
+            )
         if row.lo is not None and row.hi is not None:
             out.append(
-                f'<line class="ci" x1="{x(row.lo):.1f}" y1="{cy:.1f}" x2="{x(row.hi):.1f}" '
+                f'<line class="ci{role}" x1="{x(row.lo):.1f}" y1="{cy:.1f}" x2="{x(row.hi):.1f}" '
                 f'y2="{cy:.1f}"/>'
             )
-        out.append(f'<circle class="dot" cx="{x(row.estimate):.1f}" cy="{cy:.1f}" r="4"/>')
+        out.append(
+            f'<circle class="dot{role}{small}" cx="{x(row.estimate):.1f}" cy="{cy:.1f}" '
+            f'r="{dot_radius:g}"/>'
+        )
         if row.note:
-            out.append(f'<text class="note" x="{x1 + 12}" y="{cy + 4:.1f}">{_esc(row.note)}</text>')
+            out.append(
+                f'<text class="note" x="{x1 + 12:.1f}" y="{cy + 4:.1f}">{_esc(row.note)}</text>'
+            )
+    out += foot
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def svg_height(svg: str) -> int:
+    """The ``height`` attribute of a figure's root element."""
+    return int(svg.split('height="', 1)[1].split('"', 1)[0])
 
 
 def short_label(entry: str) -> str:
@@ -182,31 +383,49 @@ def line_chart(
     y_format: Callable[[float], str] = lambda v: f"{v:g}",
     width: int = 760,
     height: int = 380,
+    footer: str = "",
+    desc: str = "",
 ) -> str:
-    """Up to three series on a log x axis, with point intervals, a legend, and end labels."""
+    """Up to three series on a log x axis, with point intervals, a legend, and end labels.
+
+    ``height`` is the figure's height without the footer, which adds its own lines below.
+    """
     if not 1 <= len(series) <= 3:
         raise ValueError("line_chart draws one to three series (the palette's all-pairs cap)")
-    left, right, top, bottom = 64, 96, 78, 52
-    x0, x1, y0, y1 = left, width - right, height - bottom, top
-    lx0, lx1 = math.log(min(x_ticks)), math.log(max(x_ticks))
+    head, y_sub = _header(title, subtitle, width)
+    legend_y = y_sub + 16
+    left, top, bottom = 64, legend_y + 20, 52
+    y0, y1 = height - bottom, top
     lo_d, hi_d = y_domain
-
-    def x(v: float) -> float:
-        return x0 + (math.log(v) - lx0) / (lx1 - lx0) * (x1 - x0)
 
     def y(v: float) -> float:
         return y0 - (min(max(v, lo_d), hi_d) - lo_d) / (hi_d - lo_d) * (y0 - y1)
 
+    ends = [y(max(s.points)[1]) for s in series]
+    # End labels only where the lines end apart; converging lines keep the legend alone.
+    labelled = all(abs(a - b) >= 14 for i, a in enumerate(ends) for b in ends[i + 1 :])
+    label_px = max(text_px(s.label, FONTS["label"][0]) for s in series)
+    right = RIGHT_MARGIN + (10 + label_px if labelled else 24)
+    x0, x1 = left, width - right
+    lx0, lx1 = math.log(min(x_ticks)), math.log(max(x_ticks))
+
+    def x(v: float) -> float:
+        return x0 + (math.log(v) - lx0) / (lx1 - lx0) * (x1 - x0)
+
+    # The x-axis title's baseline is 16 px above ``height``; a footer starts 20 px under it.
+    foot, last = _footer(footer, width, height + 4) if footer else ([], height - 12.0)
+    total = math.ceil(last + 12)
     names = ", ".join(s.label for s in series)
     out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="t d">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{total}" '
+        f'viewBox="0 0 {width} {total}" role="img" aria-labelledby="t d">',
         f'<title id="t">{_esc(title)}</title>',
-        f'<desc id="d">{_esc(subtitle)} Lines: {_esc(names)}; each point has its interval.</desc>',
+        f'<desc id="d">{_esc(subtitle)} Lines: {_esc(names)}; each point has its interval.'
+        + (f" {_esc(desc)}" if desc else "")
+        + "</desc>",
         f"<style>{STYLE}</style>",
-        f'<rect class="bg" x="0" y="0" width="{width}" height="{height}"/>',
-        f'<text class="title" x="16" y="24">{_esc(title)}</text>',
-        f'<text class="sub" x="16" y="42">{_esc(subtitle)}</text>',
+        f'<rect class="bg" x="0" y="0" width="{width}" height="{total}"/>',
+        *head,
     ]
     for tick in nice_ticks(lo_d, hi_d):
         ty = y(tick)
@@ -229,16 +448,16 @@ def line_chart(
         f'<text class="tick" x="16" y="{(y0 + y1) / 2:.1f}" text-anchor="middle" '
         f'transform="rotate(-90 16 {(y0 + y1) / 2:.1f})">{_esc(y_label)}</text>'
     )
-    legend_x = x0
+    legend_x = float(x0)
     for i, s in enumerate(series, start=1):
         out.append(
-            f'<line class="line c{i}" x1="{legend_x}" y1="58" x2="{legend_x + 18}" y2="58"/>'
+            f'<line class="line c{i}" x1="{legend_x:g}" y1="{legend_y - 4:g}" '
+            f'x2="{legend_x + 18:g}" y2="{legend_y - 4:g}"/>'
         )
-        out.append(f'<text class="label" x="{legend_x + 24}" y="62">{_esc(s.label)}</text>')
-        legend_x += 30 + int(len(s.label) * 6.5)
-    ends = [y(max(s.points)[1]) for s in series]
-    # End labels only where the lines end apart; converging lines keep the legend alone.
-    labelled = all(abs(a - b) >= 14 for i, a in enumerate(ends) for b in ends[i + 1 :])
+        out.append(
+            f'<text class="label" x="{legend_x + 24:g}" y="{legend_y:g}">{_esc(s.label)}</text>'
+        )
+        legend_x += 44 + math.ceil(text_px(s.label, FONTS["label"][0]))
     for i, s in enumerate(series, start=1):
         pts = sorted(s.points)
         path = " ".join(f"{x(px):.1f},{y(py):.1f}" for px, py, _, _ in pts)
@@ -256,8 +475,43 @@ def line_chart(
                 f'<text class="label" x="{x(end_x) + 10:.1f}" y="{y(end_y) + 4:.1f}">'
                 f"{_esc(s.label)}</text>"
             )
+    out += foot
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def _plan_id(path: str) -> str:
+    """``prereg/0001-name.md`` as ``prereg/0001`` (a path of another shape is kept whole)."""
+    match = re.fullmatch(r"(prereg/\d{4})-.+", path)
+    return match.group(1) if match else path
+
+
+def _plan(data: Mapping[str, Any]) -> tuple[str, str]:
+    """The analysis plan and its amendment, if the results carry one: (short ids, full paths)."""
+    plan, amendment = str(data["prereg"]), data.get("amendment")
+    if not amendment:
+        return _plan_id(plan), plan
+    return (
+        f"{_plan_id(plan)}, amended by {_plan_id(str(amendment))}",
+        f"{plan}, amended by {amendment}",
+    )
+
+
+def _rel(path: Path) -> str:
+    """``path`` relative to the repository (as given when it lies outside)."""
+    try:
+        return path.relative_to(REPO).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _provenance(path: Path, data: Mapping[str, Any]) -> tuple[str, str]:
+    """(footer, description) naming a figure's source artifact and its analysis plan."""
+    short, full = _plan(data)
+    return (
+        f"Source: {_rel(path)}; analysis plan {short}.",
+        f"Drawn from {_rel(path)}; analysis plan {full}.",
+    )
 
 
 COMPONENT_NAMES = {"model:task": "model x task", "residual": "residual (logistic)"}
@@ -287,19 +541,18 @@ def e1_shares() -> tuple[str, list[Path]] | None:
     domain_hi = nice_ticks(0.0, top)[-1]
     domain_hi = domain_hi if domain_hi >= top else domain_hi + nice_ticks(0.0, top)[1]
     level = round(100 * float(data["settings"]["level"]))
+    footer, desc = _provenance(path, data)
     svg = interval_chart(
         rows,
         title=f"E1: share of latent-scale variance in task success, with {level}% intervals",
-        subtitle=(
-            f"Logit GLMM on {data['n_runs']} local-arm runs (synthetic mock tasks); "
-            f"analysis plan {data['prereg']}."
-        ),
+        subtitle=f"Logit GLMM on {data['n_runs']} local-arm runs (synthetic mock tasks).",
         axis_label="share of the total latent variance",
         domain=(0.0, domain_hi),
         tick_format=lambda v: f"{v:.0%}",
         row_height=22,
         label_width=170,
-        note_width=150,
+        footer=footer,
+        desc=desc,
     )
     return svg, [path]
 
@@ -322,18 +575,18 @@ def e1_mde() -> tuple[str, list[Path]] | None:
     top = max(float(r["hi"] if r.get("hi") is not None else r["mde"]) for r in data["rows"])
     ticks = nice_ticks(0.0, top)
     domain_hi = ticks[-1] if ticks[-1] >= top else ticks[-1] + ticks[1]
+    footer, desc = _provenance(path, data)
     svg = line_chart(
         series,
         title="E1: smallest success-rate gap a paired comparison detects (power 0.8, 5% level)",
-        subtitle=(
-            "Implied by the E1 fit at the reference configuration (synthetic mock tasks); "
-            f"analysis plan {data['prereg']}."
-        ),
+        subtitle="Implied by the E1 fit at the reference configuration (synthetic mock tasks).",
         x_label="tasks in the benchmark (log scale)",
         y_label="minimum detectable difference",
         x_ticks=tasks,
         y_domain=(0.0, domain_hi),
         y_format=lambda v: f"{v:.2f}",
+        footer=footer,
+        desc=desc,
     )
     return svg, [path]
 
@@ -362,15 +615,15 @@ def e2_scores(board: str) -> tuple[str, list[Path]] | None:
     level = round(100 * float(primary["level"]))
     tasks = {int(e["n_tasks"]) for e in primary["entries"]}
     task_text = f"{min(tasks)} tasks" if len(tasks) == 1 else f"{min(tasks)} to {max(tasks)} tasks"
+    footer, desc = _provenance(path, data)
     svg = interval_chart(
         rows,
         title=f"{BOARDS.get(board, board)}: score of each entry with its {level}% interval",
-        subtitle=(
-            f"{len(rows)} entries, {task_text}; task-clustered t intervals; "
-            f"analysis plan {data['prereg']}."
-        ),
+        subtitle=f"{len(rows)} entries in rank order, {task_text}; task-clustered t intervals.",
         axis_label="success rate (mean over tasks of the per-task mean)",
         domain=(0.0, 1.0),
+        footer=footer,
+        desc=desc,
     )
     return svg, [path]
 
@@ -380,12 +633,35 @@ def _signed(value: float) -> str:
     return "0.000" if abs(value) < 0.0005 else f"{value:+.3f}"
 
 
-def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
-    """Every adjacent pair's gap with its 95% paired, task-clustered interval, in rank order.
+@dataclass(frozen=True)
+class _Gaps:
+    """One board's adjacent pairs (prereg 0001, question 1) and what a gap figure needs."""
 
-    A pair is separated (prereg 0001, question 1) when its interval excludes zero; the zero
-    line is the plot's reference.
-    """
+    path: Path
+    data: Mapping[str, Any]
+    pairs: Sequence[Mapping[str, Any]]
+    level: int
+    bound: float
+
+    @property
+    def separated(self) -> int:
+        return sum(1 for p in self.pairs if p["supported"])
+
+    def title(self, board: str) -> str:
+        """The takeaway: how many adjacent pairs the paired intervals separate."""
+        k, n = self.separated, len(self.pairs)
+        verb = "is" if k == 1 else "are"
+        return (
+            f"{BOARDS.get(board, board)}: {k} of {n} adjacent pairs {verb} statistically separated"
+        )
+
+
+GAP_LEGEND = ("separated (the interval excludes zero)", "not separated")
+GAP_AXIS = "difference in success rate, higher-ranked minus lower-ranked entry"
+GAP_PAIRING = "Intervals are paired on the tasks both entries attempted and clustered by task."
+
+
+def _gaps(board: str) -> _Gaps | None:
     path = REPO / "artifacts" / "e2" / board / "results.json"
     if not path.exists():
         return None
@@ -394,6 +670,25 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
     pairs = (primary.get("q1") or {}).get("pairs") or []
     if not pairs:  # results without adjacent pairs have no gap figure
         return None
+    reach = max(max(abs(float(p["lo"])), abs(float(p["hi"]))) for p in pairs)
+    bound = max(0.05, math.ceil(reach * 20) / 20)  # the next multiple of 0.05
+    return _Gaps(path, data, pairs, round(100 * float(primary["level"])), bound)
+
+
+def _gap_ticks(v: float) -> str:
+    return f"{v:+.2f}" if v else "0"
+
+
+def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
+    """Every adjacent pair's gap with its 95% paired, task-clustered interval, in rank order.
+
+    A pair is separated (prereg 0001, question 1) when its interval excludes zero; the zero
+    line is the plot's reference, separated pairs carry the accent color and the word
+    "separated", and the title counts them.
+    """
+    g = _gaps(board)
+    if g is None:
+        return None
     rows = [
         Row(
             label=f"{i + 1} vs {i + 2}: {short_label(str(p['higher']))}",
@@ -401,25 +696,90 @@ def e2_gaps(board: str) -> tuple[str, list[Path]] | None:
             lo=float(p["lo"]),
             hi=float(p["hi"]),
             note=_signed(float(p["difference"])) + (" separated" if p["supported"] else ""),
+            emphasis=bool(p["supported"]),
         )
-        for i, p in enumerate(pairs)
+        for i, p in enumerate(g.pairs)
     ]
-    level = round(100 * float(primary["level"]))
-    reach = max(max(abs(r.lo or 0.0), abs(r.hi or 0.0)) for r in rows)
-    bound = math.ceil(reach * 20) / 20  # the next multiple of 0.05
-    separated = sum(1 for p in pairs if p["supported"])
+    footer, desc = _provenance(g.path, g.data)
     svg = interval_chart(
         rows,
-        title=f"{BOARDS.get(board, board)}: each adjacent gap with its {level}% paired interval",
+        title=g.title(board),
         subtitle=(
-            f"{separated} of {len(rows)} intervals exclude zero; paired on shared tasks, "
-            f"clustered by task; analysis plan {data['prereg']}."
+            f"Each row is the gap between neighbouring entries with its {g.level}% paired, "
+            "task-clustered interval."
         ),
-        axis_label="difference in success rate, higher-ranked minus lower-ranked entry",
-        domain=(-bound, bound),
-        tick_format=lambda v: f"{v:+.2f}" if v else "0",
+        axis_label=GAP_AXIS,
+        domain=(-g.bound, g.bound),
+        tick_format=_gap_ticks,
+        legend=GAP_LEGEND,
+        footer=footer,
+        desc=f"{GAP_PAIRING} {desc}",
     )
-    return svg, [path]
+    return svg, [g.path]
+
+
+def e2_gaps_compact(board: str) -> tuple[str, list[Path]] | None:
+    """The gaps figure at a fixed height (``COMPACT_HEIGHT``) for README's first screen.
+
+    Every adjacent pair is a thin row; only the top pair and the separated pairs are labeled
+    (a label closer than 12 px to the one above it is left out), and the full figure labels
+    every row.
+    """
+    g = _gaps(board)
+    if g is None:
+        return None
+    footer, desc = _provenance(g.path, g.data)
+
+    def rows_at(row_height: float) -> list[Row]:
+        spacing = math.ceil(12 / row_height)  # rows between labels, so they stay 12 px apart
+        labeled: list[int] = []
+        for i, p in enumerate(g.pairs):
+            if (i == 0 or p["supported"]) and (not labeled or i - labeled[-1] >= spacing):
+                labeled.append(i)
+        return [
+            Row(
+                label=f"{i + 1} vs {i + 2}" if i in labeled else "",
+                estimate=float(p["difference"]),
+                lo=float(p["lo"]),
+                hi=float(p["hi"]),
+                note=(
+                    f"{_signed(float(p['difference']))} [{_signed(float(p['lo']))}, "
+                    f"{_signed(float(p['hi']))}]" + (" separated" if p["supported"] else "")
+                )
+                if i in labeled
+                else "",
+                emphasis=bool(p["supported"]),
+            )
+            for i, p in enumerate(g.pairs)
+        ]
+
+    def draw(row_height: float) -> str:
+        rows = rows_at(row_height)
+        widest = max(text_px(r.label, FONTS["label"][0]) for r in rows)
+        return interval_chart(
+            rows,
+            title=g.title(board),
+            subtitle=(
+                "Each row is the gap between neighbouring entries, top of the board first, "
+                f"with its {g.level}% paired interval."
+            ),
+            axis_label=GAP_AXIS,
+            domain=(-g.bound, g.bound),
+            tick_format=_gap_ticks,
+            row_height=row_height,
+            label_width=LEFT + math.ceil(widest),
+            legend=GAP_LEGEND,
+            footer=footer,
+            desc=f"{GAP_PAIRING} {desc} The full figure labels every row.",
+            dot_radius=3.0,
+        )
+
+    n = len(g.pairs)
+    svg = draw(6.0)
+    if svg_height(svg) > COMPACT_HEIGHT:  # many pairs: thinner rows keep the figure inside
+        chrome = svg_height(svg) - 6.0 * n
+        svg = draw((COMPACT_HEIGHT - chrome - 1) / n)
+    return svg, [g.path]
 
 
 FIGURES_BUILDERS: dict[str, Callable[[], tuple[str, list[Path]] | None]] = {
@@ -428,6 +788,7 @@ FIGURES_BUILDERS: dict[str, Callable[[], tuple[str, list[Path]] | None]] = {
     "e2-tb2-scores.svg": lambda: e2_scores("tb2"),
     "e2-epoch-swebench-scores.svg": lambda: e2_scores("epoch-swebench"),
     "e2-tb2-gaps.svg": lambda: e2_gaps("tb2"),
+    "e2-tb2-gaps-compact.svg": lambda: e2_gaps_compact("tb2"),
     "e2-epoch-swebench-gaps.svg": lambda: e2_gaps("epoch-swebench"),
 }
 
@@ -452,24 +813,63 @@ def build() -> tuple[dict[str, str], dict[str, Any]]:
     return figures, manifest
 
 
+def stale_outputs(figures: Mapping[str, str], manifest_text: str) -> list[str]:
+    """Every output a write would change or that no generator makes, with the reason.
+
+    Nothing is written. Covers the figures and manifest in ``docs/figures/`` and the
+    leaderboard confidence reports in ``docs/leaderboards/``. A write never deletes, so an
+    output that no banked artifact makes stays listed until it is deleted by hand.
+    """
+    found: list[str] = []
+    for name, svg in figures.items():
+        path = FIGURES / name
+        if not path.exists():
+            found.append(f"{_rel(path)}: missing")
+        elif path.read_text() != svg:
+            found.append(f"{_rel(path)}: differs from what the artifacts give now")
+    if FIGURES.exists():
+        found += [
+            f"{_rel(p)}: "
+            + (
+                "its artifact is missing, so the build skips it"
+                if p.name in FIGURES_BUILDERS
+                else "no figure builder makes it"
+            )
+            for p in sorted(FIGURES.glob("*.svg"))
+            if p.name not in figures
+        ]
+    manifest = FIGURES / "manifest.json"
+    if not manifest.exists():
+        found.append(f"{_rel(manifest)}: missing")
+    elif manifest.read_text() != manifest_text:
+        found.append(f"{_rel(manifest)}: differs from what the artifacts give now")
+    return found + leaderboards.stale_reports(repo=REPO)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """``python -m noisefloor.report [--check]``."""
     parser = argparse.ArgumentParser(description="figures from banked artifacts")
-    parser.add_argument("--check", action="store_true", help="fail if a figure is stale")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; list stale figures and leaderboard reports and exit 1 if any",
+    )
     args = parser.parse_args(argv)
     figures, manifest = build()
     text = json.dumps(manifest, indent=1, sort_keys=True) + "\n"
     if args.check:
-        stale = [
-            name
-            for name, svg in figures.items()
-            if not (FIGURES / name).exists() or (FIGURES / name).read_text() != svg
-        ]
-        manifest_path = FIGURES / "manifest.json"
-        if not manifest_path.exists() or manifest_path.read_text() != text:
-            stale.append("manifest.json")
-        print("report: figures current" if not stale else f"report: STALE {', '.join(stale)}")
-        return 1 if stale else 0
+        stale = stale_outputs(figures, text)
+        for line in stale:
+            print(f"report: stale {line}")
+        if stale:
+            print(
+                f"report: STALE {len(stale)} outputs; regenerate with python -m noisefloor.report "
+                "(figures) and python -m noisefloor.reanalysis report (leaderboard reports), and "
+                "delete any output that no banked artifact makes"
+            )
+            return 1
+        print("report: figures current; leaderboard reports current")
+        return 0
     FIGURES.mkdir(parents=True, exist_ok=True)
     for name, svg in figures.items():
         (FIGURES / name).write_text(svg)
