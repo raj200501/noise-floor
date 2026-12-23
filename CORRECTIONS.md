@@ -23,6 +23,11 @@ Dated entries for every changed or withdrawn claim, newest first.
   the brief allows reaches 150 Claude-tier runs before the slice's preregistered end; only a
   dated amendment of prereg/0004 that moves the end date can, reported as a deviation, and
   otherwise G7 is reported as failing. No banked number changed.
+- Corrected (N26): docs/REPORT.md said that Chen et al. introduce pass@k; the paper gives an
+  unbiased estimator of pass@k and credits the metric to Kulal et al., and REPORT now says so, as
+  README.md does. docs/REPORT.md said that, when a cross-check backend is missing, `make verify`
+  passes that step; since 9d22095 its last line names the skip instead of a bare pass, and REPORT
+  says so. No banked number changed.
 - Changed (D-051, STATS-1, STATS-2, D-052, REPRO-3, ENG-01): README.md said that rank
   intervals come from a task bootstrap of the largest studentized deviation over all pairwise
   gaps, so they hold for every entry at once; it now says that each gap is divided by its
