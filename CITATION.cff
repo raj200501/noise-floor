@@ -5,6 +5,28 @@ type: software
 authors:
   - family-names: Kashikar
     given-names: Raj
+abstract: >-
+  noise-floor asks how much of a gap between entries on an agentic leaderboard an
+  evaluation's design can resolve, and how much of it is the model. It contains evalstats,
+  a typed Python library for task-paired and task-clustered comparisons, bootstrap and
+  mixed-model intervals, power and minimum detectable effects, simultaneous rank-confidence
+  sets, variance components, and bounds over the ways of scoring ambiguous runs; confidence
+  reports for public agent leaderboards, recomputed from pinned snapshots; and the
+  preregistered design of a factorial study of the variance in agent task success.
+keywords:
+  - evaluation
+  - statistics
+  - confidence intervals
+  - rank confidence
+  - power analysis
+  - variance components
+  - mixed models
+  - leaderboards
+  - AI agents
+  - preregistration
 repository-code: "https://github.com/raj200501/noise-floor"
+url: "https://github.com/raj200501/noise-floor"
 license: MIT
 version: 0.0.1
+# date-released and version change together, to the date and version of the tagged commit.
+date-released: "2026-12-23"

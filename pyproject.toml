@@ -2,16 +2,36 @@
 name = "evalstats"
 version = "0.0.1"
 description = "Statistics for eval results: paired and clustered comparisons, intervals, power, rank confidence, and variance components."
-readme = "README.md"
+# The package page: the library only, with absolute links and no result numbers (README.md is
+# the research project's page and is claim-checked).
+readme = "docs/evalstats.md"
+# license is an SPDX expression (PEP 639), so no license classifier is listed.
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Raj Kashikar" }]
+keywords = [
+    "evaluation",
+    "evals",
+    "statistics",
+    "confidence intervals",
+    "bootstrap",
+    "power analysis",
+    "minimum detectable effect",
+    "rank confidence",
+    "variance components",
+    "mixed models",
+    "leaderboards",
+    "agents",
+]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Typing :: Typed",
 ]
@@ -27,6 +47,13 @@ glmm = ["statsmodels>=0.14"]
 
 [project.scripts]
 evalstats = "evalstats.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/raj200501/noise-floor"
+Repository = "https://github.com/raj200501/noise-floor"
+Issues = "https://github.com/raj200501/noise-floor/issues"
+Documentation = "https://github.com/raj200501/noise-floor/blob/main/docs/api/evalstats.md"
+Changelog = "https://github.com/raj200501/noise-floor/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -46,11 +73,17 @@ dev = [
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
-# The published wheel contains only the evalstats library. The noisefloor study
-# package lives beside it in src/ and is importable in the dev environment through
-# the editable install (dev-mode-dirs), but it is not shipped in the wheel.
+# Both distributions contain only the MIT-licensed evalstats library. The wheel packages
+# src/evalstats; the sdist includes src/evalstats plus the files hatchling always adds
+# (pyproject.toml, the readme, LICENSE, and .gitignore). The noisefloor study package lives
+# beside it in src/ and is importable in the dev environment through the editable install
+# (dev-mode-dirs), but neither distribution ships it, nor the tests, data, or artifacts.
 [tool.hatch.build.targets.wheel]
 packages = ["src/evalstats"]
+
+# Anchored at the root: an unanchored pattern would also match nested paths.
+[tool.hatch.build.targets.sdist]
+include = ["/src/evalstats"]
 
 [tool.hatch.build]
 dev-mode-dirs = ["src"]

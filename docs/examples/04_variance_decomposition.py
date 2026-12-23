@@ -1,7 +1,9 @@
 """Variance decomposition of eval outcomes with a logit GLMM (synthetic data drawn here).
 
-Needs a GLMM backend: lme4 through rpy2 (`pip install evalstats[r]` with R and lme4) or
-statsmodels (`pip install evalstats[glmm]`); the backend is named in the output.
+Needs a GLMM backend, named in the output: lme4 through rpy2, with R and lme4 installed
+(`pip install "evalstats[r] @ git+https://github.com/raj200501/noise-floor"`), or statsmodels
+(`pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor"`). Install from
+this repository: the PyPI project named evalstats is unrelated.
 Usage: python docs/examples/04_variance_decomposition.py
 """
 
