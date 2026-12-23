@@ -462,5 +462,9 @@ reported number. Confirmed and fixed:
   synthetic label. Each is corrected, with CORRECTIONS.md entries for the public documents and
   messages.
 
+Refuted: that G3 refusing a Makefile that makes failures stricter (bash with `-eu -o pipefail`,
+a `-` cleanup line in a check) is a defect. GATES.md states those refusals; D-070 records them as
+a trade-off.
+
 Changes under `src/` in this round: `evalstats/cli.py` (rank's messages) and `evalstats/gate.py`
 (its docstring); the analysis-code pin stays b6b0e09229761233, and `uv.lock` is unchanged.

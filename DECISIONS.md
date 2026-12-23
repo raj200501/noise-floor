@@ -1884,7 +1884,9 @@ are the contract readings behind the fixes:
 ## D-070 2026-12-23 A second check of the D-069 fixes: one run per review, G3's Makefile pin, and records
 1. Three finders (the review cap and G12, G3, and the records), each followed by a verifier,
    tried to break the fixes in dc0effa. None of the findings changes a banked result or a
-   reported number. docs/REVIEW_LOG.md lists them.
+   reported number. The verifiers confirmed all but one: that G3 refuses Makefiles that make
+   failures stricter is the documented contract, not a defect (item 3 records the trade-off).
+   docs/REVIEW_LOG.md lists them.
 2. One run per review. One logged run covered any number of reviews on its day, because
    `--check-run` and G12 asked only whether the day had a logged run, so D-069's "caught
    afterwards" and STATUS.md's "refuses" were false. Now `--check-run`, `--validate`, and G12
