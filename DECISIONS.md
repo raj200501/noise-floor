@@ -2031,3 +2031,31 @@ are the contract readings behind the fixes:
    instead; the hint changes `src/` in any case, so the formatter adds no further departure.
    docs/REPORT.md's statement of this deviation named D-045 and D-047 only; it now names D-071
    and this decision too.
+
+## D-073 2026-12-23 Before banking: the G6 claim source, room in REPORT, and what waits
+1. docs/PLAN.md step 4 took G6's bias counts from `artifacts/g6/recovery.json`. G10 accepts a
+   cited artifact only if a derived check, G5's recount, or a pinned primary record re-derives
+   it, and nothing re-derives `recovery.json`, so those claims would fail G10. They come instead
+   from the component's row in `/components` of `artifacts/g6/summary.json` (chosen with `where`
+   on `component`, field `with_estimate`), which `tools/validity_summary.py --check` rebuilds
+   from the datasets; step 4 now says so.
+2. REPORT had 19 words of room under G13's cap of 8,000, and the banking text needs about 260.
+   Before banking, a docs-only commit condenses passages that carry no result number, and
+   removes no claim, number, or section, so the banking commit adds only the outcome text.
+3. As D-042 and D-043 item 4 require, the outcome texts are drafted for each outcome before any
+   result is seen, from a map of the banking outputs read from the code and tried on invented
+   data labeled synthetic; nobody computes a statistic of a part 2 or G6 row before the bank
+   commands run.
+4. After banking, the note "coverage check pending (E0 part 2)", which `evalstats score` prints
+   for `cluster_wilson` and `evalstats gate` for `mover_wilson`, is false in every outcome: a
+   passing cell has checked the method, and a failing one makes it warn. A commit after the
+   banking commit removes it from `src/evalstats/cli.py` and `src/evalstats/gate.py`, outside the
+   analysis-code pin. It is another change under `src/` after G6 started, reported in REPORT's
+   list of deviations, as D-047 item 3 does.
+5. Raj asked to finish and wrap up. Two steps planned for after banking wait for the next round,
+   and both stay listed as next steps: the coverage labels (D-054 item 2, NEXT-02), a new library
+   feature that would reach the final review untried, and the E0 part 1 rebank (D-052 item 3),
+   which rewrites the artifact that most of REPORT's E0 claims read.
+6. Steps 10 to 14 of docs/PLAN.md's banking day (the launch) do not apply in this round (D-059
+   item 16), and step 9's end time belonged to a launch night: the release follows the banking,
+   the review of G12, and the full ship-check.

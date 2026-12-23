@@ -188,8 +188,10 @@ merge lands in this checkout (D-047).
    text gives: counts over `/cells` of `artifacts/e0/summary-0005.json` and `/components` of
    `artifacts/g6/summary.json` with `derive count` and `where` on the exact JSON values (`pass`,
    `headline`, `coverage` 1.0), single rows chosen by name with `where`, never by index, G6 bias
-   counts from `/coverage/<name>/with_estimate` of `artifacts/g6/recovery.json`, and shares of
-   the 200 datasets with three decimals. Before regenerating, `python3 tools/freshness.py
+   counts from the `with_estimate` field of the component's row in `/components` of
+   `artifacts/g6/summary.json`, which a derived check rebuilds (nothing re-derives
+   `artifacts/g6/recovery.json` for G10; D-073 item 1), and shares of the 200 datasets with three
+   decimals. Before regenerating, `python3 tools/freshness.py
    README.md docs/REPORT.md` reports only `report.e0.headline` and the new markers; `python3
    tools/freshness.py --regenerate` is the last write, and its change lines name only
    `report.e0.headline` (8 to 178) and the new claims.
