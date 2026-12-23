@@ -937,6 +937,14 @@ def grouped_truths(ctx: Ctx, prereg: str, cells: Iterable[dict[str, Any]]) -> di
 
 def g5(ctx: Ctx) -> str:
     grids = e0_grids(ctx)
+    # noisefloor.e0_validity merges every coverage-*.json into its outputs, and a claim may cite
+    # any artifact, so each coverage artifact on file must be a frozen grid's, checked below.
+    named = {art for _, art in grids}
+    found = sorted(
+        f"artifacts/e0/{p.name}" for p in rel(ctx, "artifacts/e0").glob("coverage*.json")
+    )
+    stray = [f for f in found if f not in named]
+    need(not stray, f"coverage artifact of no frozen E0 grid: {', '.join(stray[:3])}")
     planned: dict[str, Any] = {}
     cells: dict[str, Any] = {}
     stamped: dict[str, tuple[Any, Any, Any]] = {}  # cell -> (env, analysis code, plan frozen at)
@@ -953,10 +961,13 @@ def g5(ctx: Ctx) -> str:
         listed = data.get("cells", [])
         ids = [str(c["cell"]) for c in listed]
         twice = sorted({i for i in ids if ids.count(i) > 1})
-        # Claims read a cell by its position, so every listed entry is checked, once per id.
+        # Claims read a cell by its position, so every listed entry is checked, once per id,
+        # and in the grid's order, in which e0_run bank writes them.
         need(not twice, f"{art} lists {', '.join(twice[:3])} more than once")
         got = dict(zip(ids, listed, strict=True))
         need(set(got) == set(mine), f"{art} cells differ from the frozen grid of {prereg}")
+        order = [str(c["cell"]) for c in block]
+        need(ids == order, f"{art} does not list the cells of {prereg} in its grid's order")
         for cell in listed:
             check_e0_summary(art, cell)
         planned.update(mine)

@@ -1,6 +1,8 @@
 """G5 re-derives the coverage and MCSE of every banked E0 cell (review B5).
 
-E0 simulates its data, so every value here is synthetic, the banked artifacts' included.
+It also holds each artifact to its grid's cells in the grid's order and refuses a coverage
+artifact of no frozen grid. E0 simulates its data, so every value here is synthetic, the
+banked artifacts' included.
 """
 
 from __future__ import annotations
@@ -78,7 +80,8 @@ def test_the_pinned_bank_passes_for_every_kind_of_raw_line(
 
     A joint verdict (``hit``, as the simultaneous rank cells record), an interval around a
     truth, a missing bound or truth (a failed fit, or a grouped cell's absent component), lines
-    past a cell's replicates, a later line replacing an index, and a cell with no lines.
+    past a cell's replicates, a later line replacing an index, and a cell with no lines. The
+    bank lists the cells in the grid's order (not sorted), which G5 requires.
     """
     from noisefloor import e0_run
 
@@ -119,6 +122,7 @@ def test_the_pinned_bank_passes_for_every_kind_of_raw_line(
         (raw / f"{cid}.jsonl").write_text("".join(rows))
     e0_run.bank([prereg], root / "e0")
     banked = json.loads((root / "e0" / "coverage.json").read_text())["cells"]
+    assert [c["cell"] for c in banked] == ["R-x", "S-x", "G-x", "P-x"]  # the grid's order
     counts = {c["cell"]: (c["covered"], c["replicates"]) for c in banked}
     assert counts == {"R-x": (4, 7), "S-x": (6, 9), "G-x": (2, 5), "P-x": (0, 0)}
     for c in banked:
@@ -128,11 +132,24 @@ def test_the_pinned_bank_passes_for_every_kind_of_raw_line(
 
 
 def test_every_banked_e0_cell_passes() -> None:
-    """The real artifacts: coverage.json now, and coverage-0005.json once E0 part 2 banks."""
+    """The real artifacts: coverage.json now, and coverage-0005.json once E0 part 2 banks.
+
+    Every coverage artifact on file is a frozen grid's, lists that grid's cells in its order,
+    and every cell in it passes.
+    """
+    ctx = ship_check.Ctx(REPO, REPO, REPO, True, {}, [])
+    grids = ship_check.e0_grids(ctx)
+    found = (REPO / "artifacts" / "e0").glob("coverage*.json")
+    on_file = {p.relative_to(REPO).as_posix() for p in found}
+    assert PART1 in on_file <= {art for _, art in grids}
     checked = 0
-    for path in sorted((REPO / "artifacts" / "e0").glob("coverage*.json")):
-        art = path.relative_to(REPO).as_posix()
-        for cell in json.loads(path.read_text())["cells"]:
+    for prereg, art in grids:
+        if art not in on_file:  # coverage-0005.json until E0 part 2 banks
+            continue
+        cells = json.loads((REPO / art).read_text())["cells"]
+        grid = ship_check.prereg_block(ctx, prereg, "e0-grid")
+        assert [c["cell"] for c in cells] == [c["cell"] for c in grid], art
+        for cell in cells:
             ship_check.check_e0_summary(art, cell)
             checked += 1
     assert checked >= len(part1_cells()) > 0
@@ -327,6 +344,45 @@ def test_g5_names_the_artifact_cell_field_and_both_values(
         "artifacts/e0/coverage.json cell S-a: banked mcse 0.001, re-derived 0.0 "
         "(covered 2000 of 2000 replicates)"
     )
+
+
+def test_g5_refuses_cells_out_of_their_grids_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A claim reads a cell by its position, so swapping two cells would move what it reads.
+
+    Each swapped entry is consistent in itself (its id, params, counts, coverage, and MCSE
+    agree, and its raw lines give its count), so only the order rule stops the swap.
+    """
+    e0 = two_grids(tmp_path, monkeypatch)
+    counts = {"G-e1-task": 470, "G-e1-day": 495}  # of 500 replicates each
+
+    def counted(cells: list[dict[str, Any]]) -> None:
+        for c in cells:
+            c.update(covered=counts[c["cell"]], **ship_check.e0_summary(counts[c["cell"]], 500))
+
+    def recount(ctx: object, cell: str, reps: int, **kw: object) -> int:
+        return counts.get(cell, reps)  # the base cell stays all covered, as two_grids banks it
+
+    edit(e0 / "coverage-0005.json", counted)
+    monkeypatch.setattr(ship_check, "raw_covered", recount)
+    assert g5_error(tmp_path).endswith("names no headline cells")  # after the cells
+    edit(e0 / "coverage-0005.json", lambda cells: cells.reverse())
+    assert g5_error(tmp_path) == (
+        "artifacts/e0/coverage-0005.json does not list the cells of prereg/0005-glmm.md in its "
+        "grid's order"
+    )
+
+
+@pytest.mark.parametrize("name", ["coverage-0007.json", "coverage-old.json", "coverage2.json"])
+def test_g5_refuses_a_coverage_artifact_of_no_frozen_grid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """``noisefloor.e0_validity`` merges every coverage-*.json into its outputs, and a claim may
+    cite any artifact, so one that G5 does not check fails, here a copy citing the base grid."""
+    e0 = two_grids(tmp_path, monkeypatch)
+    (e0 / name).write_text((e0 / "coverage.json").read_text())
+    assert g5_error(tmp_path) == f"coverage artifact of no frozen E0 grid: artifacts/e0/{name}"
 
 
 def test_g5_refuses_a_cell_listed_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -48,10 +48,14 @@ dead proxies (evidence says `env-only`), plus `UV_OFFLINE=1`, `NOISEFLOOR_OFFLIN
   in `artifacts/e0/coverage.json`, each amendment's in its own `artifacts/e0/coverage-NNNN.json`
   (D-026): `{"prereg": "prereg/NNNN-....md", "cells": [{"cell", "method", "interval_type",
   "nominal", "replicates", "covered", "coverage", "mcse"}]}`. Each artifact cites its own grid,
-  lists exactly that grid's cells, each once, and its first commit comes strictly after the
-  grid's (D-017). Each cell's `method`, `interval_type`, `nominal`, and `params` equal its grid
-  entry's, as the bank copies them (`params` is an empty object when the grid gives none; claims
-  cite a cell's task and run counts from it).
+  lists exactly that grid's cells, each once, in the grid's order (as `e0_run bank` writes them;
+  claims read cells by position), and its first commit comes strictly after the grid's (D-017).
+  No other `artifacts/e0/coverage*.json` may exist: `noisefloor.e0_validity` merges every
+  `coverage-*.json` into its outputs, and a claim may cite any artifact, so each one must be a
+  grid's artifact that G5 checks; a failure names the file. Each cell's `method`,
+  `interval_type`, `nominal`, and `params` equal its grid entry's, as the bank copies them
+  (`params` is an empty object when the grid gives none; claims cite a cell's task and run counts
+  from it).
 - Every listed cell's `replicates` and `covered` are JSON integers with 0 <= covered <=
   replicates, and its `coverage` and `mcse` are exactly what pinned `noisefloor.e0.summarize`
   writes from them: coverage = covered / replicates, then mcse = sqrt(coverage (1 - coverage) /
