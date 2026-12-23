@@ -775,6 +775,251 @@
           "Any pinned commit or per-file hashes for snapshotting"
         ]
       }
+    },
+    {
+      "key": "chiang-chatbot-arena-2024",
+      "url": "https://arxiv.org/abs/2403.04132",
+      "final_url": "https://arxiv.org/abs/2403.04132",
+      "http_status": 200,
+      "title": "Chatbot Arena: An Open Platform for Evaluating LLMs by Human Preference",
+      "authors": [
+        "Chiang, Wei-Lin",
+        "Zheng, Lianmin",
+        "Sheng, Ying",
+        "Angelopoulos, Anastasios Nikolas",
+        "Li, Tianle",
+        "Li, Dacheng",
+        "Zhang, Hao",
+        "Zhu, Banghua",
+        "Jordan, Michael",
+        "Gonzalez, Joseph E.",
+        "Stoica, Ion"
+      ],
+      "year": 2024,
+      "retrieved": "2026-12-23",
+      "content_sha256": "4f458a9e882f2a76eb50dfb3f0410a385de550f475a90439cb42e6a67c891cf7",
+      "verified": true,
+      "note": "Title, 11 authors, and year (submitted 2024-03-07) from the abs page citation_* tags; the id from memory was right. The candidate description 'bootstrap intervals on a public leaderboard' is only partly right: the full text computes intervals on Bradley-Terry coefficients with both a pivot bootstrap and sandwich standard errors, and deploys the sandwich intervals. The venue was not on the page and is not claimed.",
+      "also_read": [
+        {
+          "url": "https://arxiv.org/pdf/2403.04132",
+          "http_status": 200,
+          "content_sha256": "039bccd60a7d49bfda80ce17ea627654736928eee9a7ee75767a38d04a01562f"
+        }
+      ],
+      "summary": {
+        "text": "Describes a crowdsourced pairwise-vote platform that ranks models with Bradley-Terry coefficients and reports confidence intervals on them, computed by a pivot bootstrap or sandwich robust standard errors (the sandwich intervals are the ones deployed, per the paper's simulation study).",
+        "based_on": "arXiv abstract page and PDF full text (sections on confidence intervals and Appendix A)",
+        "unconfirmed": []
+      }
+    },
+    {
+      "key": "card-little-power-2020",
+      "url": "https://aclanthology.org/2020.emnlp-main.745/",
+      "final_url": "https://aclanthology.org/2020.emnlp-main.745/",
+      "http_status": 200,
+      "title": "With Little Power Comes Great Responsibility",
+      "authors": [
+        "Dallas Card",
+        "Peter Henderson",
+        "Urvashi Khandelwal",
+        "Robin Jia",
+        "Kyle Mahowald",
+        "Dan Jurafsky"
+      ],
+      "year": 2020,
+      "retrieved": "2026-12-23",
+      "content_sha256": "3cef9074832e657df22d8437f635294018ae6e953da5ea467f353195206da2d0",
+      "verified": true,
+      "note": "ACL Anthology page (official copy). Title, six authors, and year 2020 (Proceedings of EMNLP 2020) as shown; the Anthology id 2020.emnlp-main.745 from memory was right. The page shows no DOI link in the scraped HTML, none is claimed.",
+      "summary": {
+        "text": "Meta-analyzes existing NLP papers and datasets to characterize the statistical power of typical experiments, concludes that underpowered comparisons are common (small GLUE test sets, typical human-rating designs), and gives best practices and notebooks for power analysis.",
+        "based_on": "ACL Anthology page and abstract",
+        "unconfirmed": [
+          "The body of the paper was not read; only the abstract."
+        ]
+      }
+    },
+    {
+      "key": "dror-hitchhikers-guide-2018",
+      "url": "https://aclanthology.org/P18-1128/",
+      "final_url": "https://aclanthology.org/P18-1128/",
+      "http_status": 200,
+      "title": "The Hitchhiker's Guide to Testing Statistical Significance in Natural Language Processing",
+      "authors": [
+        "Rotem Dror",
+        "Gili Baumer",
+        "Segev Shlomov",
+        "Roi Reichart"
+      ],
+      "year": 2018,
+      "retrieved": "2026-12-23",
+      "content_sha256": "8aea981cca484c40dd0ac61ead4a30094a184af781c47c7b11f485a12b18889a",
+      "verified": true,
+      "note": "ACL Anthology page (official copy). Page title uses a typographic apostrophe; four authors and year 2018 (56th Annual Meeting of the ACL, Volume 1: Long Papers) as shown; the Anthology id P18-1128 from memory was right.",
+      "summary": {
+        "text": "Reviews the concepts of significance testing for NLP, proposes a protocol for choosing a test given the task, setup, and evaluation measure, and surveys ACL and TACL 2017 papers to find that significance testing is often ignored or misused.",
+        "based_on": "ACL Anthology page and abstract",
+        "unconfirmed": [
+          "The body of the paper was not read; only the abstract."
+        ]
+      }
+    },
+    {
+      "key": "madaan-quantifying-variance-2024",
+      "url": "https://arxiv.org/abs/2406.10229",
+      "final_url": "https://arxiv.org/abs/2406.10229",
+      "http_status": 200,
+      "title": "Quantifying Variance in Evaluation Benchmarks",
+      "authors": [
+        "Madaan, Lovish",
+        "Singh, Aaditya K.",
+        "Schaeffer, Rylan",
+        "Poulton, Andrew",
+        "Koyejo, Sanmi",
+        "Stenetorp, Pontus",
+        "Narang, Sharan",
+        "Hupkes, Dieuwke"
+      ],
+      "year": 2024,
+      "retrieved": "2026-12-23",
+      "content_sha256": "1b9a025c4edbdd31291c188c01cc17bd234cae14a8075177de6daf21f947199e",
+      "verified": true,
+      "note": "The arXiv id was not in the candidate list; it was found by a title query to the arXiv API (export.arxiv.org) and then the abs page was opened. Title, 8 authors, and year (submitted 2024-06-14) from the abs page citation_* tags.",
+      "summary": {
+        "text": "Defines and measures variance metrics for LLM benchmarks (seed variance across initialisations, monotonicity during training) over many models, compares continuous and discrete performance measures, and reports that framing choice tasks as completion tasks can reduce variance for smaller models while item analysis and IRT methods did not help much.",
+        "based_on": "arXiv abstract page",
+        "unconfirmed": []
+      }
+    },
+    {
+      "key": "bowyer-clt-llm-evals-2025",
+      "url": "https://arxiv.org/abs/2503.01747",
+      "final_url": "https://arxiv.org/abs/2503.01747",
+      "http_status": 200,
+      "title": "Position: Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints",
+      "authors": [
+        "Bowyer, Sam",
+        "Aitchison, Laurence",
+        "Ivanova, Desi R."
+      ],
+      "year": 2025,
+      "retrieved": "2026-12-23",
+      "content_sha256": "603bd4566ea6ffe1fc375841d8cc22f2dfd974e80bad0a5f1f6f694341cf01d0",
+      "verified": true,
+      "note": "Title, 3 authors, and year (submitted 2025-03-03) from the abs page citation_* tags; the id from memory was right. The page title is a position paper; the candidate description matches.",
+      "summary": {
+        "text": "Argues that error bars from the central limit theorem are adequate for benchmarks with thousands of examples but usually too small on small, specialized benchmarks, and recommends alternative frequentist and Bayesian methods with a small Python library.",
+        "based_on": "arXiv abstract page",
+        "unconfirmed": []
+      }
+    },
+    {
+      "key": "chen-codex-2021",
+      "url": "https://arxiv.org/abs/2107.03374",
+      "final_url": "https://arxiv.org/abs/2107.03374",
+      "http_status": 200,
+      "title": "Evaluating Large Language Models Trained on Code",
+      "authors": [
+        "Chen, Mark",
+        "Tworek, Jerry",
+        "Jun, Heewoo",
+        "Yuan, Qiming",
+        "Pinto, Henrique Ponde de Oliveira",
+        "Kaplan, Jared",
+        "Edwards, Harri",
+        "Burda, Yuri",
+        "Joseph, Nicholas",
+        "Brockman, Greg",
+        "Ray, Alex",
+        "Puri, Raul",
+        "Krueger, Gretchen",
+        "Petrov, Michael",
+        "Khlaaf, Heidy",
+        "Sastry, Girish",
+        "Mishkin, Pamela",
+        "Chan, Brooke",
+        "Gray, Scott",
+        "Ryder, Nick",
+        "Pavlov, Mikhail",
+        "Power, Alethea",
+        "Kaiser, Lukasz",
+        "Bavarian, Mohammad",
+        "Winter, Clemens",
+        "Tillet, Philippe",
+        "Such, Felipe Petroski",
+        "Cummings, Dave",
+        "Plappert, Matthias",
+        "Chantzis, Fotios",
+        "Barnes, Elizabeth",
+        "Herbert-Voss, Ariel",
+        "Guss, William Hebgen",
+        "Nichol, Alex",
+        "Paino, Alex",
+        "Tezak, Nikolas",
+        "Tang, Jie",
+        "Babuschkin, Igor",
+        "Balaji, Suchir",
+        "Jain, Shantanu",
+        "Saunders, William",
+        "Hesse, Christopher",
+        "Carr, Andrew N.",
+        "Leike, Jan",
+        "Achiam, Josh",
+        "Misra, Vedant",
+        "Morikawa, Evan",
+        "Radford, Alec",
+        "Knight, Matthew",
+        "Brundage, Miles",
+        "Murati, Mira",
+        "Mayer, Katie",
+        "Welinder, Peter",
+        "McGrew, Bob",
+        "Amodei, Dario",
+        "McCandlish, Sam",
+        "Sutskever, Ilya",
+        "Zaremba, Wojciech"
+      ],
+      "year": 2021,
+      "retrieved": "2026-12-23",
+      "content_sha256": "a3c4f548b0712ae6efeb3a4af3ebce52a8296274c35cf293fef8ca28d04fbd15",
+      "verified": true,
+      "note": "Title, 58 authors, and year (submitted 2021-07-07) from the abs page citation_* tags; the id from memory was right. The full text (PDF) was searched for the pass@k estimator: it states that the estimator is unbiased and gives a numerically stable script.",
+      "also_read": [
+        {
+          "url": "https://arxiv.org/pdf/2107.03374",
+          "http_status": 200,
+          "content_sha256": "ebae72ea0e8a5eb2ecbccdb985aec6cc1254a7c4d29e6d4de7866db1e66c4855"
+        }
+      ],
+      "summary": {
+        "text": "Introduces Codex and the HumanEval set and the pass@k metric (the chance that at least one of k samples passes the unit tests), and in the full text gives an unbiased estimator of pass@k computed from n >= k samples per problem.",
+        "based_on": "arXiv abstract page and PDF full text (pass@k estimator passages)",
+        "unconfirmed": []
+      }
+    },
+    {
+      "key": "yao-tau-bench-2024",
+      "url": "https://arxiv.org/abs/2406.12045",
+      "final_url": "https://arxiv.org/abs/2406.12045",
+      "http_status": 200,
+      "title": "$\\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains",
+      "authors": [
+        "Yao, Shunyu",
+        "Shinn, Noah",
+        "Razavi, Pedram",
+        "Narasimhan, Karthik"
+      ],
+      "year": 2024,
+      "retrieved": "2026-12-23",
+      "content_sha256": "d82d45164e1bc9743a8d56201542a17d023b151d510f04aa024b6af25bd07ad3",
+      "verified": true,
+      "note": "Title (as the citation_title tag shows it, with the LaTeX tau), 4 authors, and year (submitted 2024-06-17) from the abs page; the id from memory was right.",
+      "summary": {
+        "text": "Proposes a benchmark of simulated user conversations with tool-using agents scored by comparing final database state to a goal state, and a metric pass^k for reliability over multiple trials of the same task; reports that function-calling agents succeed on under half the tasks and are inconsistent across trials.",
+        "based_on": "arXiv abstract page",
+        "unconfirmed": []
+      }
     }
   ],
   "dropped": [
@@ -862,6 +1107,19 @@
         "tbench-leaderboard"
       ],
       "how": "a workflow of citation-checker agents, one per reference, each record then cross-checked by a second agent that refetched the source with the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)'. 16 agreed as recorded; epoch-benchmarking-hub disagreed on authors and year, which were filled from the page; tbench-leaderboard did not verify and is dropped. Notes corrected from the cross-checks: breslow-lin-1995 (Crossref as the verified copy), nakagawa-schielzeth-2013 (print year), davison-hinkley-1997, inspect-ai, tb2-leaderboard-dataset, qwen3-4b-gguf."
+    },
+    {
+      "date": "2026-12-23",
+      "references": [
+        "chiang-chatbot-arena-2024",
+        "card-little-power-2020",
+        "dror-hitchhikers-guide-2018",
+        "madaan-quantifying-variance-2024",
+        "bowyer-clt-llm-evals-2025",
+        "chen-codex-2021",
+        "yao-tau-bench-2024"
+      ],
+      "how": "one citation-checker agent; each page fetched with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)'; arXiv metadata from citation_* tags, ACL Anthology pages from the page title and author list; Arena and Codex PDFs also searched for the passages named in the notes. Candidate ids and titles came from memory and were corrected where they differed (Madaan et al. id found by an arXiv API title query)."
     }
   ]
 }
