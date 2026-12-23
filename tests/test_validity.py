@@ -104,7 +104,7 @@ def _rule(function: str, method: str) -> dict:
         "max_tasks": 1000,
         "coverage": 0.8,
         "nominal": 0.95,
-        "alternative": "another method",
+        "alternative": "more tasks",
     }
 
 
@@ -251,3 +251,225 @@ def test_banking_outputs_on_the_frozen_0005_grid(tmp_path: Path) -> None:
         assert listed[cell["cell"]]["function"] == e0_validity.FUNCTIONS[cell["method"]]
         assert listed[cell["cell"]]["max_tasks"] == cell["params"]["n_tasks"]
         assert set(listed) == set(base["validity.json"]["unsupported"]) | {cell["cell"]}
+
+
+P5 = "prereg/0005-e0-glmm-cells.md"
+NO_ALTERNATIVE = "no validated alternative at this design"
+
+
+def _cells(*ids: str, failing: set[str]) -> list[dict]:
+    """Cells of the frozen grids (prereg 0003's banked cells, then 0005's grid) with synthetic
+    counts: every listed cell covers all its replicates except the failing ones (80%)."""
+    import json
+
+    from noisefloor.preregs import prereg_block
+
+    part1 = json.loads(e0_validity.COVERAGE.read_text())["cells"]
+    grid = {c["cell"]: c for c in [*part1, *prereg_block(e0_validity.REPO / P5, "e0-grid")]}
+    return [
+        {**grid[i], "covered": grid[i]["replicates"] * (4 if i in failing else 5) // 5} for i in ids
+    ]
+
+
+def _alternatives(cells: list[dict], designs: dict | None = None) -> dict[str, str]:
+    data, _ = e0_validity.build({"prereg": "p", "cells": cells}, None, designs)
+    return {cell: rule["alternative"] for cell, rule in data["unsupported"].items()}
+
+
+def _assert_trigger_is_the_frozen_rule(
+    cells: list[dict], data: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each listed cell keeps prereg 0005's rule: its function warns with its interval type on
+    at most its task count, and only the alternative text is new (no other field)."""
+    monkeypatch.setattr(validity, "_DATA", data)
+    by_id = {c["cell"]: c for c in cells}
+    for cid, rule in data["unsupported"].items():
+        cell = by_id[cid]
+        frozen = {
+            "function": e0_validity.FUNCTIONS[cell["method"]],
+            "method": cell["interval_type"],
+            "max_tasks": cell["params"]["n_tasks"],
+            "coverage": cell["covered"] / cell["replicates"],
+            "nominal": cell["nominal"],
+        }
+        assert {k: v for k, v in rule.items() if k != "alternative"} == frozen
+        assert "another method" not in rule["alternative"]
+        n = int(rule["max_tasks"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for tasks in (1, n - 1, n, n + 1, 10 * n):
+                hits = validity.check(rule["function"], rule["method"], tasks)
+                assert (cid in hits) == (tasks <= n), (cid, tasks)
+
+
+def test_a_failing_cell_names_a_method_that_passed_at_its_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S-c-t at the ceiling names cluster_wilson when the Wilson cell of the same design passed,
+    and more tasks otherwise; the cell's runs per task and logit intercept follow (CODE-05)."""
+    design = "2 runs per task, logit intercept 4.5"
+    cells = _cells("S-c-t-i45", "S-c-w-i45", "S-c-w-i35", failing={"S-c-t-i45"})
+    assert _alternatives(cells) == {
+        "S-c-t-i45": f"method='cluster_wilson' (E0 cell S-c-w-i45 passed at this design: {design})"
+    }
+    # A Wilson cell that passed at another intercept is not this design.
+    cells = _cells("S-c-t-i45", "S-c-w-i35", failing={"S-c-t-i45"})
+    assert _alternatives(cells) == {"S-c-t-i45": f"more tasks ({NO_ALTERNATIVE}: {design})"}
+    cells = _cells("S-c-t-i45", "S-c-w-i45", failing={"S-c-t-i45", "S-c-w-i45"})
+    assert _alternatives(cells) == {
+        "S-c-t-i45": f"more tasks ({NO_ALTERNATIVE}: {design})",
+        "S-c-w-i45": f"not to rely on the nominal level ({NO_ALTERNATIVE}: {design})",
+    }
+    cells = _cells("S-c-t-i35", "S-c-w-i35", failing={"S-c-w-i35"})
+    assert _alternatives(cells) == {
+        "S-c-w-i35": "method='cluster_t' (E0 cell S-c-t-i35 passed at this design: "
+        "2 runs per task, logit intercept 3.5)"
+    }
+    # The library prints it through the pinned message format, and the trigger is the frozen one.
+    cells = _cells("S-c-t-i45", "S-c-w-i45", failing={"S-c-t-i45"})
+    data, _ = e0_validity.build({"prereg": "p", "cells": cells})
+    _assert_trigger_is_the_frozen_rule(cells, data, monkeypatch)
+    with pytest.warns(validity.UnsupportedDesignWarning) as seen:
+        score_interval(make_results(n_tasks=25), "a")
+    [message] = [str(w.message) for w in seen if w.category is validity.UnsupportedDesignWarning]
+    assert message.startswith("score_interval(method='cluster_t') under-covered in simulation")
+    assert message.endswith(
+        f"; prefer method='cluster_wilson' (E0 cell S-c-w-i45 passed at this design: {design})"
+    )
+
+
+def test_paired_wilson_and_bound_cells_name_their_own_alternatives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """mover_wilson and imbens_manski cells never fall back to 'another method' (CODE-05)."""
+    ids = ("P-c-w-i45-e04", "P-cl-w-im30-e60", "B-e1-any-a04")
+    cells = _cells(*ids, failing=set(ids))
+    assert _alternatives(cells) == {
+        "P-c-w-i45-e04": "not to rely on the nominal level "
+        f"({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 4.5)",
+        "P-cl-w-im30-e60": "not to rely on the nominal level "
+        f"({NO_ALTERNATIVE}: 1 run per task against 4, logit intercept -3)",
+        "B-e1-any-a04": "more tasks, or read the bounds without their interval "
+        f"({NO_ALTERNATIVE}: 16 runs per task, logit intercept 0)",
+    }
+    data, _ = e0_validity.build({"prereg": "p", "cells": cells})
+    _assert_trigger_is_the_frozen_rule(cells, data, monkeypatch)
+    # A paired cluster_t cell names mover_wilson when a mover_wilson cell of its design passed
+    # (no frozen grid has such a pair, so this one is made up from P-c-w-i45-e04's design).
+    wilson = _cells("P-c-w-i45-e04", failing=set())[0]
+    t = {**wilson, "cell": "P-c-t-made-up", "interval_type": "cluster_t", "covered": 1600}
+    assert _alternatives([t, wilson]) == {
+        "P-c-t-made-up": "method='mover_wilson' (E0 cell P-c-w-i45-e04 passed at this design: "
+        "1 run per task on each side, logit intercept 4.5)"
+    }
+    assert _alternatives([t]) == {
+        "P-c-t-made-up": "more tasks "
+        f"({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 4.5)"
+    }
+
+
+def test_grouped_cells_take_runs_and_intercept_from_their_recovery_config(
+    tmp_path: Path,
+) -> None:
+    designs = e0_validity.amendment_designs({"amendments": [P5]})
+    assert designs["G-e1-task"] == designs["L-lo2-score-m0"] == {"runs": 16, "intercept": 0.0}
+    assert "S-c-w-i45" not in designs and e0_validity.amendment_designs({}) == {}
+    ids = ("L-lo2-score-m0", "L-mid-pair-m0-m1", "L-lo-hdiff-m0-m1", "G-e1-day", "M-e1-T20-k1")
+    cells = _cells(*ids, failing=set(ids))
+    grouped = "16 runs per task and model, logit intercept"
+    assert _alternatives(cells, designs) == {
+        "L-lo2-score-m0": f"more tasks ({NO_ALTERNATIVE}: {grouped} -3)",
+        "L-mid-pair-m0-m1": f"more tasks ({NO_ALTERNATIVE}: {grouped} 0)",
+        "L-lo-hdiff-m0-m1": f"more tasks ({NO_ALTERNATIVE}: {grouped} -1.5)",
+        "G-e1-day": f"not to rely on the nominal level ({NO_ALTERNATIVE}: {grouped} 0)",
+        "M-e1-T20-k1": f"not to rely on the nominal level ({NO_ALTERNATIVE}: {grouped} 0)",
+    }
+    # Without the config, the note gives what the cell's own parameters hold.
+    assert _alternatives(cells[:2]) == {
+        "L-lo2-score-m0": f"more tasks ({NO_ALTERNATIVE}: logit intercept -3)",
+        "L-mid-pair-m0-m1": f"more tasks ({NO_ALTERNATIVE})",
+    }
+    # A function without a method argument names a passing interval type by its E0 label
+    # (no frozen grid has one; this GLMM cell is made up from G-e1-day's design).
+    day = _cells("G-e1-day", failing={"G-e1-day"})[0]
+    other = {**day, "cell": "G-e1-day-made-up", "interval_type": "glmm_box", "covered": 500}
+    assert _alternatives([day, other], designs) == {
+        "G-e1-day": "the glmm_box interval (E0 cell G-e1-day-made-up passed at this design: "
+        f"{grouped} 0)"
+    }
+    # An amendment with a recovery config but no E0 grid adds no grouped cells.
+    (tmp_path / "prereg").mkdir()
+    (tmp_path / "prereg" / "0009-x.md").write_text(
+        '# x\n\n```json recovery-config\n{"design": {}, "planted": {}}\n```\n'
+    )
+    assert e0_validity.amendment_designs({"amendments": ["prereg/0009-x.md"]}, tmp_path) == {}
+
+
+def test_no_failing_cell_of_either_grid_names_another_method(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every cell of part 1 and of prereg 0005's frozen grid failing at once (synthetic counts):
+    each keeps its frozen trigger, and each alternative is the remedy of its kind."""
+    import json
+
+    from noisefloor.preregs import prereg_block
+
+    part1 = json.loads(e0_validity.COVERAGE.read_text())["cells"]
+    grid = prereg_block(e0_validity.REPO / P5, "e0-grid")
+    ids = [c["cell"] for c in [*part1, *grid]]
+    cells = _cells(*ids, failing=set(ids))
+    designs = e0_validity.amendment_designs({"amendments": [P5]})
+    data, _ = e0_validity.build({"prereg": "p", "cells": cells}, None, designs)
+    assert set(data["unsupported"]) == set(ids)
+    _assert_trigger_is_the_frozen_rule(cells, data, monkeypatch)
+    remedies: dict[tuple[str, str], set[str]] = {}
+    for cell in cells:
+        text = data["unsupported"][cell["cell"]]["alternative"]
+        assert f"({NO_ALTERNATIVE}" in text and "another method" not in text
+        assert "logit intercept" in text  # every frozen cell's note gives its intercept
+        remedies.setdefault((cell["method"], cell["interval_type"]), set()).add(text.split(" (")[0])
+    more, bounds, none = (
+        "more tasks",
+        "more tasks, or read the bounds without their interval",
+        "not to rely on the nominal level",
+    )
+    assert remedies == {
+        ("score_interval", "cluster_t"): {more},
+        ("score_interval", "bootstrap"): {more},
+        ("score_interval", "bca"): {more},
+        ("score_interval", "cluster_wilson"): {none},
+        ("paired_difference", "cluster_t"): {more},
+        ("paired_difference", "bootstrap"): {more},
+        ("paired_difference", "mover_wilson"): {none},
+        ("contrast_difference", "cluster_t"): {more},
+        ("cluster_robust_mean", "cluster_robust"): {more},
+        ("rank_simultaneous", "bootstrap_max_t"): {none},
+        ("rank_marginal", "bootstrap_max_t"): {none},
+        ("bounded_score", "imbens_manski"): {bounds},
+        ("sampling_discordance", "cluster_wilson"): {none},
+        ("glmm_component", "parametric_bootstrap"): {none},
+        ("glmm_component", "glmm_task_jackknife"): {none},
+        ("glmm_component", "glmm_plugin_share"): {none},
+        ("glmm_mde", "parametric_bootstrap"): {none},
+    }
+
+
+def test_part_one_keeps_its_alternative_text() -> None:
+    """D-054 item 1: regenerating from the banked part 1 cells changes nothing. P-small-boot's
+    cluster_t cell of the same design passed, and part 1's text for it stays as committed."""
+    data, _ = e0_validity.build(e0_validity.load_coverage())
+    assert data["unsupported"]["P-small-boot"]["alternative"] == "method='cluster_t'"
+    # A resampling cell whose cluster_t cell also failed gets the general text instead.
+    cells = _cells("P-small-boot", "P-small-t", failing={"P-small-boot", "P-small-t"})
+    assert _alternatives(cells)["P-small-boot"] == (
+        f"more tasks ({NO_ALTERNATIVE}: 1 run per task on each side, logit intercept 0)"
+    )
+    # With two passing cells at the design, the text names one: cluster_t first, then by name.
+    ids = ("S-small-t", "S-small-boot", "S-small-bca")
+    assert _alternatives(_cells(*ids, failing={"S-small-t"})) == {
+        "S-small-t": "method='bca' (E0 cell S-small-bca passed at this design: "
+        "1 run per task, logit intercept 0)"
+    }
+    assert _alternatives(_cells(*ids, failing={"S-small-bca"})) == {
+        "S-small-bca": "method='cluster_t'"
+    }

@@ -5,7 +5,8 @@ amendment's ``artifacts/e0/coverage-NNNN.json``, applies the G5 rule to every ce
 writes:
 
 * ``src/evalstats/data/validity.json``: the failing cells, each with the function,
-  interval method, and largest task count it covers, and a supported alternative;
+  interval method, and largest task count it covers (when the warning fires, which prereg
+  0003 and 0005 fix), and the alternative the warning names (:func:`alternative`);
 * ``artifacts/headline_cells.json``: the E0 cells behind each headline interval
   (the list frozen in prereg/0003, extended by the ```json headline``` block of each
   banked amendment, such as the E1 cells of E0 part 2).
@@ -16,6 +17,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +40,32 @@ FUNCTIONS = {
     "glmm_mde": "replicate_mdes",  # noisefloor.analysis.e1.mde_tables checks it
     "sampling_discordance": "score_interval",  # the sampling table's interval
 }
-ALTERNATIVES = {
-    "bootstrap": "method='cluster_t'",
-    "bca": "method='cluster_t'",
-    "cluster_t": "more tasks",
+# Functions whose ``method=`` takes the E0 interval type's name. decompose is not one: its
+# ``method`` picks lme4's intervals, and its E0 labels map to other arguments.
+METHOD_ARGUMENT = frozenset({"score_interval", "paired_difference", "contrast_difference"})
+# Cell parameters that configure the interval method, not the simulated design.
+METHOD_SETTINGS = frozenset({"n_boot"})
+MORE_TASKS = "more tasks"
+# What a failing cell's warning suggests when no other interval type passed at its design,
+# by (E0 cell method, interval type): more tasks for the task-clustered t and resampling
+# intervals, whose coverage error shrinks as the number of tasks grows, and for the bounds
+# also reading them without their interval (policy_bounds has no other method). The kinds
+# not listed (the Wilson, rank, and GLMM intervals) get NO_REMEDY: the reader is told not
+# to rely on the interval's nominal level.
+REMEDIES: dict[tuple[str, str], str] = {
+    **{
+        (method, interval): MORE_TASKS
+        for method in ("score_interval", "paired_difference", "contrast_difference")
+        for interval in ("cluster_t", "bootstrap", "bca")
+    },
+    ("cluster_robust_mean", "cluster_robust"): MORE_TASKS,
+    ("bounded_score", "imbens_manski"): "more tasks, or read the bounds without their interval",
 }
+NO_REMEDY = "not to rely on the nominal level"
+# Part 1's text for a failing resampling cell whose cluster_t cell of the same design passed.
+# It is kept as committed, so that part 1 alone regenerates the same file (D-054 item 1).
+PART1_RESAMPLING = frozenset({"bootstrap", "bca"})
+PART1_TEXT = "method='cluster_t'"
 HEADLINE_SOURCES = {
     "e2 score intervals (tb2)": "S-tb2-t",
     "e2 score intervals (epoch-swebench)": "S-ep-t",
@@ -61,13 +84,111 @@ def passes(covered: int, reps: int, nominal: float) -> bool:
     return c >= nominal - 0.015 - 2 * math.sqrt(c * (1 - c) / reps) - 1e-12
 
 
+def _passes(cell: Mapping[str, Any]) -> bool:
+    return passes(int(cell["covered"]), int(cell["replicates"]), float(cell["nominal"]))
+
+
+def _design(cell: Mapping[str, Any]) -> str:
+    """What two cells of one design share: E0 method, nominal level, and parameters."""
+    params = {k: v for k, v in cell["params"].items() if k not in METHOD_SETTINGS}
+    return json.dumps([cell["method"], float(cell["nominal"]), params], sort_keys=True)
+
+
+def siblings(
+    cell: Mapping[str, Any], cells: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The passing cells of another interval type at ``cell``'s design.
+
+    The library's default interval type, cluster_t, comes first, then the others by name.
+    """
+    design = _design(cell)
+    found = [
+        other
+        for other in cells
+        if other["method"] == cell["method"]
+        and other["interval_type"] != cell["interval_type"]
+        and _design(other) == design
+        and _passes(other)
+    ]
+    return sorted(
+        found,
+        key=lambda other: (
+            other["interval_type"] != "cluster_t",
+            str(other["interval_type"]),
+            str(other["cell"]),
+        ),
+    )
+
+
+def design_note(cell: Mapping[str, Any], defaults: Mapping[str, Any] | None = None) -> str:
+    """The cell's runs per task and logit intercept, as far as its parameters give them.
+
+    A cell of a simulation group carries only its overrides; ``defaults`` holds its
+    group's runs per task and model and its planted intercept (:func:`amendment_designs`).
+    """
+    params = cell["params"]
+    base = defaults or {}
+    planted = params.get("planted") or {}
+    intercept = params.get("intercept", planted.get("intercept", base.get("intercept")))
+    parts = []
+    if "runs" in params:
+        runs = int(params["runs"])
+        text = f"{runs} run{'' if runs == 1 else 's'} per task"
+        if "runs_b" in params:
+            text += f" against {int(params['runs_b'])}"
+        elif cell["method"] == "paired_difference":
+            text += " on each side"
+        parts.append(text)
+    elif "runs" in base:
+        parts.append(f"{int(base['runs'])} runs per task and model")
+    if intercept is not None:
+        parts.append(f"logit intercept {float(intercept):g}")
+    return ", ".join(parts)
+
+
+def alternative(
+    cell: Mapping[str, Any],
+    cells: Sequence[Mapping[str, Any]],
+    defaults: Mapping[str, Any] | None = None,
+) -> str:
+    """The alternative a failing ``cell``'s warning names (D-054 item 1, CODE-05).
+
+    The trigger is not chosen here: the warning fires for the cell's function and interval
+    type on at most its task count, as prereg 0005 froze it. The text names the first
+    interval type whose cell passed at the same design (:func:`siblings`), or else the
+    remedy of the cell's kind (:data:`REMEDIES`), and then the cell's runs per task and
+    logit intercept, which the warning (pinned ``evalstats.validity``) does not print.
+    """
+    note = design_note(cell, defaults)
+    found = siblings(cell, cells)
+    if found:
+        best = found[0]
+        kind = str(best["interval_type"])
+        if cell["interval_type"] in PART1_RESAMPLING and kind == "cluster_t":
+            return PART1_TEXT
+        keyword = FUNCTIONS[cell["method"]] in METHOD_ARGUMENT
+        name = f"method={kind!r}" if keyword else f"the {kind} interval"
+        reason = f"E0 cell {best['cell']} passed at this design"
+    else:
+        name = REMEDIES.get((str(cell["method"]), str(cell["interval_type"])), NO_REMEDY)
+        reason = "no validated alternative at this design"
+    return f"{name} ({reason}: {note})" if note else f"{name} ({reason})"
+
+
 def build(
-    coverage: dict[str, Any], extra_headline: dict[str, str] | None = None
+    coverage: dict[str, Any],
+    extra_headline: dict[str, str] | None = None,
+    designs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """(validity data, headline map) from a coverage artifact."""
+    """(validity data, headline map) from a coverage artifact.
+
+    ``designs`` gives the grouped cells' runs per task and planted intercepts
+    (:func:`amendment_designs`), for their warnings' text.
+    """
+    cells = coverage["cells"]
     unsupported = {}
-    for cell in coverage["cells"]:
-        if passes(int(cell["covered"]), int(cell["replicates"]), float(cell["nominal"])):
+    for cell in cells:
+        if _passes(cell):
             continue
         unsupported[cell["cell"]] = {
             "function": FUNCTIONS[cell["method"]],
@@ -75,7 +196,7 @@ def build(
             "max_tasks": int(cell["params"]["n_tasks"]),
             "coverage": cell["covered"] / cell["replicates"],
             "nominal": cell["nominal"],
-            "alternative": ALTERNATIVES.get(cell["interval_type"], "another method"),
+            "alternative": alternative(cell, cells, (designs or {}).get(cell["cell"])),
         }
     validity = {"source": "artifacts/e0/coverage.json", "unsupported": unsupported}
     sources = {**HEADLINE_SOURCES, **(extra_headline or {})}
@@ -99,6 +220,29 @@ def amendment_headlines(coverage: dict[str, Any], repo: Path = REPO) -> dict[str
     return out
 
 
+def amendment_designs(coverage: dict[str, Any], repo: Path = REPO) -> dict[str, dict[str, Any]]:
+    """Runs per task and model, and the planted intercept, of each grouped cell of the amendments.
+
+    The cells of a simulation group (GLMM and local-arm cells) carry only their overrides;
+    the rest is in their amendment's ```json recovery-config``` block.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for rel in coverage.get("amendments", []):
+        try:
+            config = prereg_block(repo / rel, "recovery-config")
+            grid = prereg_block(repo / rel, "e0-grid")
+        except ValueError:  # an amendment without grouped cells
+            continue
+        base = {
+            "runs": int(config["design"]["runs_per_cell"]),
+            "intercept": float(config["planted"]["intercept"]),
+        }
+        for cell in grid:
+            if "group" in (cell.get("params") or {}):
+                out[str(cell["cell"])] = dict(base)
+    return out
+
+
 def load_coverage(directory: Path = COVERAGE.parent) -> dict[str, Any]:
     """The base coverage artifact with every amendment artifact's cells merged in."""
     merged: dict[str, Any] = json.loads((directory / "coverage.json").read_text())
@@ -113,7 +257,7 @@ def load_coverage(directory: Path = COVERAGE.parent) -> dict[str, Any]:
 def outputs(directory: Path = COVERAGE.parent) -> dict[Path, str]:
     """The text of each output file, built from the banked coverage artifacts."""
     coverage = load_coverage(directory)
-    validity, headline = build(coverage, amendment_headlines(coverage))
+    validity, headline = build(coverage, amendment_headlines(coverage), amendment_designs(coverage))
     return {
         VALIDITY: json.dumps(validity, indent=1, sort_keys=True) + "\n",
         HEADLINE: json.dumps(headline, indent=1, sort_keys=True) + "\n",
