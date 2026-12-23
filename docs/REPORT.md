@@ -16,6 +16,13 @@ A leaderboard turns runs into an ordering. Agentic runs are expensive, so boards
 
 We ask how much of a leaderboard gap is the model. Existing data answer a narrower, prior question: which gaps are too large for task and run sampling alone to explain, and which survive other rules for scoring ambiguous runs. For public leaderboards with per-task results, a plan frozen before any interval was computed reports which adjacent orderings are supported, how wide simultaneous rank intervals are, and how far rankings move under those rules. Each entry is one configuration of model, harness, and settings, so even a supported gap is a difference between entries as run and does not by itself say how much of it is the model. E1, a preregistered factorial study that varies model, harness, and run settings on mock tasks, is designed to measure how success splits among them; it has no results yet. Both rest on evalstats, which makes the task the unit of inference, because runs of the same task are correlated and treating them as independent overstates precision ([Miller](https://arxiv.org/abs/2411.00640)).
 
+This report makes four contributions:
+
+1. evalstats, a typed library whose defaults are task-paired and task-clustered comparisons, simultaneous rank intervals, policy-sensitivity bounds, and power and minimum detectable effects, and which warns when an interval method is used at a design where E0's coverage simulation found it falling short.
+2. A preregistered reanalysis of two public agent leaderboards with per-task results (E2), with bounds on how far their orderings move when ambiguous runs are scored differently (E3), published as confidence reports that regenerate from pinned snapshots.
+3. A frozen factorial design (E1) that splits the variance in agent task success among model, harness, resources, time, and sampling, with its interval rules checked in simulation before any of its data exist (E0 part 2 and G6).
+4. An integrity setup in which every result number in this report and the README carries a claim marker tied to a banked artifact, and a ship-check gate re-derives each cited artifact or recounts it from its raw rows ([docs/INTEGRITY.md](INTEGRITY.md)).
+
 | Part | State | Artifact | Plan |
 |---|---|---|---|
 | evalstats library | in the repository, typed and tested | `src/evalstats/` | none |

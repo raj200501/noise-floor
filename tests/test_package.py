@@ -86,3 +86,16 @@ def test_every_cli_subcommand_runs() -> None:
 def test_cli_requires_subcommand() -> None:
     with pytest.raises(SystemExit):
         cli.main([])
+
+
+def test_python_dash_m_evalstats_runs_the_cli() -> None:
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-m", "evalstats", "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.startswith("evalstats ")

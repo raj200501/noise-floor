@@ -97,6 +97,7 @@ There is no Docker path (D-010): no code here runs agents in Docker.
 
 - No real credentials or real systems are used in any experiment. Secrets stay in environment
   variables and are never written to files, logs, artifacts, or command lines.
-  `make secrets-scan` checks every tracked file and every blob in git history.
+  `make secrets-scan` checks every tracked file and every blob in git history; it runs in CI,
+  as part of `make ci`, and in the ship-check.
 - The project measures evals. It does not build anything that helps an agent evade graders,
   monitors, or safety measures beyond what the measurement strictly requires.

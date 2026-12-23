@@ -20,6 +20,7 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 
 ### Added
 
+- `python -m evalstats` runs the command line, as the `evalstats` script does.
 - `evalstats.gate`: a regression gate for CI. It compares candidates with a baseline on paired
   tasks, counts a crashed or missing task as a failure by default, applies Holm's correction
   across candidates, and maps the decision to an exit code. On a pass it states the largest
