@@ -6,4 +6,4 @@ section 9, the build takes no outbound action (pushing is allowed only under sec
 11), so nothing in this directory is ever sent, posted, applied, or published by Claude.
 
 - [github-about.md](github-about.md): the repository's About description and topics, settings
-  notes, and notes for a first tagged release.
+  notes, how to share the link, and notes for a first tagged release.

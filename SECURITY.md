@@ -3,7 +3,10 @@
 ## Reporting
 
 Please report security problems privately to the repository owner through GitHub's private
-vulnerability reporting for this repository. Do not open a public issue for a security problem.
+vulnerability reporting for this repository (the Security tab, "Report a vulnerability"). Do not
+open a public issue for a security problem. If that button is not shown, open an issue titled
+"Security contact request" that contains no details, and the owner will arrange a private
+channel.
 
 Reports in scope include:
 

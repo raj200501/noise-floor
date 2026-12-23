@@ -1,7 +1,9 @@
 # GitHub repository settings: drafts for Raj
 
 Drafts only (rule 8): Raj applies these by hand in the repository's settings and releases page.
-Nothing here has been applied, tagged, or published.
+Nothing here has been applied, tagged, or published. A first-visit audit read the live settings
+through the GitHub API on 2026-12-23: an About description and topics were already set, both
+different from these drafts, and private vulnerability reporting was off.
 
 ## About
 
@@ -11,6 +13,10 @@ Description, one line with no numbers:
 
 Website: leave empty, so that the README stays the landing page.
 
+The live description that the audit read quotes Terminal-Bench result numbers. No claim check
+reads the About text, so such numbers would go stale silently if a result changed; the line
+above keeps numbers out of it.
+
 ## Topics
 
 `evaluation` `statistics` `llm-evaluation` `ai-agents` `benchmarking` `leaderboards` `confidence-intervals` `preregistration` `reproducibility` `python`
@@ -18,10 +24,19 @@ Website: leave empty, so that the README stays the landing page.
 ## Settings
 
 - Keep issues enabled: CONTRIBUTING.md and the package metadata link to them.
-- Turn on private vulnerability reporting: SECURITY.md asks reporters to use it.
+- Turn on private vulnerability reporting: SECURITY.md asks reporters to use it, and offers an
+  issue with no details as the fallback while it is off.
 - If Dependabot is turned on, leave its version and security updates for pip and uv off. A pull
   request that changes uv.lock changes the pinned analysis code, which the preregistered E1
   analysis refuses (CONTRIBUTING.md, "What is frozen").
+
+## Sharing the link
+
+- Link to https://github.com/raj200501/noise-floor#readme, so the page opens at the README
+  rather than above the file list.
+- The latest commit's subject shows above the file list. While the link is being read, make the
+  last commit on main a reader-facing one, and give row check-ins subjects a reader can follow,
+  for example "Coverage simulation progress: raw rows, not analyzed".
 
 ## First tagged release
 
@@ -40,12 +55,14 @@ What it contains:
   comparisons, intervals, power and minimum detectable effects, simultaneous rank-confidence
   sets, GLMM variance components, and bounds over the ways of scoring ambiguous runs, with
   readers for Inspect AI logs, Harbor jobs, and SWE-bench reports, and the `evalstats` command
-  line. CHANGELOG.md lists the interface.
+  line. Exploratory additions: a regression gate for CI, pass@k and pass^k with task-clustered
+  intervals, a run-budget planner, and rank confidence sets with a studentized critical value.
+  CHANGELOG.md lists the interface.
 - Confidence reports for the reanalyzed public leaderboards (Terminal-Bench 2.0, and SWE-bench
   Verified from the Epoch AI Benchmarking Hub), which `make reproduce` recomputes from pinned
   snapshots.
-- The preregistered E1 factorial study: its design and validation plan are frozen, and it has
-  no results yet.
+- The E1 factorial study: its design and validation plan were preregistered (locked in advance,
+  before any data), and it has no results yet.
 
 What it is not: a new benchmark, a ranking of anyone's agent, or a statement about why any
 submission scored as it did.

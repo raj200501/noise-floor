@@ -54,5 +54,12 @@ are checked, then how the project was built. The project's front page is the
 
 Also at the root: [CONTRIBUTING.md](../CONTRIBUTING.md) (what is frozen and how to run the
 checks), [CHANGELOG.md](../CHANGELOG.md) (changes to the library), [SECURITY.md](../SECURITY.md),
-[CITATION.cff](../CITATION.cff), and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The
-scripts in [tools/](../tools) are described in [tools/README.md](../tools/README.md).
+[CITATION.cff](../CITATION.cff), and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (the
+licenses of the data snapshots and of the adapted tooling). The scripts in [tools/](../tools)
+are described in [tools/README.md](../tools/README.md).
+
+The root also holds the operating files of the Claude Code agent that builds the repository:
+[CLAUDE.md](../CLAUDE.md) (its working rules), [.claude/](../.claude) (its loop prompt and its
+reviewer and citation-checker agents), [budget.toml](../budget.toml) (its usage caps, which the
+code enforces), and [outbound/](../outbound) (drafts that only Raj may send or apply). None of
+them is needed to use evalstats or to check the results.

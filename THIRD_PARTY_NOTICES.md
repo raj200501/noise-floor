@@ -1,8 +1,25 @@
 # Third-party notices
 
-noise-floor is MIT-licensed (see LICENSE). Some integrity tooling is adapted from another
-repository by the same author, used under the Apache License, Version 2.0. Each adapted file
-carries a header that names its source and summarizes the changes.
+noise-floor is MIT-licensed (see LICENSE). Two kinds of third-party material keep their own
+licenses: the data snapshots that the leaderboard reanalysis reads, and some integrity tooling
+adapted from another repository by the same author, used under the Apache License, Version 2.0.
+Each adapted file carries a header that names its source and summarizes the changes.
+
+## Data snapshots
+
+These outcome tables are committed so that the leaderboard reanalysis (E2) reproduces from
+pinned copies; they are not part of the MIT-licensed library, and the evalstats package does not
+ship them. docs/DATA.md records each source, its pinned revision or hash, the retrieval date,
+and the changes made.
+
+- Terminal-Bench 2.0 leaderboard submissions, from the Hugging Face dataset
+  `harborframework/terminal-bench-2-leaderboard`: `data/snapshots/tb2-572b2614/` and the
+  trimmed job files in `tests/fixtures/tb2/`. License: Apache License, Version 2.0 (full text
+  at the end of this file). The files keep the benchmark's canary string; docs/DATA.md lists
+  the changes from the source.
+- Epoch AI Benchmarking Hub, SWE-bench Verified: `data/snapshots/epoch-swebench/`.
+  License: CC BY 4.0. Credit: Epoch AI, Benchmarking Hub (https://epoch.ai). Only derived
+  per-sample outcomes are committed; docs/DATA.md lists the changes from the source.
 
 ## raise-v1-public
 
