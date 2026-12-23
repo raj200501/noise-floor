@@ -155,6 +155,10 @@ def read_inspect(
     Raises :class:`SchemaError` if a file is not a readable Inspect log, a score cannot be
     mapped to [0, 1], a log holds one sample and epoch twice, or two logs give the same
     (model, task, run).
+
+    Inspect 0.3.206 and later compress ``.eval`` logs with zstd: on Python 3.11 to 3.13, also
+    run ``pip install zstandard``, or convert the logs with ``inspect log convert --to json``.
+    Without either, reading such a log raises a :class:`SchemaError` that says so.
     """
     if run_key not in ("epoch", "eval_epoch"):
         raise ValueError(f"run_key must be 'epoch' or 'eval_epoch', not {run_key!r}")
