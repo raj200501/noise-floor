@@ -4,6 +4,64 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Corrected (first-visit audit of f286b22): README.md's safeguards said that every
+  preregistration was committed before its data existed and that `make prereg-verify` checks that
+  order, and What it adds said that a hash chain fixes each analysis plan before its data. The
+  leaderboard data were public before prereg/0001, whose disclosure records a scouting pass of
+  their formats, counts, and aggregate scores, and `make prereg-verify` checks that each plan was
+  committed before the artifacts that cite it. Both places now say so, and the safeguard adds that
+  prereg/0001 was frozen before any interval, ordering test, rank set, or bound was computed. No
+  number changed.
+- Changed (first-visit audit of f286b22): README.md's What it adds listed task-paired,
+  task-clustered comparisons as the default as an addition over the related work. The library on
+  PyPI that is also named evalstats (Arawjo), now under Related work, also compares models on
+  shared items with paired methods by default (its 0.3.4 source), so the bullet is removed; What
+  it is still says that paired, task-clustered comparisons are the default here. DECISIONS.md
+  D-058, which called that library an unrelated project, is corrected in place. No number changed.
+- Changed (first-visit audit of f286b22): README.md's Key results said that E1's Claude slice is
+  pending. As the README's E1 section and D-057 say, it has not run and, as preregistered, cannot
+  reach the run count G7 requires before its end date; the row now says so. No number changed.
+- Corrected (first-visit audit of f286b22): README.md, docs/REPORT.md, and the command line's
+  message for a compressed Inspect log gave the conversion as `inspect log convert --to json`,
+  which Inspect refuses: it needs the log's path and `--output-dir`. They, and the Inspect
+  reader's docstring (and so docs/api/evalstats.md), now give `inspect log convert <log> --to json
+  --output-dir <dir>` and say to read `<dir>`, as docs/evalstats.md already did. No number
+  changed.
+- Corrected (first-visit audit of f286b22, D-071): tools/review.py's docstring and D-069 item 2
+  said that a reviewer run that skips the logging steps is caught afterwards if its review is
+  committed and truthfully dated. G12 counted only the reviews dated on the day of the review it
+  checks, and only against the runs logged that day, so such a run escaped on a day that logged a
+  run whose review was never committed (2026-12-23) and on any earlier day. G12 now also counts
+  against the daily cap and counts reviews by content; both texts say what still escapes.
+- Corrected (first-visit audit of f286b22, D-071): G3's failure messages called the pinned ci.yml
+  and Makefile "the reviewed file", which D-070 had removed from the pin's comment; they now say
+  "the file G3 pins" and that a new pin needs a review that reads the file. CHANGELOG.md said
+  that under `--policy exclude`, `rank` counts the tasks the policy emptied; only its summary line
+  does, and the `--json` field `dropped_tasks` leaves them out, as the CHANGELOG now says. The
+  docstrings of `id_listed` (why an item indented four spaces is not counted) and of G3's
+  Makefile reader (a multi-line `define` value, not any `define`) now match the code.
+- Changed (first-visit audit of f286b22): README.md's status section listed hygiene (G14) among
+  the gates that passed the full ship-check of 2026-11-12, named G5 to G8 as the gates that fail
+  until the remaining work is done, and said that the independent review (G12) is repeated on the
+  finished work; its Reproduce section said that the gates named there fail until that work is
+  done. It did not say that two gates fail at f286b22 for other reasons: G12, because the release
+  review of 87ced15 returned BLOCK and its fixes wait for a second review, and G14, because the
+  second reviewer run of 2026-12-23 went over the daily cap of one (D-068), which `make budget`
+  reports. README.md now says both, and its Reproduce section points to the status section for
+  which gates fail and why. No banked number changed.
+- Changed (first-visit audit of f286b22): README.md and docs/README.md said that the code enforces
+  the usage caps in budget.toml. The model client refuses calls over them, but nothing in code
+  stopped the second reviewer run of 2026-12-23 (D-068), and code still cannot stop a reviewer
+  run that skips the logging steps (D-069 item 2). Both now say that the model client refuses
+  calls over the caps and that `make budget` checks the usage ledger against them, and README.md
+  points to D-068. No banked number changed.
+- Changed (first-visit audit of f286b22): docs/INTEGRITY.md, CONTRIBUTING.md, and tools/README.md
+  named statsmodels and R's lme4 as the reference implementations of the E0 cross-checks. Some
+  checks compare with SciPy (`stats.ttest_rel` and `stats.bootstrap`; artifacts/e0/crosscheck.json),
+  as README.md and docs/REPORT.md say; all three now name SciPy. No banked number changed.
+- Corrected (first-visit audit of f286b22): docs/README.md described docs/badges/ as the README's
+  badges, static SVG files that load no outside service. The README's CI badge is not among them:
+  GitHub serves it. docs/README.md now says so.
 - Changed (a second check of the D-069 fixes, D-070): src/evalstats/gate.py's module docstring
   and docs/api/evalstats.md said that with no true difference a candidate shows non-inferiority
   with probability about `power` when the margin equals the gate's own `mde`. That `mde` uses the

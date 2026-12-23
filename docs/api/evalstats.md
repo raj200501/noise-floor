@@ -76,6 +76,8 @@ Columns: ``model``, ``task``, ``run`` (all stored as strings), ``outcome``
 appears once. Build with :meth:`from_frame` or :meth:`from_records`.
 
 - property `covariates`: Columns other than the schema columns.
+- classmethod `from_frame(df: 'pd.DataFrame', *, model: 'str' = 'model', task: 'str' = 'task', run: 'str | None' = 'run', outcome: 'str' = 'outcome') -> 'EvalResults'`: Validate a DataFrame and rename its columns to the schema names.
+- classmethod `from_records(records: 'Iterable[Mapping[str, Any]]', *, model: 'str' = 'model', task: 'str' = 'task', run: 'str | None' = 'run', outcome: 'str' = 'outcome') -> 'EvalResults'`: Build from an iterable of row mappings (for example parsed JSONL).
 - property `is_binary`: True if every outcome is 0 or 1.
 - property `models`: Model identifiers in first-appearance order.
 - `paired(self, model_a: 'str', model_b: 'str') -> 'PairedScores'`: Per-task scores of two models on the tasks both attempted (sorted by task).
@@ -664,8 +666,9 @@ mapped to [0, 1], a log holds one sample and epoch twice, or two logs give the s
 (model, task, run).
 
 Inspect 0.3.206 and later compress ``.eval`` logs with zstd: on Python 3.11 to 3.13, also
-run ``pip install zstandard``, or convert the logs with ``inspect log convert --to json``.
-Without either, reading such a log raises a :class:`SchemaError` that says so.
+run ``pip install zstandard``, or convert the logs with
+``inspect log convert <log> --to json --output-dir <dir>`` and read ``<dir>``. Without
+either, reading such a log raises a :class:`SchemaError` that says so.
 
 ### `read_swebench(path: 'str | Path', instances: 'Iterable[str] | str | Path', *, model: 'str | None' = None, run: 'str | int' = 0, categories: 'Mapping[str, str] | None' = None, on_unknown: "Literal['error', 'drop']" = 'error') -> 'EvalResults'`
 
@@ -680,6 +683,193 @@ line, a JSON list of ids or of objects with ``instance_id``, or JSON Lines of ei
 ``on_unknown="drop"`` ignores result ids outside ``instances`` instead of raising. The
 module docstring gives the formats and the status mapping. Raises :class:`SchemaError` if a
 file is malformed or of an unknown format or the instance list is empty.
+
+### Module `evalstats.adapters.harbor`
+
+Reader for Harbor job outputs (the harness behind Terminal-Bench 2.0).
+
+The files are parsed directly; the ``harbor`` package is not imported. Formats follow harbor
+0.24.0 (``harbor/models/trial/result.py``, ``harbor/models/job/result.py``,
+``harbor/trial/trial.py``, ``harbor/job.py``).
+
+Files read. A job directory holds ``config.json`` (JobConfig), ``result.json`` (JobResult,
+written without trial results), and one directory per trial holding ``config.json``
+(TrialConfig) and ``result.json`` (TrialResult). The reader accepts a job directory, a
+directory of job directories, a single trial directory, or a single trial ``result.json``.
+It never reads below a trial directory, so agent logs (some agents write their own
+``agent/result.json``) are ignored. Harbor deletes a trial directory before retrying it, so
+each trial directory is one attempt.
+
+Rows. One row per trial. ``model`` is ``config.agent.model_name``, else
+``agent_info.model_info`` as ``<provider>/<name>``, else the agent name (for agents such as
+``oracle`` that use no model). With ``model_label="agent_model"`` the model is
+``<agent>__<model>``, as in Harbor's own evals keys, so two agents with one model stay apart;
+without it, an entry that pools the trials of several agents gets a warning.
+``task`` is ``task_name``. ``run`` numbers the trials of each (model, task) from 0 in order of
+``started_at`` and then trial name. ``outcome`` is ``verifier_result.rewards["reward"]``, or the
+only reward when there is one key (the rule Harbor's uploader uses), or
+``rewards[reward_key]``; a reward outside [0, 1] raises :class:`SchemaError`.
+
+Status mapping, first match wins (``status_reason`` in brackets). The trial exception is
+``exception_info``, or for multi-step trials the first step's ``exception_info``.
+
+1. ``config.install_only`` or ``config.verifier.disable`` is true: ``flagged``
+   [``install_only`` or ``verifier_disabled``]. Harbor also sets ``verifier.disable`` on
+   install-only trials, so ``install_only`` is checked first.
+2. The exception type is one of :data:`TIMEOUT_EXCEPTIONS` (agent or verifier time limit,
+   context window, output token limit): ``timeout`` [the type]. Harbor still runs the verifier
+   after an agent timeout, so such a trial can carry a reward.
+3. The exception type is ``AgentSafetyRefusalError``: ``ok`` [the type]. Harbor documents a
+   provider safety refusal as a real reward 0 outcome, not a flaky error.
+4. Any other exception type (environment start or build, agent setup, API, network,
+   authentication, cancellation, reward file or verifier output errors). This includes
+   ``EnvironmentStartTimeoutError`` and ``AgentSetupTimeoutError``, whose time limits cover
+   infrastructure rather than the agent: ``infra_error`` [the type].
+5. No reward: ``infra_error`` [``no_reward``].
+6. A trial directory with ``config.json`` but no ``result.json`` (the process died before
+   Harbor wrote the result), including one passed as ``job_dir``: ``infra_error``
+   [``no_result``]; ``include_incomplete=False`` drops these rows. Its task name comes from a
+   finished trial with the same task config, else from the task config's ``name`` or ``path``.
+7. Otherwise ``ok``.
+
+Non-ok rows keep the trial's reward when it has one and 0 otherwise. A job whose
+``result.json`` declares more trials (``n_total_trials``) than its directory holds triggers a
+warning: trials that never started leave no files and cannot appear in the table.
+
+Covariates: ``status``, ``status_reason``, ``trial_name``, ``agent``, ``agent_version``,
+``exception_type``, ``input_tokens`` (including cache), ``cache_tokens``, ``output_tokens``,
+``cost_usd``, ``agent_time`` and ``total_time`` (seconds), ``started_at``, and ``dataset``
+(the trial's ``source``). Harbor records a multi-step trial's usage and agent timing on its
+steps, so for those trials the token, cost, and ``agent_time`` columns sum over the steps.
+
+### Module `evalstats.adapters.inspect`
+
+Reader for Inspect AI eval logs in the ``.eval`` (zip) and ``.json`` formats.
+
+The files are parsed directly with the standard library; ``inspect_ai`` is not imported.
+
+Files read. A ``.json`` log is one object with ``version``, ``status``, ``eval`` (task, model,
+config, dataset, scorers), ``results``, and ``samples``. A ``.eval`` log is a zip that holds the
+same header in ``header.json`` (only ``_journal/start.json`` while a run is in progress) and one
+``samples/<id>_epoch_<n>.json`` member per sample; when a member name repeats, the last copy
+wins, as in every zip reader. Inspect 0.3.205 and earlier wrote deflate members, which always
+work. Inspect 0.3.206 and later write zstd members: the standard library reads them from
+Python 3.14, and on earlier Pythons this reader uses the ``zstandard`` package when it can be
+imported (``inspect_ai`` depends on it) and otherwise raises a :class:`SchemaError` saying what
+to install. A directory is searched recursively for ``*.eval`` and ``*.json`` files; JSON files
+that are not eval logs (such as Inspect's ``logs.json`` listing) are skipped.
+
+Rows. One row per sample and epoch. ``model`` is the log's ``eval.model``, ``task`` is
+``<eval.task>/<sample id>``, ``run`` is the epoch (``<eval_id>/<epoch>`` with
+``run_key="eval_epoch"``, which keeps repeated logs of the same task apart), and ``outcome`` is
+the value of the chosen scorer (default: the first scorer, taken from the key order of the
+first scored sample).
+
+Score values. Outcomes follow Inspect's ``value_to_float`` defaults: ``C`` (correct) 1,
+``P`` (partial) 0.5, ``I`` (incorrect) 0, ``N`` (no answer) 0, booleans 1 and 0, numbers
+unchanged, the strings ``yes`` and ``true`` 1, ``no`` and ``false`` 0, and numeric strings as
+numbers. ``value_map`` replaces the letter table (for example ``{"C": 1, "P": 0, "I": 0,
+"N": 0}`` counts partial credit as failure). Dict-valued scores need ``value_key``. A value
+outside [0, 1], a list, or a string that cannot be converted raises :class:`SchemaError`
+instead of becoming 0 as in Inspect.
+
+Status mapping, first match wins (``status_reason`` in brackets):
+
+1. ``sample.invalidation`` is set (``inspect_ai.log.invalidate_samples``): ``flagged``
+   [``invalidated``].
+2. ``sample.error`` is set (the sample raised): ``infra_error`` [``error``].
+3. ``sample.limit`` is set, of any type (time, working, message, token, turn, context, cost,
+   operator, custom; Inspect records all of them as sample limits): ``timeout``
+   [``limit:<type>``].
+4. The chosen scorer gave no score: ``infra_error`` [``no_score``].
+5. The score is NaN (``Score.unscored``) with reason ``grader_failed`` or ``scoring_failed``
+   (Inspect's measurement-instrument reasons): ``infra_error`` [``unscored:<reason>``].
+6. Any other NaN score, which Inspect excludes from metrics: ``flagged``
+   [``unscored:<reason>``].
+7. An (id, epoch) pair from ``eval.dataset.sample_ids`` and ``eval.config.epochs`` that the log
+   lacks, unless ``results.early_stopping`` lists it: ``infra_error`` [``missing``]
+   (``include_missing=False`` drops these rows).
+8. Otherwise ``ok``.
+
+Non-ok rows keep the sample's score when it has one (a scored sample that hit a limit, or a
+sample scored under ``score_on_error``) and 0 otherwise.
+
+Covariates: ``status``, ``status_reason``, ``task_name``, ``sample_id``, ``scorer``,
+``score_value`` (the raw value as text), ``total_time`` and ``working_time`` (seconds),
+``input_tokens``, ``output_tokens``, and ``total_tokens`` (summed over ``model_usage``),
+``retries`` (errors retried before the recorded attempt), ``eval_id``, and ``log``.
+
+### Module `evalstats.adapters.swebench`
+
+Reader for SWE-bench evaluation results of one submission.
+
+The files are parsed directly; the ``swebench`` package is not imported. Every instance in the
+given instance list gets exactly one row, so unresolved and missing instances are explicit.
+
+Formats read, detected from the content:
+
+1. Run report from ``swebench.harness.reporting.make_run_report`` (swebench 2.0 and later,
+   file ``<model>.<run_id>.json``, ``schema_version`` 2; ``sb-cli get-report`` returns the same
+   object): lists ``resolved_ids``, ``unresolved_ids``, ``empty_patch_ids``, ``error_ids``,
+   ``incomplete_ids``, and from swebench 5.0 ``infra_failure_ids``, ``ambiguous_failure_ids``,
+   and ``failure_reasons``.
+2. Experiments-style ``results.json``: lists of instance ids by category, as built by
+   swebench 1.x ``swebench.metrics.report.get_model_report`` (``no_generation``,
+   ``generated``, ``with_logs``, ``install_fail``, ``reset_failed``, ``no_apply``, ``applied``,
+   ``test_errored``, ``test_timeout``, ``resolved``) and stored per submission in the
+   SWE-bench experiments repository. Lists named ``unresolved``, ``no_logs``, and ``error``
+   are read with the same table; other list names raise :class:`SchemaError` unless
+   ``categories`` maps them to a status.
+3. Per-instance ``report.json`` (``{instance_id: {"resolved": bool, ...}}``, written by
+   ``run_instance`` in swebench 2.0 and later): a directory with one subdirectory per instance
+   (``logs/run_evaluation/<run_id>/<model>/`` or an experiments ``<submission>/logs/``), or one
+   JSON object that merges several reports.
+
+Rows. ``model`` is ``model`` if given, else taken from the path: the run report's file name
+without its last dot-separated part (the run id), the submission directory for
+``<submission>/results/results.json`` or ``<submission>/logs/``, the model directory for
+``logs/run_evaluation/<run_id>/<model>/``, and the file stem for a merged report file.
+``task`` is the instance id, ``run`` is ``run`` (default ``"0"``), and ``outcome`` is 1 for a
+resolved instance and 0 otherwise.
+
+Status mapping (``status_reason`` names the deciding list or field). When an id appears in
+several lists, the most severe status wins (``flagged``, then ``infra_error``, then
+``timeout``, then ``ok``). Among equals, a specific list beats the broad ``applied``, which
+beats ``with_logs``, which beats ``generated``; other ties go to the list that comes first in
+:data:`RUN_REPORT_LISTS` or :data:`RESULTS_CATEGORIES` (then ``categories``), whatever the key
+order of the file. The outcome is still 1 if a resolved list holds the id.
+
+- Run report: ``resolved_ids``, ``unresolved_ids``, and ``empty_patch_ids`` give ``ok`` (an
+  empty patch counts as unresolved in SWE-bench); ``error_ids`` (no usable report.json),
+  ``incomplete_ids`` (no prediction), and ``infra_failure_ids`` (swebench classifies the logs as
+  an environment fault) give ``infra_error``; a ``failure_reasons`` entry of
+  ``tests_timed_out`` gives ``timeout``; an instance in no list gives ``infra_error``
+  [``missing``].
+- Experiments ``results.json``: ``resolved``, ``unresolved``, ``applied``, ``generated``,
+  ``with_logs``, ``no_generation`` (empty patch), and ``no_apply`` (the patch did not apply)
+  give ``ok``; ``test_timeout`` gives ``timeout``; ``test_errored``, ``install_fail``,
+  ``reset_failed``, ``no_logs``, and ``error`` give ``infra_error``; ids in ``generated`` but
+  not ``with_logs`` give ``infra_error`` [``no_logs``]. An instance in no list gives
+  ``infra_error`` [``missing``] when the file has a ``generated`` list (swebench 1.x lists every
+  prediction in ``generated`` or ``no_generation``), and ``ok`` [``unresolved``] otherwise
+  (files that list only resolved instances and failures).
+- Per-instance reports: ``infra_failure`` true gives ``infra_error``; an
+  ``infra_failure_reason`` of ``tests_timed_out`` gives ``timeout``; otherwise ``ok``
+  [``resolved``, ``empty_patch``, ``patch_not_applied``, or ``unresolved``]. In a directory,
+  an instance directory whose ``report.json`` is empty, invalid, or lacks the instance gives
+  ``infra_error`` [``invalid_report``], as ``make_run_report`` counts it as an error; one
+  without ``report.json`` gives ``timeout`` [``tests_timed_out``] when ``test_output.txt``
+  has swebench's timeout line (``Timeout error: N seconds exceeded.``) and ``infra_error``
+  [``no_report``] otherwise; an instance without a directory gives ``infra_error``
+  [``missing``]. The tree does not record whether a prediction existed, and swebench skips
+  empty patches before evaluation, so empty patches also appear as ``missing`` here; the run
+  report tells them apart.
+
+SWE-bench marks no run as excluded, so ``flagged`` comes only from ``categories``.
+
+Covariates: ``status``, ``status_reason``, ``failure_reason`` (swebench 5.0 log
+classification, when present), and ``source_format`` (``run_report``, ``results``, or
+``instance_reports``).
 
 ## `evalstats.gate`
 

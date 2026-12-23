@@ -131,7 +131,7 @@ _MISSING_MODULES = {
     "zstandard": (
         "this Inspect .eval log uses zstd compression (Inspect 0.3.206 and later), which needs "
         "Python 3.14 or the zstandard package (pip install zstandard); or convert it first with "
-        "inspect log convert --to json"
+        "inspect log convert <log> --to json --output-dir <dir> and read <dir>"
     ),
 }
 VB_WARNING = (
@@ -187,6 +187,7 @@ def _add_input(p: argparse.ArgumentParser, required: bool) -> None:
     p.add_argument(
         "more_inputs",
         nargs="*",
+        default=[],  # without a default, argparse names INPUT as required when nothing is given
         metavar="INPUT",
         help="with --from swebench: more submissions, one report file or directory each, "
         "listed together after the first",
@@ -272,8 +273,13 @@ def _add_design(p: argparse.ArgumentParser) -> None:
     p.add_argument("--b", help="second model (estimate variances from input)")
     p.add_argument("--between-var", type=float, help="between-task variance of the difference")
     p.add_argument("--within-var", type=float, help="run-level variance of A plus B")
-    p.add_argument("--alpha", type=float, default=0.05)
-    p.add_argument("--power", type=float, default=0.8)
+    p.add_argument(
+        "--alpha",
+        type=float,
+        default=0.05,
+        help="two-sided significance level (default: %(default)s)",
+    )
+    p.add_argument("--power", type=float, default=0.8, help="target power (default: %(default)s)")
     _add_statuses(p, policy=True)
 
 
@@ -305,7 +311,12 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
             _add_input(p, required=True)
             p.add_argument("--a", required=True, help="first model")
             p.add_argument("--b", required=True, help="second model")
-            p.add_argument("--method", default="cluster_t", choices=COMPARE_METHODS)
+            p.add_argument(
+                "--method",
+                default="cluster_t",
+                choices=COMPARE_METHODS,
+                help="paired interval method (default: %(default)s)",
+            )
             p.add_argument(
                 "--metric",
                 default="score",
@@ -316,14 +327,33 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
             p.add_argument(
                 "--k", type=_positive_int, help="with --metric pass@k or pass^k: runs per draw"
             )
-            p.add_argument("--level", type=float, default=0.95)
-            p.add_argument("--n-boot", type=_positive_int, default=10_000)
+            p.add_argument(
+                "--level", type=float, default=0.95, help="confidence level (default: %(default)s)"
+            )
+            p.add_argument(
+                "--n-boot",
+                type=_positive_int,
+                default=10_000,
+                help="bootstrap replicates, for the bootstrap methods (default: %(default)s)",
+            )
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             _add_statuses(p, policy=True)
         elif name == "power":
             _add_design(p)
-            p.add_argument("--tasks", type=int, nargs="+", default=[50, 100, 200, 500])
-            p.add_argument("--runs", type=int, nargs="+", default=[1, 3, 5])
+            p.add_argument(
+                "--tasks",
+                type=int,
+                nargs="+",
+                default=[50, 100, 200, 500],
+                help="task counts for the MDE table (default: %(default)s)",
+            )
+            p.add_argument(
+                "--runs",
+                type=int,
+                nargs="+",
+                default=[1, 3, 5],
+                help="runs per task for the MDE table (default: %(default)s)",
+            )
             p.add_argument("--effect", type=float, help="also report tasks needed for this effect")
             p.add_argument(
                 "--exact",
@@ -333,7 +363,9 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
             )
         elif name == "rank":
             _add_input(p, required=True)
-            p.add_argument("--level", type=float, default=0.95)
+            p.add_argument(
+                "--level", type=float, default=0.95, help="confidence level (default: %(default)s)"
+            )
             p.add_argument(
                 "--marginal",
                 action="store_true",
@@ -344,7 +376,12 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
             p.add_argument(
                 "--method", default="fixed-se", choices=RANK_METHODS, help=rank_method_help
             )
-            p.add_argument("--n-boot", type=_positive_int, default=2000)
+            p.add_argument(
+                "--n-boot",
+                type=_positive_int,
+                default=2000,
+                help="task-bootstrap replicates (default: %(default)s)",
+            )
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             _add_statuses(p, policy=True)
         elif name == "decompose":
@@ -356,8 +393,16 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 help="grouping terms with random intercepts (a:b for combinations)",
             )
             p.add_argument("--fixed", nargs="*", default=[], help="categorical fixed factors")
-            p.add_argument("--backend", default="auto", choices=["auto", "lme4", "statsmodels"])
-            p.add_argument("--level", type=float, default=0.95)
+            p.add_argument(
+                "--backend",
+                default="auto",
+                choices=["auto", "lme4", "statsmodels"],
+                help="auto (the default) uses lme4 when rpy2 imports and R has lme4, and "
+                "statsmodels otherwise",
+            )
+            p.add_argument(
+                "--level", type=float, default=0.95, help="confidence level (default: %(default)s)"
+            )
             p.add_argument("--no-intervals", action="store_true", help="skip profile intervals")
         elif name == "report":
             _add_input(p, required=True)
@@ -401,8 +446,15 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 metavar="K",
                 help="also pass^k, the chance that all K runs succeed; repeat for several K",
             )
-            p.add_argument("--level", type=float, default=0.95)
-            p.add_argument("--n-boot", type=_positive_int, default=10_000)
+            p.add_argument(
+                "--level", type=float, default=0.95, help="confidence level (default: %(default)s)"
+            )
+            p.add_argument(
+                "--n-boot",
+                type=_positive_int,
+                default=10_000,
+                help="bootstrap replicates, for the bootstrap methods (default: %(default)s)",
+            )
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             _add_statuses(p, policy=True)
         elif name == "gate":
@@ -449,7 +501,12 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per 
                 help="power, in [0.5, 1), at which the gate detects the regression it reports "
                 "as the MDE (a smaller regression can pass)",
             )
-            p.add_argument("--n-boot", type=_positive_int, default=10_000)
+            p.add_argument(
+                "--n-boot",
+                type=_positive_int,
+                default=10_000,
+                help="bootstrap replicates, for the bootstrap methods (default: %(default)s)",
+            )
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             p.add_argument(
                 "--summary-md",
@@ -505,6 +562,8 @@ def _explain_columns(message: str, path: Path, args: argparse.Namespace) -> str:
     _, sep, tail = message.partition("missing columns:")
     if not sep and not message.startswith("missing column"):
         return message
+    if "the header is separated by" in message:
+        return message  # the fix is the file's separator, not the column flags
     if not sep:
         _, sep, tail = message.partition(":")
     missing = [m.strip() for m in tail.split("(")[0].split(";")[0].split(",") if m.strip()]

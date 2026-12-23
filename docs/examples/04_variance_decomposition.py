@@ -27,7 +27,15 @@ for model, effect in models.items():
 frame = pd.DataFrame(rows, columns=["model", "task", "run", "outcome", "harness"])
 results = EvalResults.from_frame(frame)
 
-decomp = decompose(results, random=("task", "model"), fixed=("harness",))
+try:
+    decomp = decompose(results, random=("task", "model"), fixed=("harness",))
+except ModuleNotFoundError as exc:  # neither backend is installed
+    url = "git+https://github.com/raj200501/noise-floor"
+    raise SystemExit(
+        f"needs a GLMM backend ({exc.name} is not installed): pip install "
+        f'"evalstats[glmm] @ {url}" for statsmodels, or install R with lme4 and then '
+        f'pip install "evalstats[r] @ {url}"'
+    ) from exc
 print("Synthetic data drawn in this script (planted effects), not model results.")
 print(decomp.formula, "|", decomp.backend)
 for c in decomp.components:

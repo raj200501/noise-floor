@@ -1479,8 +1479,9 @@ dated amendment of prereg 0004 that moves the end date (with the matching change
 results that pass. README, REPORT, STATUS, and docs/PLAN.md stop offering a cap raise as a route.
 
 ## D-058 2026-12-23 The distribution name (DOCS-03, HYG-10)
-The name evalstats on PyPI belongs to an unrelated project, so `pip install evalstats` installs
-that project. The distribution name is recorded in `uv.lock`, which the analysis-code pin covers,
+The name evalstats on PyPI belongs to a different project, also a library for comparing AI
+models and prompts (this entry first said "an unrelated project"; corrected 2026-12-23), so
+`pip install evalstats` installs that project. The distribution name is recorded in `uv.lock`, which the analysis-code pin covers,
 so it does not change in this round: the documents install from this repository's URL and say
 why, and the name is Raj's decision (Needs Raj). The import name stays `evalstats`.
 
@@ -1836,11 +1837,18 @@ are the contract readings behind the fixes:
    setting. `--validate` ends with a verdict line for any latest.json (since D-070; it first
    still crashed on an out-of-range date, a lone surrogate, or deeply nested JSON), a drift that
    git cannot compute is a problem rather than none, and G12 says when `blocking` is not a list.
-   What code still cannot do: stop a reviewer run that skips these steps. Such a run is caught
-   afterwards only if its review is committed and truthfully dated, because G12 counts the
-   reviews dated on a day against the runs logged that day (D-070); a review that is never
-   committed, or is misdated, escapes the count. This item first said that any such run is
-   caught, though one logged run then covered any number of reviews on its day.
+   What code still cannot do: stop a reviewer run that skips these steps, or always catch it
+   afterwards. G12 and `--validate` count the reviews dated on the UTC day of the review they
+   check, each review once by its content, against the runs logged that day and the daily cap
+   (D-070, D-071), so such a run is caught only if its review is committed, truthfully dated,
+   and on that day, and the day's reviews then outnumber its logged runs or the cap. It escapes
+   if its review is never committed or is misdated, once a review dated on a later day is the
+   one checked, and on a day that logs a run whose review was never committed, while the cap
+   leaves room. On 2026-12-23, which logs two runs and banks one review (the preliminary review
+   of eb85572 was not committed), the cap of one leaves no room. This item first said that any
+   such run is caught, though one logged run then covered any number of reviews on its day, and
+   then that a committed, truthfully dated review is caught, which held only on the day of the
+   review being checked and only while that day's reviews outnumbered its logged runs.
 3. Issue ids. An id is B or N and a number, or one of the audit round's prefixes (CODE-, DOCS-,
    ENG-, FI-, HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so a gate, study, decision, or
    work-package name such as G13, E1, TB2, D-068, or P3 is not taken for an issue. A
@@ -1884,8 +1892,10 @@ are the contract readings behind the fixes:
 ## D-070 2026-12-23 A second check of the D-069 fixes: one run per review, G3's Makefile pin, and records
 1. Three finders (the review cap and G12, G3, and the records), each followed by a verifier,
    tried to break the fixes in dc0effa. None of the findings changes a banked result or a
-   reported number. The verifiers confirmed all but one: that G3 refuses Makefiles that make
-   failures stricter is the documented contract, not a defect (item 3 records the trade-off).
+   reported number. The verifiers confirmed all but one: that G3 refuses some Makefiles that
+   hide no failure (one that sets SHELL to bash with `-eu -o pipefail`, or one with a `-` cleanup
+   line in a check) is the documented contract, not a defect (item 3 records the trade-off; this
+   item first said Makefiles that make failures stricter, corrected by D-071).
    docs/REVIEW_LOG.md lists them.
 2. One run per review. One logged run covered any number of reviews on its day, because
    `--check-run` and G12 asked only whether the day had a logged run, so D-069's "caught
@@ -1915,8 +1925,9 @@ are the contract readings behind the fixes:
    rows by position and joins continued lines. The gates' make runs drop make flags inherited
    from the environment, so `make -i ship-check` no longer passes a failing `make ci`. What the
    reading misses, the pin covers, and a pin change still needs a review (G12). The trade-off: a
-   Makefile hardened another way (SHELL set to bash with `-eu -o pipefail`, or a `-` cleanup line
-   in a check) fails G3, and a new Makefile needs a new pin.
+   Makefile that hides no failure, such as one hardened another way (SHELL set to bash with `-eu
+   -o pipefail`) or one with a harmless `-` cleanup line in a check, fails G3, and a new Makefile
+   needs a new pin (this item first called the `-` line a hardening, corrected by D-071).
 4. Records. D-069 items 2, 4, and 6 are corrected in place, and STATUS.md's Needs Raj item 10,
    the reviewer's instructions, tools/README.md, docs/GATES.md (G3 and G12), the ci.yml pin's
    comment ("the file a review read"), and the workflow reader's docstring (some valid layouts
@@ -1925,9 +1936,55 @@ are the contract readings behind the fixes:
    gate.py's docstring and the generated API reference said that an unchanged candidate passes
    with probability about `power` at the gate's own MDE; that holds at the paired t test's MDE,
    and at the normal-approximation MDE the rate is lower when the tasks are few. `evalstats rank`
-   now counts the tasks on which `--policy exclude` left out every run, and its error for too few
+   now counts, in its summary line but not in its `--json` output, the tasks on which `--policy
+   exclude` left out every run (this item first said only that it counts them, corrected by
+   D-071), and its error for too few
    tasks names scored runs rather than attempts. CORRECTIONS.md gains entries for these changes
    and for the README and ci-gate.yml changes in 1b925a9 (N40, N41), which had none.
 5. Changes under `src/` in this round: `evalstats/cli.py` (rank's messages) and
    `evalstats/gate.py` (its docstring). Neither is in the analysis-code pin, which stays
    b6b0e09229761233, and `uv.lock` is unchanged.
+
+## D-071 2026-12-23 The final first-visit audit of f286b22: what it changes
+1. Four finders read main at f286b22 as a first-time visitor would (the claims and links, the
+   first impression, a trial from a fresh install, and the records after D-070), each followed
+   by a verifier that tried to refute every finding and corrected the proposed fixes where they
+   overclaimed. One finding was refuted (CLAIMS-6: CITATION.cff's release date waits for Raj's
+   tag, Needs Raj 6); the confirmed ones are fixed here, with the verifiers' wording where it
+   differs, and docs/REVIEW_LOG.md lists them. None changes a banked result or a reported number.
+2. README. The status section names every gate that fails at the latest commit and why (G12 and
+   G14 besides G5 to G8); the preregistration safeguard says what `make prereg-verify` checks and
+   that the leaderboards' data were public before their plan (prereg/0001's scouting pass); the
+   other library named evalstats on PyPI (Arawjo) is under Related work, checked and banked in
+   artifacts/citecheck.json, and the What it adds bullet it overlaps is removed; Key results moves
+   up to follow the Quickstart, closer to the order of section 11 of the brief; study ids,
+   decision ids, and E3's counts are glossed; the Quickstart says how to run the demo without uv;
+   and the Inspect conversion command is one Inspect accepts. DECISIONS.md D-058 is corrected in
+   place.
+3. Library and command line, outside the analysis-code pin: the Inspect reader's error and
+   docstring give that conversion command; every command-line option's help gives its default; a
+   command run without an input names it once; a header separated by tabs or semicolons gets a
+   hint that names the fix; the API reference lists classmethods (`EvalResults.from_frame`,
+   `from_records`) and the readers' module docstrings; and example 04 says what to install when no
+   GLMM backend is present.
+4. G12's count (REC-1, REC-2). Reviews are counted by content, so two different reviews of one
+   commit with the same `date` count twice and one review committed twice counts once; and the
+   reviews dated a day may outnumber neither the runs the reviewed commit logs that day nor the
+   daily cap, read from budget.toml without the CAP_SHARE variable, which lowers the caps for one
+   session's runs and should not change how many reviews a past day may have. This closes the case
+   the records finder ran: 2026-12-23 logs two runs, over the cap of one, and banks one review
+   (the preliminary review of eb85572 was never committed), so a third, unlogged run's review
+   dated that day passed `--validate` and G12; now it fails both. `--check-run` already refused a
+   day over the cap. D-069 item 2, as corrected here, records what code still cannot catch.
+5. Smaller fixes from the records lens: text after an HTML comment on its line no longer counts
+   as a list item (REC-3); a committed review that is not UTF-8 is read with replacement
+   characters instead of stopping the count for good (REC-12); docstrings and G3's pin messages
+   say what the code does (REC-4, REC-6, REC-10); and the records named in REC-7 to REC-9 and
+   REC-11 are corrected in place, each with a note of what it first said. GATES.md's G12,
+   tools/README.md, and the reviewer's instructions cited D-069 alone, and N46 cited 784b4b1
+   alone, for rules that D-070, dc0effa, and 07aa96b added; they now cite those too (REC-8).
+6. Changes under `src/`: `evalstats/cli.py`, `evalstats/readers.py`, and
+   `evalstats/adapters/inspect.py`. None is in the analysis-code pin, which stays
+   b6b0e09229761233, and `uv.lock` is unchanged. As in D-047 item 3, these commits depart from
+   prereg 0005's sentence that no commit changes `src/` while E0 part 2 runs; E0 part 2's rows
+   still come only from the frozen worktree.

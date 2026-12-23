@@ -1120,6 +1120,29 @@ def test_help_is_plain_and_options_name_their_caveats(
     assert payload["difference"]["lo"] == pytest.approx(expected.difference.lo)
 
 
+def test_every_option_has_help_and_a_missing_input_is_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    subparsers = cli.build_parser()._subparsers
+    assert subparsers is not None
+    commands = subparsers._group_actions[0].choices
+    bare = [
+        (name, action.option_strings)
+        for name, sub in commands.items()
+        for action in sub._actions
+        if action.option_strings and not action.help
+    ]
+    assert bare == []
+    with pytest.raises(SystemExit):
+        cli.main(["rank"])
+    err = capsys.readouterr().err
+    assert err.rstrip().endswith("required: input")  # not INPUT, the extra SWE-bench inputs
+    tabs = tmp_path / "runs.csv"
+    tabs.write_text("model\ttask\trun\toutcome\na\tt1\t0\t1\nb\tt1\t0\t0\n")
+    code, _, err = _run(["rank", str(tabs)], capsys)
+    assert code == 1 and "separated by tabs" in err and "--model-col" not in err
+
+
 def test_marginal_ranks_warn_on_stderr_and_keep_the_json(
     csv_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

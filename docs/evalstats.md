@@ -42,9 +42,9 @@ Give it one row per run, with the columns model, task, run, and outcome (a score
 one):
 
 ```python
-from evalstats import paired_difference, rank_confidence, read_csv
+from evalstats import paired_difference, rank_confidence, read_results
 
-results = read_csv("my_runs.csv")
+results = read_results("my_runs.csv")  # CSV, TSV, or JSON Lines
 
 cmp = paired_difference(results, "agent-a", "agent-b")  # paired by task, clustered on tasks
 d = cmp.difference  # an Interval: estimate, lo, hi, level, method
@@ -96,7 +96,10 @@ a harness's own output instead of a table; `evalstats <command> --help` lists ev
 - A Markdown confidence report for a leaderboard (`confidence_report`, `evalstats report`).
 
 Readers: `read_csv`, `read_jsonl`, and `read_results` take CSV, TSV, or JSON Lines tables, and
-`evalstats.readers.concat` combines tables and refuses a run that appears twice.
+`evalstats.readers.concat` combines tables and refuses a run that appears twice. For rows already
+in a pandas DataFrame, use `EvalResults.from_frame(df)`, whose `model=`, `task=`, `run=`, and
+`outcome=` options name your columns; it runs the readers' checks (each outcome between zero and
+one, each run once), which the plain constructor `EvalResults(df)` skips.
 `evalstats.adapters` reads Inspect AI logs (`read_inspect`), Harbor job directories
 (`read_harbor`), and SWE-bench reports (`read_swebench`) without importing those packages, and
 records each run's status for the bounds. Recent Inspect versions compress `.eval` logs with

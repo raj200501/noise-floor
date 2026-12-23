@@ -12,7 +12,7 @@ it offline. Long author lists are shortened here; the full lists are in that fil
 starts with its key in the record, and entries are sorted by key. A key is only a label: its
 year can differ from the year the page shows.
 
-## Verified (31)
+## Verified (32)
 
 1. `anthropic-infrastructure-noise-2026`: Gian Segato. “Quantifying infrastructure noise in
    agentic coding evals.” 2026.
@@ -21,7 +21,14 @@ year can differ from the year the page shows.
    Checked 2026-10-23 (HTTP 200, sha256 30e507921ae3): full post text as served at the final
    URL.
 
-2. `bates-lme4-2015`: Bates, Douglas; Mächler, Martin; Bolker, Ben; Walker, Steve. “Fitting
+2. `arawjo-evalstats-2026`: Arawjo, Ian. “How to Run Statistics over LLM Judges and Trust the
+   Results: Calibrated Inference for Small-Sample AI Evaluation with evalstats.” 2026.
+   https://arxiv.org/abs/2609.35815
+   Checked 2026-12-23 (HTTP 200, sha256 cdaf4efb5dae): arXiv abstract page (citation_* tags and
+   abstract) and the PyPI JSON record for evalstats 0.3.4.
+   Also read: https://pypi.org/pypi/evalstats/0.3.4/json.
+
+3. `bates-lme4-2015`: Bates, Douglas; Mächler, Martin; Bolker, Ben; Walker, Steve. “Fitting
    Linear Mixed-Effects Models Using lme4.” 2015.
    https://doi.org/10.18637/jss.v067.i01
    (redirects to https://www.jstatsoft.org/article/view/v067i01)
@@ -29,7 +36,7 @@ year can differ from the year the page shows.
    https://www.jstatsoft.org/article/view/v067i01 (landing page metadata and abstract, reached
    via the DOI).
 
-3. `bean-measuring-what-matters-2025`: Bean, Andrew M.; Kearns, Ryan Othniel; Romanou, Angelika;
+4. `bean-measuring-what-matters-2025`: Bean, Andrew M.; Kearns, Ryan Othniel; Romanou, Angelika;
    et al. (42 authors). “Measuring what Matters: Construct Validity in Large Language Model
    Benchmarks.” 2025.
    https://arxiv.org/abs/2511.04703
@@ -37,12 +44,12 @@ year can differ from the year the page shows.
    text.
    Also read: https://arxiv.org/html/2511.04703.
 
-4. `bowyer-clt-llm-evals-2025`: Bowyer, Sam; Aitchison, Laurence; Ivanova, Desi R. “Position:
+5. `bowyer-clt-llm-evals-2025`: Bowyer, Sam; Aitchison, Laurence; Ivanova, Desi R. “Position:
    Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints.” 2025.
    https://arxiv.org/abs/2503.01747
    Checked 2026-12-23 (HTTP 200, sha256 603bd4566ea6): arXiv abstract page.
 
-5. `breslow-lin-1995`: Breslow, N. E.; Lin, X. “Bias correction in generalised linear mixed
+6. `breslow-lin-1995`: Breslow, N. E.; Lin, X. “Bias correction in generalised linear mixed
    models with a single component of dispersion.” 1995.
    https://doi.org/10.1093/biomet/82.1.81
    (redirects to https://api.crossref.org/works/10.1093/biomet/82.1.81)
@@ -51,39 +58,39 @@ year can differ from the year the page shows.
    Cloudflare challenge).
    Also read: https://api.crossref.org/works/10.1093/biomet/82.1.81.
 
-6. `card-little-power-2020`: Dallas Card; Peter Henderson; Urvashi Khandelwal; Robin Jia; Kyle
+7. `card-little-power-2020`: Dallas Card; Peter Henderson; Urvashi Khandelwal; Robin Jia; Kyle
    Mahowald; Dan Jurafsky. “With Little Power Comes Great Responsibility.” 2020.
    https://aclanthology.org/2020.emnlp-main.745/
    Checked 2026-12-23 (HTTP 200, sha256 3cef9074832e): ACL Anthology page and abstract.
 
-7. `chen-codex-2021`: Chen, Mark; Tworek, Jerry; Jun, Heewoo; et al. (58 authors). “Evaluating
+8. `chen-codex-2021`: Chen, Mark; Tworek, Jerry; Jun, Heewoo; et al. (58 authors). “Evaluating
    Large Language Models Trained on Code.” 2021.
    https://arxiv.org/abs/2107.03374
    Checked 2026-12-23 (HTTP 200, sha256 a3c4f548b071): arXiv abstract page and PDF full text
    (Section 2.1, Figure 3, Appendix A).
    Also read: https://arxiv.org/pdf/2107.03374.
 
-8. `chiang-chatbot-arena-2024`: Chiang, Wei-Lin; Zheng, Lianmin; Sheng, Ying; et al. (11
+9. `chiang-chatbot-arena-2024`: Chiang, Wei-Lin; Zheng, Lianmin; Sheng, Ying; et al. (11
    authors). “Chatbot Arena: An Open Platform for Evaluating LLMs by Human Preference.” 2024.
    https://arxiv.org/abs/2403.04132
    Checked 2026-12-23 (HTTP 200, sha256 4f458a9e882f): arXiv abstract page and PDF full text
    (Section 5 on confidence intervals and approximate ranking, Figure 5, and Appendix A).
    Also read: https://arxiv.org/pdf/2403.04132.
 
-9. `davison-hinkley-1997`: Davison, A. C.; Hinkley, D. V. “Bootstrap Methods and their
-   Application.” 1997.
-   https://doi.org/10.1017/CBO9780511802843
-   (redirects to https://www.cambridge.org/core/books/bootstrap-methods-and-their-application/ED2FD043579F27952363566DC09CBD6A)
-   Checked 2026-11-04 (HTTP 200, sha256 bb49b332a49d): Cambridge Core book page reached via the
-   DOI, and the Crossref works record for 10.1017/CBO9780511802843.
-   Also read: https://api.crossref.org/works/10.1017/CBO9780511802843.
+10. `davison-hinkley-1997`: Davison, A. C.; Hinkley, D. V. “Bootstrap Methods and their
+    Application.” 1997.
+    https://doi.org/10.1017/CBO9780511802843
+    (redirects to https://www.cambridge.org/core/books/bootstrap-methods-and-their-application/ED2FD043579F27952363566DC09CBD6A)
+    Checked 2026-11-04 (HTTP 200, sha256 bb49b332a49d): Cambridge Core book page reached via the
+    DOI, and the Crossref works record for 10.1017/CBO9780511802843.
+    Also read: https://api.crossref.org/works/10.1017/CBO9780511802843.
 
-10. `dror-hitchhikers-guide-2018`: Rotem Dror; Gili Baumer; Segev Shlomov; Roi Reichart. “The
+11. `dror-hitchhikers-guide-2018`: Rotem Dror; Gili Baumer; Segev Shlomov; Roi Reichart. “The
     Hitchhiker’s Guide to Testing Statistical Significance in Natural Language Processing.” 2018.
     https://aclanthology.org/P18-1128/
     Checked 2026-12-23 (HTTP 200, sha256 8aea981cca48): ACL Anthology page and abstract.
 
-11. `efron-bca-1987`: Efron, Bradley. “Better Bootstrap Confidence Intervals.” 1987.
+12. `efron-bca-1987`: Efron, Bradley. “Better Bootstrap Confidence Intervals.” 1987.
     https://doi.org/10.1080/01621459.1987.10478410
     (redirects to https://api.crossref.org/works/10.1080/01621459.1987.10478410)
     Checked 2026-11-04 (HTTP 200, sha256 20816a124126): Crossref metadata at
@@ -91,24 +98,24 @@ year can differ from the year the page shows.
     Also read: https://api.crossref.org/works/10.1080/01621459.1987.10478410,
     https://doi.org/10.1080/01621459.1987.10478410.
 
-12. `epoch-benchmarking-hub`: Epoch AI. “AI benchmarks & capabilities | Epoch AI.” 2026.
+13. `epoch-benchmarking-hub`: Epoch AI. “AI benchmarks & capabilities | Epoch AI.” 2026.
     https://epoch.ai/data/ai-benchmarking-dashboard
     (redirects to https://epoch.ai/benchmarks)
     Checked 2026-11-04 (HTTP 200, sha256 7f64eb4e7ef9): https://epoch.ai/benchmarks (reached by
     redirect from https://epoch.ai/data/ai-benchmarking-dashboard).
 
-13. `granite-4.0-micro-gguf`: ibm-granite. “ibm-granite/granite-4.0-micro-GGUF · Hugging Face.” 2025.
+14. `granite-4.0-micro-gguf`: ibm-granite. “ibm-granite/granite-4.0-micro-GGUF · Hugging Face.” 2025.
     https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF
     Checked 2026-11-04 (HTTP 200, sha256 c07eaba9c2a7):
     https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF (page HTML, retrieved 2026-11-04).
 
-14. `heineman-signal-noise-2025`: Heineman, David; Hofmann, Valentin; Magnusson, Ian; et al. (8
+15. `heineman-signal-noise-2025`: Heineman, David; Hofmann, Valentin; Magnusson, Ian; et al. (8
     authors). “Signal and Noise: A Framework for Reducing Uncertainty in Language Model
     Evaluation.” 2025.
     https://arxiv.org/abs/2508.13144
     Checked 2026-10-23 (HTTP 200, sha256 94c2c89ba151): arXiv abstract page (abstract only).
 
-15. `imbens-manski-2004`: Imbens, Guido W.; Manski, Charles F. “Confidence Intervals for
+16. `imbens-manski-2004`: Imbens, Guido W.; Manski, Charles F. “Confidence Intervals for
     Partially Identified Parameters.” 2004.
     https://doi.org/10.1111/j.1468-0262.2004.00555.x
     (redirects to https://api.crossref.org/works/10.1111/j.1468-0262.2004.00555.x)
@@ -116,47 +123,47 @@ year can differ from the year the page shows.
     10.1111/j.1468-0262.2004.00555.x (the publisher page was blocked by a Cloudflare challenge).
     Also read: https://api.crossref.org/works/10.1111/j.1468-0262.2004.00555.x.
 
-16. `inspect-ai`: AI Security Institute, UK. “Inspect.” 2024.
+17. `inspect-ai`: AI Security Institute, UK. “Inspect.” 2024.
     https://inspect.aisi.org.uk/
     Checked 2026-11-04 (HTTP 200, sha256 ef24b08a12d9): https://inspect.aisi.org.uk/ (landing
     page only; the linked ReAct Agent and Log Files pages were not opened).
 
-17. `jimenez-swebench-2024`: Jimenez, Carlos E.; Yang, John; Wettig, Alexander; et al. (7
+18. `jimenez-swebench-2024`: Jimenez, Carlos E.; Yang, John; Wettig, Alexander; et al. (7
     authors). “SWE-bench: Can Language Models Resolve Real-World GitHub Issues?” 2023.
     https://arxiv.org/abs/2310.06770
     Checked 2026-11-04 (HTTP 200, sha256 b73e4ef010c6): https://arxiv.org/abs/2310.06770 (arXiv
     abstract page and its citation meta tags).
 
-18. `llama-cpp-python-0.3.36`: Betlen, Andrei. “llama-cpp-python 0.3.36.” 2026.
+19. `llama-cpp-python-0.3.36`: Betlen, Andrei. “llama-cpp-python 0.3.36.” 2026.
     https://pypi.org/project/llama-cpp-python/0.3.36/
     Checked 2026-11-04 (HTTP 200, sha256 32ed63159c77):
     https://pypi.org/pypi/llama-cpp-python/0.3.36/json (the PyPI JSON record). The project page
     itself returned only a challenge page.
     Also read: https://pypi.org/pypi/llama-cpp-python/0.3.36/json.
 
-19. `madaan-quantifying-variance-2024`: Madaan, Lovish; Singh, Aaditya K.; Schaeffer, Rylan; et
+20. `madaan-quantifying-variance-2024`: Madaan, Lovish; Singh, Aaditya K.; Schaeffer, Rylan; et
     al. (8 authors). “Quantifying Variance in Evaluation Benchmarks.” 2024.
     https://arxiv.org/abs/2406.10229
     Checked 2026-12-23 (HTTP 200, sha256 1b9a025c4edb): arXiv abstract page.
 
-20. `merrill-terminal-bench-2026`: Merrill, Mike A.; Shaw, Alexander G.; Carlini, Nicholas; et
+21. `merrill-terminal-bench-2026`: Merrill, Mike A.; Shaw, Alexander G.; Carlini, Nicholas; et
     al. (85 authors). “Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command
     Line Interfaces.” 2026.
     https://arxiv.org/abs/2601.11868
     Checked 2026-10-23 (HTTP 200, sha256 60d50fa9f8fc): arXiv abstract page (abstract only).
 
-21. `metr-time-horizon-limitations-2026`: Thomas Kwa. “Clarifying limitations of time horizon.” 2026.
+22. `metr-time-horizon-limitations-2026`: Thomas Kwa. “Clarifying limitations of time horizon.” 2026.
     https://metr.org/notes/2026-01-22-time-horizon-limitations/
     Checked 2026-10-23 (HTTP 200, sha256 b1aa2ec058d0): full note text as served.
 
-22. `miller-error-bars-2024`: Miller, Evan. “Adding Error Bars to Evals: A Statistical Approach
+23. `miller-error-bars-2024`: Miller, Evan. “Adding Error Bars to Evals: A Statistical Approach
     to Language Model Evaluations.” 2024.
     https://arxiv.org/abs/2411.00640
     Checked 2026-10-23 (HTTP 200, sha256 159a0e76137a): arXiv abstract page and arXiv HTML full
     text (v1).
     Also read: https://arxiv.org/html/2411.00640.
 
-23. `mogstad-ranks-2024`: Mogstad, Magne; Romano, Joseph P; Shaikh, Azeem M; Wilhelm, Daniel.
+24. `mogstad-ranks-2024`: Mogstad, Magne; Romano, Joseph P; Shaikh, Azeem M; Wilhelm, Daniel.
     “Inference for Ranks with Applications to Mobility across Neighbourhoods and Academic
     Achievement across Countries.” 2023.
     https://doi.org/10.1093/restud/rdad006
@@ -166,7 +173,7 @@ year can differ from the year the page shows.
     Cloudflare challenge (403) and not read.
     Also read: https://api.crossref.org/works/10.1093/restud/rdad006.
 
-24. `nakagawa-schielzeth-2013`: Nakagawa, Shinichi; Schielzeth, Holger. “A general and simple
+25. `nakagawa-schielzeth-2013`: Nakagawa, Shinichi; Schielzeth, Holger. “A general and simple
     method for obtaining R2 from generalized linear mixed-effects models.” 2013.
     https://doi.org/10.1111/j.2041-210x.2012.00261.x
     (redirects to https://api.crossref.org/works/10.1111/j.2041-210x.2012.00261.x)
@@ -175,42 +182,42 @@ year can differ from the year the page shows.
     challenge).
     Also read: https://api.crossref.org/works/10.1111/j.2041-210x.2012.00261.x.
 
-25. `phi-4-mini-gguf`: unsloth. “unsloth/Phi-4-mini-instruct-GGUF · Hugging Face.” 2025.
+26. `phi-4-mini-gguf`: unsloth. “unsloth/Phi-4-mini-instruct-GGUF · Hugging Face.” 2025.
     https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF
     Checked 2026-11-04 (HTTP 200, sha256 a058cd9c24c3):
     https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF (HTML body, sha256 a058cd9c...).
 
-26. `polo-tinybenchmarks-2024`: Polo, Felipe Maia; Weber, Lucas; Choshen, Leshem; Sun, Yuekai;
+27. `polo-tinybenchmarks-2024`: Polo, Felipe Maia; Weber, Lucas; Choshen, Leshem; Sun, Yuekai;
     Xu, Gongjun; Yurochkin, Mikhail. “tinyBenchmarks: evaluating LLMs with fewer examples.” 2024.
     https://arxiv.org/abs/2402.14992
     Checked 2026-10-23 (HTTP 200, sha256 433e39eb3708): arXiv abstract page and arXiv HTML full
     text (introduction, section 4).
     Also read: https://arxiv.org/html/2402.14992.
 
-27. `qwen3-1.7b-gguf`: Qwen. “Qwen/Qwen3-1.7B-GGUF · Hugging Face.” 2025.
+28. `qwen3-1.7b-gguf`: Qwen. “Qwen/Qwen3-1.7B-GGUF · Hugging Face.” 2025.
     https://huggingface.co/Qwen/Qwen3-1.7B-GGUF
     Checked 2026-11-04 (HTTP 200, sha256 937f1415f23c):
     https://huggingface.co/Qwen/Qwen3-1.7B-GGUF (raw HTML body, title, meta tags and embedded
     repo metadata).
 
-28. `qwen3-4b-gguf`: Qwen. “Qwen/Qwen3-4B-GGUF · Hugging Face.” 2025.
+29. `qwen3-4b-gguf`: Qwen. “Qwen/Qwen3-4B-GGUF · Hugging Face.” 2025.
     https://huggingface.co/Qwen/Qwen3-4B-GGUF
     Checked 2026-11-04 (HTTP 200, sha256 4126e2891fed):
     https://huggingface.co/Qwen/Qwen3-4B-GGUF.
 
-29. `smollm3-3b-gguf`: ggml-org. “ggml-org/SmolLM3-3B-GGUF · Hugging Face.” 2025.
+30. `smollm3-3b-gguf`: ggml-org. “ggml-org/SmolLM3-3B-GGUF · Hugging Face.” 2025.
     https://huggingface.co/ggml-org/SmolLM3-3B-GGUF
     Checked 2026-11-04 (HTTP 200, sha256 e0abe02f0020):
     https://huggingface.co/ggml-org/SmolLM3-3B-GGUF (HTML page, fetched 2026-11-04).
 
-30. `tb2-leaderboard-dataset`: Harbor. “harborframework/terminal-bench-2-leaderboard · Datasets
+31. `tb2-leaderboard-dataset`: Harbor. “harborframework/terminal-bench-2-leaderboard · Datasets
     at Hugging Face.” 2025.
     https://huggingface.co/datasets/harborframework/terminal-bench-2-leaderboard
     Checked 2026-11-04 (HTTP 200, sha256 28b84485a015):
     https://huggingface.co/datasets/harborframework/terminal-bench-2-leaderboard (landing page
     HTML, saved body only; file contents not opened).
 
-31. `yao-tau-bench-2024`: Yao, Shunyu; Shinn, Noah; Razavi, Pedram; Narasimhan, Karthik.
+32. `yao-tau-bench-2024`: Yao, Shunyu; Shinn, Noah; Razavi, Pedram; Narasimhan, Karthik.
     “$\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.” 2024.
     https://arxiv.org/abs/2406.12045
     Checked 2026-12-23 (HTTP 200, sha256 d82d45164e1b): arXiv abstract page.

@@ -501,7 +501,8 @@ def test_zstd_logs_need_the_zstandard_package(monkeypatch: pytest.MonkeyPatch) -
     message = (
         r"\.eval:header\.json: this \.eval log uses zstd compression \(Inspect 0\.3\.206 and "
         r"later\), which needs Python 3\.14 or the zstandard package \(pip install zstandard\); "
-        r"or convert it first with `inspect log convert --to json`"
+        r"or convert it first with `inspect log convert <log> --to json --output-dir <dir>` "
+        r"and read <dir>"
     )
     with pytest.raises(SchemaError, match=message):
         read_inspect(FIXTURES / "eval-zstd")

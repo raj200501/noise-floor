@@ -12,7 +12,7 @@ build and running its studies.
 `VERIFY: PASS`, or `VERIFY: FAIL` and the names of the steps that failed. `make reproduce`
 recomputes each board's E2 results, the E3 bounds included, from the pinned snapshots and checks
 the figures, the leaderboard reports, and the derived summaries, writing nothing;
-`make crosscheck` reruns the E0 cross-checks against statsmodels and R's lme4
+`make crosscheck` reruns the E0 cross-checks against statsmodels, SciPy, and R's lme4
 (docs/INTEGRITY.md, section 9). The scripts in this group:
 
 - `doctor.py` (`make doctor`): what this machine can run and which model backends are usable;
@@ -54,7 +54,7 @@ See docs/INTEGRITY.md for how the integrity checks work.
   step 8. `--log-run LABEL` logs a review run in the usage ledger, or refuses once the UTC day's
   cap is used; the main session runs it and commits the line before it starts the reviewer, whose
   first step, `--check-run`, stops the review unless HEAD logs a run for the current UTC day
-  that no review dated that day has used (D-069).
+  that no review dated that day has used (D-069, D-070).
 - `apidoc.py` (`make apidoc`): regenerates docs/api/evalstats.md from the docstrings.
 - `prereg_blocks.py`: writes the JSON blocks of the E1, E0 part 2, and G6 preregistrations from
   design parameters set in DECISIONS.md and the banked method pilots; the prose around the

@@ -96,7 +96,9 @@ tasks every entry has. Part of what it prints:
 
 The fixture plants a known ranking: in its one synthetic draw the observed top two come out
 reversed, the paired interval supports neither order, and `make demo` prints this beside the
-planted truth.
+planted truth. In the Quickstart's venv, `PYTHONPATH=src python -m noisefloor.demo` prints the
+same; `make demo` needs uv and, like `make setup`, syncs `.venv` to the lock file, which can
+replace the Quickstart's environment with one that has no pip ([Reproduce](#reproduce)).
 
 To use the library from any directory, install it from this repository. It is not on PyPI: the
 PyPI project named evalstats is a different one with the same import name.
@@ -104,6 +106,33 @@ PyPI project named evalstats is a different one with the same import name.
 ```bash
 pip install "git+https://github.com/raj200501/noise-floor"
 ```
+
+## Key results
+
+The technical report, [docs/REPORT.md](docs/REPORT.md), gives the methods, every result with
+its interval, the E1 design, and the limitations in full.
+
+| Result | Finding | Artifact | Plan |
+|---|---|---|---|
+| Terminal-Bench 2.0 reanalysis ([scores](docs/figures/e2-tb2-scores.svg)) | <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65 adjacent pairs separated; median rank interval <!-- claim:e2.tb2.rankwidth -->35 ranks wide | [results.json](artifacts/e2/tb2/results.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md) |
+| SWE-bench Verified reanalysis ([scores](docs/figures/e2-epoch-swebench-scores.svg), [gaps](docs/figures/e2-epoch-swebench-gaps.svg)) | <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31 adjacent pairs separated; the leader's margin over second is <!-- claim:e2.epoch.top.diff -->+0.041 (CI <!-- claim:e2.epoch.top.lo -->+0.010 to <!-- claim:e2.epoch.top.hi -->+0.073), a per-pair reading: <!-- claim:e2.epoch.first -->4 entries could still rank first | [results.json](artifacts/e2/epoch-swebench/results.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md) |
+| Policy sensitivity (E3) | Adjacent orderings whose gap stays above zero under every scoring of ambiguous runs, before sampling error: <!-- claim:e3.tb2.identified -->1 of <!-- claim:e2.tb2.adjacent.pairs -->65 on Terminal-Bench (<!-- claim:e3.tb2.robust -->0 once sampling error is added), <!-- claim:e3.epoch.identified -->19 of <!-- claim:e2.epoch.adjacent.pairs -->31 on SWE-bench Verified (<!-- claim:e3.epoch.robust -->3 once sampling error is added); on SWE-bench Verified many of these hold only because neither entry has an ambiguous run, so the bounds equal the observed gap; the sampling-error counts rest on an interval that has no coverage cell of its own | [bounds.json](artifacts/e3/bounds.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md) |
+| Library validity (E0's first part, synthetic) | <!-- claim:e0.cells -->22 coverage cells simulated; the cell that fails the coverage rule (the small-sample paired-difference bootstrap) is flagged as unsupported and makes the library warn; <!-- claim:e0.crosschecks -->22 cross-checks against statsmodels, SciPy, and R agree within tolerance | [coverage.json](artifacts/e0/coverage.json) | [`prereg/0003`](prereg/0003-e0-coverage-grid-part1.md) |
+| Factorial study (E1) | Preregistered and frozen; no results until both of its arms have ended. The Claude slice has not run; as preregistered, it cannot reach the run count G7 requires before its end date, so G7 passes only if a dated amendment moves that date ([E1](#e1-the-preregistered-factorial-study)) | n/a | [`prereg/0004`](prereg/0004-e1-factorial.md), [`prereg/0005`](prereg/0005-e0-glmm-cells.md), [`prereg/0006`](prereg/0006-g6-recovery.md) |
+
+**Exploratory, not preregistered: the noise floor of each board's own design**
+([script](tools/noise_floor.py), [artifact](artifacts/e2/noise_floor.json)). A pair's detectable
+gap, its minimum detectable effect (MDE), is the smallest true difference in success rate that
+its design detects with 80% power at two-sided alpha 0.05 (normal approximation).
+
+| Leaderboard | Median detectable gap | Median adjacent gap | Pairs whose gap reaches their detectable gap |
+|---|---:|---:|---:|
+| Terminal-Bench 2.0 | <!-- claim:nf.tb2.mde -->0.097 | <!-- claim:nf.tb2.gap -->0.007 | <!-- claim:nf.tb2.atleast -->1 of <!-- claim:e2.tb2.adjacent.pairs -->65 |
+| SWE-bench Verified | <!-- claim:nf.epoch.mde -->0.048 | <!-- claim:nf.epoch.gap -->0.004 | <!-- claim:nf.epoch.atleast -->2 of <!-- claim:e2.epoch.adjacent.pairs -->31 |
+
+The medians are over adjacent pairs. This restates the unresolved orderings on the scale of the
+gap rather than adding evidence, and a gap below its detectable gap does not show that the true
+gap is small.
 
 ## Use it on your own benchmark or agent
 
@@ -214,7 +243,7 @@ no coverage cell has checked (`D-051`); the default, `fixed-se`, is the preregis
   than lme4's profile intervals, so use R with lme4 when the intervals matter.
 - Inspect AI 0.3.206 and later write zstd-compressed `.eval` logs, which need Python 3.14 or, on
   Python 3.11 to 3.13, the zstandard package (`pip install zstandard`); or convert the logs first
-  with `inspect log convert --to json`.
+  with `inspect log convert <log or directory> --to json --output-dir <dir>` and read `<dir>`.
 - `rank --marginal` gives marginal rank intervals, which with the default `fixed-se` method have
   a known issue (N2, under [Limitations](#limitations-and-threats-to-validity)).
 - `score` defaults to `cluster_wilson`, whose coverage check is pending (E0 part 2), while
@@ -246,9 +275,10 @@ margin it fails more often, and well below the MDE it usually fails. `--from ins
 model column names each arm. The gate is exploratory; a draft workflow is in
 [docs/examples/ci-gate.yml](docs/examples/ci-gate.yml).
 
-Runnable examples, all on synthetic or mock data, are in [docs/examples](docs/examples): comparing
-two models, power and MDE, rank confidence, variance decomposition, policy bounds from Inspect
-logs, a CI regression gate, pass@k and pass^k, and splitting a run budget between tasks and runs.
+Runnable examples, all on synthetic or mock data, are in [docs/examples](docs/examples):
+comparing two models, power and MDE, rank confidence, variance decomposition (which needs a GLMM
+backend: the `glmm` extra, or R with lme4 and the `r` extra), policy bounds from Inspect logs, a
+CI regression gate, pass@k and pass^k, and splitting a run budget between tasks and runs.
 The API reference is [docs/api/evalstats.md](docs/api/evalstats.md), and
 [CHANGELOG.md](CHANGELOG.md) lists changes; to pin the library to a commit, append `@<commit>`
 to the install URL.
@@ -257,8 +287,12 @@ to the install URL.
 
 Each safeguard below comes with the command or the record that shows it:
 
-- *Plans before data.* Every confirmatory analysis follows a preregistration that was frozen,
-  hashed, and committed before its data existed; `make prereg-verify` checks the order.
+- *Plans before results.* Every confirmatory analysis follows a preregistration that was frozen,
+  hashed, and committed before any of its results were banked; `make prereg-verify` checks that
+  each plan predates the artifacts that cite it. The leaderboards' data were public before their
+  plan: [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md) discloses a scouting pass that
+  read their formats, counts, and aggregate scores, and states that the plan was frozen before any
+  interval, ordering test, rank set, or bound was computed.
 - *No hand-typed numbers.* Each result number on this page carries a
   [hidden marker](docs/INTEGRITY.md) that ties it to a [banked artifact](artifacts/claims.json):
   in the source, the top two's gap above is preceded by `<!-- claim:e2.tb2.top.diff -->`, and the
@@ -266,15 +300,15 @@ Each safeguard below comes with the command or the record that shows it:
   [`artifacts/e2/tb2/results.json`](artifacts/e2/tb2/results.json). `make claimcheck` and
   `make freshness` fail if any number
   drifts from its artifact.
-- *Intervals tested before use.* The score, paired, and rank intervals behind E2 and the
-  per-entry bounds behind E3 were checked for coverage by simulation at both boards' designs (E0,
-  the coverage study; its first part, on synthetic data: <!-- claim:e0.cells -->22 cells, in
-  [coverage.json](artifacts/e0/coverage.json)), and <!-- claim:e0.crosschecks -->22 cross-checks against statsmodels, SciPy,
-  and R agree within tolerance (`make crosscheck`). With true scores as spread out as in the rank
-  cells, a rank interval misses only through a sign error, so those cells check rank coverage but
-  do not test the rank critical value, and no preregistered cell checks the joint coverage of the
-  pairwise intervals. One interval, behind E3's counts that also allow for sampling error, has no
-  coverage check of its own, and those counts say so.
+- *Intervals tested before use.* The score, paired, and rank intervals behind the leaderboard
+  reanalysis (E2) and the per-entry bounds of the scoring-policy analysis (E3) were checked for
+  coverage by simulation at both boards' designs (E0, the coverage study; its first part, on
+  synthetic data: <!-- claim:e0.cells -->22 cells, in [coverage.json](artifacts/e0/coverage.json)),
+  and <!-- claim:e0.crosschecks -->22 cross-checks against statsmodels, SciPy, and R agree within
+  tolerance (`make crosscheck`). Not tested: the rank cells' true scores were far apart, so they
+  check rank coverage but not the rank intervals' critical value; no preregistered cell checks
+  the joint coverage of the pairwise intervals; and the interval behind E3's counts that also
+  allow for sampling error has no coverage cell of its own, and those counts say so.
 - *Failures change the library.* The one cell of E0's first part that failed, the paired task
   bootstrap at <!-- claim:report.e0.fail.tasks -->20 tasks with <!-- claim:report.e0.fail.runs -->1 run per task, had coverage <!-- claim:report.e0.fail.cov -->0.908 at nominal 0.95,
   below the preregistered pass point. evalstats now warns on designs that small and names the fix:
@@ -326,8 +360,6 @@ resolve.
 
 Relative to the work under [Related work](#related-work), evalstats and this repository add:
 
-- **Task-paired, task-clustered comparisons as the default.** Miller gives the formulas; in
-  evalstats a comparison is paired by task and clustered on tasks unless you choose otherwise.
 - **Rank sets for agent leaderboards.** Simultaneous rank intervals, after Mogstad and others,
   computed from per-task results with a task bootstrap, say which entries could rank first.
 - **Bounds over scoring rules.** Each score is bounded over every way of scoring ambiguous runs,
@@ -337,8 +369,8 @@ Relative to the work under [Related work](#related-work), evalstats and this rep
 - **Readers for harness output.** Inspect AI logs, Harbor job directories, and SWE-bench reports
   load directly, without importing the harness.
 - **Claim-checked documents.** A script traces every result number in this README and the
-  technical report to a banked artifact, and a hash chain fixes each analysis plan before its
-  data.
+  technical report to a banked artifact, and a hash chain fixes each analysis plan before the
+  artifacts that cite it.
 
 ## How this was built
 
@@ -350,34 +382,8 @@ confirmatory data, failures published beside successes, and no paid compute. Som
 integrity tooling is adapted from the author's earlier raise-v1 repository
 ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The agent's working files are public on
 purpose; the [Repository map](#repository-map) says what each holds, and [STATUS.md](STATUS.md#gates)
-has progress and open items.
-
-## Key results
-
-The technical report, [docs/REPORT.md](docs/REPORT.md), gives the methods, every result with
-its interval, the E1 design, and the limitations in full.
-
-| Result | Finding | Artifact | Plan |
-|---|---|---|---|
-| Terminal-Bench 2.0 reanalysis ([scores](docs/figures/e2-tb2-scores.svg)) | <!-- claim:e2.tb2.adjacent.supported -->2 of <!-- claim:e2.tb2.adjacent.pairs -->65 adjacent pairs separated; median rank interval <!-- claim:e2.tb2.rankwidth -->35 ranks wide | [results.json](artifacts/e2/tb2/results.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md) |
-| SWE-bench Verified reanalysis ([scores](docs/figures/e2-epoch-swebench-scores.svg), [gaps](docs/figures/e2-epoch-swebench-gaps.svg)) | <!-- claim:e2.epoch.adjacent.supported -->3 of <!-- claim:e2.epoch.adjacent.pairs -->31 adjacent pairs separated; the leader's margin over second is <!-- claim:e2.epoch.top.diff -->+0.041 (CI <!-- claim:e2.epoch.top.lo -->+0.010 to <!-- claim:e2.epoch.top.hi -->+0.073), a per-pair reading: <!-- claim:e2.epoch.first -->4 entries could still rank first | [results.json](artifacts/e2/epoch-swebench/results.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md) |
-| Policy sensitivity (E3) | Adjacent orderings that hold under every scoring of ambiguous runs: <!-- claim:e3.tb2.identified -->1 of <!-- claim:e2.tb2.adjacent.pairs -->65 on Terminal-Bench (<!-- claim:e3.tb2.robust -->0 also with sampling error), <!-- claim:e3.epoch.identified -->19 of <!-- claim:e2.epoch.adjacent.pairs -->31 on SWE-bench Verified (<!-- claim:e3.epoch.robust -->3 also with sampling error); on SWE-bench Verified many of these hold only because neither entry has an ambiguous run, so the bounds equal the observed gap; the sampling-error counts rest on an interval that has no coverage cell of its own | [bounds.json](artifacts/e3/bounds.json) | [`prereg/0001`](prereg/0001-e2-leaderboard-reanalysis.md), [`prereg/0002`](prereg/0002-e2-amend-epoch-reference-rule.md) |
-| Library validity (E0's first part, synthetic) | <!-- claim:e0.cells -->22 coverage cells simulated; the cell that fails the coverage rule (the small-sample paired-difference bootstrap) is flagged as unsupported and makes the library warn; <!-- claim:e0.crosschecks -->22 cross-checks against statsmodels, SciPy, and R agree within tolerance | [coverage.json](artifacts/e0/coverage.json) | [`prereg/0003`](prereg/0003-e0-coverage-grid-part1.md) |
-| Factorial study (E1) | Preregistered and frozen; no results until both of its arms have ended; the Claude slice is pending (see [Status and roadmap](#status-and-roadmap)) | n/a | [`prereg/0004`](prereg/0004-e1-factorial.md), [`prereg/0005`](prereg/0005-e0-glmm-cells.md), [`prereg/0006`](prereg/0006-g6-recovery.md) |
-
-**Exploratory, not preregistered: the noise floor of each board's own design**
-([script](tools/noise_floor.py), [artifact](artifacts/e2/noise_floor.json)). A pair's detectable
-gap, its minimum detectable effect (MDE), is the smallest true difference in success rate that
-its design detects with 80% power at two-sided alpha 0.05 (normal approximation).
-
-| Leaderboard | Median detectable gap | Median adjacent gap | Pairs whose gap reaches their detectable gap |
-|---|---:|---:|---:|
-| Terminal-Bench 2.0 | <!-- claim:nf.tb2.mde -->0.097 | <!-- claim:nf.tb2.gap -->0.007 | <!-- claim:nf.tb2.atleast -->1 of <!-- claim:e2.tb2.adjacent.pairs -->65 |
-| SWE-bench Verified | <!-- claim:nf.epoch.mde -->0.048 | <!-- claim:nf.epoch.gap -->0.004 | <!-- claim:nf.epoch.atleast -->2 of <!-- claim:e2.epoch.adjacent.pairs -->31 |
-
-The medians are over adjacent pairs. This restates the unresolved orderings on the scale of the
-gap rather than adding evidence, and a gap below its detectable gap does not show that the true
-gap is small.
+has progress and open items. Decision ids in backticks, such as `D-057`, name entries in
+[DECISIONS.md](DECISIONS.md).
 
 ## How it works
 
@@ -450,7 +456,8 @@ study, whose failing cell (the small-sample paired-difference bootstrap) makes t
 In the latest full ship-check recorded in [STATUS.md](STATUS.md#gates), run on 2026-11-12 and so
 before several newer parts of the library (among them the `gate` and `plan` commands and
 pass@k), the gates for build and tests, static quality, CI parity, the offline demo, the wheel,
-claim and preregistration integrity, documentation, and hygiene pass. CI runs `make ci` (lint, type checks, tests, the demo,
+claim and preregistration integrity, documentation, and hygiene passed (hygiene fails at the
+latest commit; see below). CI runs `make ci` (lint, type checks, tests, the demo,
 the secrets scan, and the claim, freshness, and preregistration checks) on every push to main.
 
 **Next.**
@@ -469,9 +476,14 @@ the secrets scan, and the claim, freshness, and preregistration checks) on every
 
 The gates that depend on this work (G5 and G6 for the validity of E1's analysis, G7 for the
 factorial study, and G8 for the E3 bounds on it) fail until it is done, and the independent
-review (G12) is repeated on the finished work. [STATUS.md](STATUS.md#gates) has the live table
-of the fourteen gates that `make ship-check` checks on a fresh clone: which fail at the latest
-commit and why, and the latest review's verdict. [docs/GATES.md](docs/GATES.md) defines them.
+review (G12) is repeated on the finished work. Two gates also fail at the latest commit for
+other reasons: G12, because the latest review returned BLOCK on issues that have since been
+fixed, and it passes only once a later review of the fixed code returns SHIP; and G14 (hygiene),
+because the reviewer agent ran more often on one day than its daily cap allows (`D-068`), an
+overrun that `make budget` reports; whether to accept it as a recorded deviation is still open.
+[STATUS.md](STATUS.md#gates) has the live table of the fourteen gates that `make ship-check`
+checks on a fresh clone: which fail at the latest commit and why, and the latest review's
+verdict. [docs/GATES.md](docs/GATES.md) defines them.
 
 ## Reproduce
 
@@ -502,8 +514,8 @@ exclusions, and `evalstats report` on the raw snapshot does not.
 From a source archive, `make demo`, `make reproduce`, `make claimcheck`, `make freshness`, and
 `make citecheck` work; `make prereg-verify` and `make secrets-scan` read git history, so they need
 a clone with full history. `uv sync --locked --no-dev` is enough for the demo and reproduce.
-Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the gates named under
-[Status and roadmap](#status-and-roadmap) fail until that work is done.
+Maintainers also run `make ship-check`, all fourteen gates on a fresh clone;
+[Status and roadmap](#status-and-roadmap) says which of them fail at the latest commit and why.
 
 ## Limitations and threats to validity
 
@@ -556,7 +568,7 @@ Maintainers also run `make ship-check`, all fourteen gates on a fresh clone; the
 | [DECISIONS.md](DECISIONS.md) | every assumption and interpretation, recorded before acting on it |
 | [CORRECTIONS.md](CORRECTIONS.md) | a dated entry for every changed or withdrawn claim |
 | [CLAUDE.md](CLAUDE.md) | the working rules for the agent that builds this repository |
-| [budget.toml](budget.toml) | usage caps, enforced in code |
+| [budget.toml](budget.toml) | usage caps; the model client refuses calls over them, and `make budget` checks the usage ledger against them (`D-068` records an overrun) |
 | [Makefile](Makefile) | every command: setup, tests, demo, verify, reproduce, ship-check |
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers development, [SECURITY.md](SECURITY.md) the sandbox and
@@ -576,6 +588,7 @@ Every reference below was opened and checked (title, authors, year, URL) and is 
 lists them with their retrieval dates.
 
 - [Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations](https://arxiv.org/abs/2411.00640) (Miller): treats eval questions as draws from a super-population and gives clustered standard errors, paired differences, and power analysis; evalstats makes this view the default and extends it to rank sets, partial identification, and variance partitions
+- [How to Run Statistics over LLM Judges and Trust the Results: Calibrated Inference for Small-Sample AI Evaluation with evalstats](https://arxiv.org/abs/2609.35815) (Arawjo): guidance for statistics on LLM-judge scores and small-sample evaluations, with a different library that is also named evalstats and is on PyPI (calibrated confidence intervals, hypothesis tests, and judge-bias corrections by prediction-powered inference); the evalstats here installs from GitHub until its distribution name is settled (`D-058`)
 
 <details>
 <summary>More references: significance testing, power, benchmark noise, ranking, partial identification, pass@k, and the benchmarks</summary>

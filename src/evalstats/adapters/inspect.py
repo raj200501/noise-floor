@@ -157,8 +157,9 @@ def read_inspect(
     (model, task, run).
 
     Inspect 0.3.206 and later compress ``.eval`` logs with zstd: on Python 3.11 to 3.13, also
-    run ``pip install zstandard``, or convert the logs with ``inspect log convert --to json``.
-    Without either, reading such a log raises a :class:`SchemaError` that says so.
+    run ``pip install zstandard``, or convert the logs with
+    ``inspect log convert <log> --to json --output-dir <dir>`` and read ``<dir>``. Without
+    either, reading such a log raises a :class:`SchemaError` that says so.
     """
     if run_key not in ("epoch", "eval_epoch"):
         raise ValueError(f"run_key must be 'epoch' or 'eval_epoch', not {run_key!r}")
@@ -284,7 +285,7 @@ def _read_zstd_member(path: Path, info: zipfile.ZipInfo) -> bytes:
         raise SchemaError(
             f"{where}: this .eval log uses zstd compression (Inspect 0.3.206 and later), which "
             "needs Python 3.14 or the zstandard package (pip install zstandard); or convert it "
-            "first with `inspect log convert --to json`"
+            "first with `inspect log convert <log> --to json --output-dir <dir>` and read <dir>"
         ) from exc
     with path.open("rb") as fh:
         fh.seek(info.header_offset)

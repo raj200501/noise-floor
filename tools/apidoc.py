@@ -2,7 +2,9 @@
 """Generate the evalstats API reference (docs/api/evalstats.md) from docstrings.
 
 Lists every public name of `evalstats` and `evalstats.adapters` with its signature and
-docstring, in module order, then the docstrings of the exploratory modules (`evalstats.gate`,
+docstring, in module order (a class with its public methods, classmethods, and properties), and
+the docstrings of the reader modules, which give each reader's row layout and status mapping;
+then the docstrings of the exploratory modules (`evalstats.gate`,
 `evalstats.passk`, `evalstats.plan`, `evalstats.rank_studentized`) with the public names that
 only those modules hold, such as the function `evalstats.gate.gate`. Run with `make apidoc`
 after changing the public API; it takes no options.
@@ -20,6 +22,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "docs" / "api" / "evalstats.md"
 MODULES = ("evalstats", "evalstats.adapters")
+# The reader modules, whose docstrings the readers' entries cite for row layouts and status
+# mappings; listed after the evalstats.adapters names.
+READER_MODULES = (
+    "evalstats.adapters.harbor",
+    "evalstats.adapters.inspect",
+    "evalstats.adapters.swebench",
+)
 # Exploratory modules: their docstrings, and the public names they hold that evalstats does not
 # export (for a module without __all__, the names listed here).
 SUBMODULES: dict[str, tuple[str, ...]] = {
@@ -49,12 +58,19 @@ def describe(name: str, obj: object) -> list[str]:
         lines += [f"### class `{name}{sig}`", "", inspect.getdoc(obj) or "", ""]
         for attr, member in inspect.getmembers(obj):
             if attr.startswith("_") or not (
-                inspect.isfunction(member) or isinstance(member, property)
+                inspect.isfunction(member)
+                or inspect.ismethod(member)  # a classmethod, such as EvalResults.from_frame
+                or isinstance(member, property)
             ):
                 continue
             doc = inspect.getdoc(member) or ""
             if isinstance(member, property):
                 lines.append(f"- property `{attr}`: {doc.splitlines()[0] if doc else ''}")
+            elif inspect.ismethod(member):
+                lines.append(
+                    f"- classmethod `{attr}{inspect.signature(member)}`: "
+                    f"{doc.splitlines()[0] if doc else ''}"
+                )
             else:
                 lines.append(
                     f"- `{attr}{inspect.signature(member)}`: {doc.splitlines()[0] if doc else ''}"
@@ -91,6 +107,10 @@ def render() -> str:
         lines += [f"## `{mod_name}`", "", inspect.getdoc(module) or "", ""]
         for name in getattr(module, "__all__", []):
             lines += describe(name, getattr(module, name))
+        if mod_name == "evalstats.adapters":
+            for reader in READER_MODULES:
+                doc = inspect.getdoc(importlib.import_module(reader)) or ""
+                lines += [f"### Module `{reader}`", "", doc, ""]
     exported = set(importlib.import_module("evalstats").__all__)
     for mod_name in SUBMODULES:
         module = importlib.import_module(mod_name)

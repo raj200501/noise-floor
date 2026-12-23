@@ -273,10 +273,13 @@ HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so neither the word "None" (N42
 study, or decision name such as G13 or D-068 passes (D-069), and a list item of docs/REVIEW_LOG.md,
 indented at most three spaces and outside code blocks and HTML comments, opens with it; the
 reviewed commit's usage ledgers log a review run on the UTC day of the review's `date`, and the
-reviews dated that day (each committed version of latest.json once, and this review) do not
-outnumber those runs, so one logged run covers one review (D-069: the main session logs and
-commits each run before the review and commits every review, BLOCK or SHIP, so the run cap is
-recorded where a review can be checked against it); the stdout of `tools/review.py --validate`
+reviews dated that day (each committed version of latest.json and this review, counted by
+content, so one review committed twice counts once and two different reviews count twice)
+outnumber neither those runs nor the daily review cap (budget.toml's `claude_review_runs_per_day`
+times its `cap_share`, rounded down, without the CAP_SHARE variable; D-071), so one logged run
+covers one review (D-069, D-070: the main session logs and commits each run before the review
+and commits every review, BLOCK or SHIP, so the run cap is recorded where a review can be
+checked against it); the stdout of `tools/review.py --validate`
 ends with `REVIEW: SHIP` (D-039). The drift is computed without rename detection, so a moved file
 counts at both of its paths (D-041).
 

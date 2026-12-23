@@ -294,7 +294,14 @@ def _check_columns(
     if len(columns) > _SHOWN_COLUMNS:
         shown += f", and {len(columns) - _SHOWN_COLUMNS} more"
     hint = _COLUMN_HINT
-    if missing == [run]:
+    if len(columns) == 1 and "\t" in columns[0]:  # a tab-separated file read with commas
+        hint = (
+            "the header is separated by tabs: give the file a .tsv name and read it with "
+            "read_results (the command line reads .tsv files as tab-separated)"
+        )
+    elif len(columns) == 1 and ";" in columns[0]:  # a spreadsheet export from some locales
+        hint = "the header is separated by semicolons: save the file with commas as separators"
+    elif missing == [run]:
         hint = (
             "name the run column with --run-col (run= in Python), or pass --run-col '' "
             "(run=None in Python) if there is none, to number runs in row order"

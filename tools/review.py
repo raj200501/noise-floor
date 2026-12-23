@@ -11,7 +11,7 @@ subagent's review.
 `--validate` only validates and prints. The last stdout line is always one of
 ``REVIEW: SHIP``, ``REVIEW: BLOCK``, ``REVIEW: STALE`` or ``REVIEW: MISSING``.
 
-The review cap (D-007, D-068, D-069, D-070). Reviews by the subagent count against
+The review cap (D-007, D-068, D-069, D-070, D-071). Reviews by the subagent count against
 `claude_review_runs_per_day`, one a UTC day at cap_share 0.2. Before it starts the subagent, the
 main session runs `--log-run LABEL`, which appends a review run to the usage ledger or refuses
 (exit 1) once the day's cap is used, and commits that line; the subagent reviews that commit.
@@ -19,8 +19,11 @@ The subagent's first step, `--check-run`, only reads: it stops the review unless
 review run on the current UTC day that no review dated that day has used, and the ledgers on disk
 and in the index are the ones HEAD holds. Every review, BLOCK or SHIP, is committed before the
 next run. A review is current only if its reviewed commit logs a review run on the review's UTC
-day and the reviews dated that day do not outnumber those runs. Nothing here can stop a run that
-skips these steps: it is caught afterwards only if its review is committed and truthfully dated.
+day and the reviews dated that day, each counted once by its content, outnumber neither those
+runs nor the daily cap. Nothing here can stop a run that skips these steps, and it is caught
+afterwards only if its review is committed, truthfully dated, and on the UTC day of the review
+being validated, and that day's reviews then outnumber its logged runs or the cap; a run on
+another day, or one whose review is never committed, escapes.
 
 latest.json schema::
 
@@ -97,7 +100,8 @@ def commit_id(ref: str) -> bool:
 
 def outside_code(text: str) -> str:
     """``text`` without HTML comments and fenced code blocks, which render no list item."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    # A comment becomes filler on its own lines, so text after it does not start a line (D-071).
+    text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", "x", m.group()), text, flags=re.S)
     kept, fence = [], ""
     for line in text.splitlines():
         m = FENCE.match(line)
@@ -117,7 +121,8 @@ def id_listed(issue_id: str, text: str) -> bool:
 
     N1 is not listed by N10, and a mention elsewhere, or a line in a code block or an HTML
     comment (which renders no list item), is not an entry (D-069). An item is indented at most
-    three spaces; four make an indented code block.
+    three spaces (G12); a nested item indented four or more is not counted, though Markdown
+    renders it as an item.
     """
     pattern = rf"^[ ]{{0,3}}[-*+][ \t]+\**{re.escape(issue_id)}(?![\w-])"
     return bool(issue_id) and re.search(pattern, outside_code(text), flags=re.M) is not None
@@ -154,31 +159,43 @@ def ledgers_at(commit: str) -> list[str]:
     return texts
 
 
-def banked_reviews(commit: str) -> dict[tuple[str, str], str]:
-    """The reviews committed in ``commit``'s history: (reviewed commit, date) to the date's UTC day.
+def review_key(data: dict[str, Any]) -> str:
+    """A review's identity in the count: its whole content (D-071).
+
+    One review committed twice counts once, and two different reviews count twice, even when
+    they name the same commit and date.
+    """
+    return json.dumps(data, sort_keys=True)
+
+
+def banked_reviews(commit: str) -> dict[str, str]:
+    """The reviews committed in ``commit``'s history: each review's key to its date's UTC day.
 
     Each version of artifacts/review/latest.json is a review (the main session never edits the
-    file), and one committed twice counts once. A version without a readable date is skipped.
+    file), and one committed twice counts once (``review_key``). A version without a readable
+    date is skipped.
     """
     code, out = _git("rev-list", "--full-history", commit, "--", LATEST_PATH)
     if code != 0:
         raise RuntimeError(f"cannot list the reviews in the history of {commit[:12]}")
     budget = _budget()
-    reviews: dict[tuple[str, str], str] = {}
+    reviews: dict[str, str] = {}
     for rev in out.split():
-        code, text = _git("show", f"{rev}:{LATEST_PATH}")
-        if code != 0:
+        proc = subprocess.run(
+            ["git", "show", f"{rev}:{LATEST_PATH}"], cwd=REPO, capture_output=True, check=False
+        )
+        if proc.returncode != 0:
             continue  # this commit deleted the file
-        try:
-            data = json.loads(text)
+        try:  # bytes that are not UTF-8 still give the version's date (D-071)
+            data = json.loads(proc.stdout.decode("utf-8", errors="replace"))
             day = budget.utc_day(data.get("date"))
+            reviews[review_key(data)] = day
         except (ValueError, RecursionError, AttributeError):
             continue
-        reviews[(str(data.get("reviewed_commit", "")), str(data.get("date")))] = day
     return reviews
 
 
-def reviews_on(day: str, head: str, current: tuple[str, str] | None) -> int:
+def reviews_on(day: str, head: str, current: str | None) -> int:
     """How many reviews are dated ``day``: those committed up to ``head``, and ``current``."""
     reviews = banked_reviews(head)
     if current is not None:
@@ -235,7 +252,7 @@ def validate(data: Any) -> tuple[str, list[str]]:
                 ]
                 if stray:
                     problems.append(f"code changed since review: {', '.join(stray[:5])}")
-        problems.extend(logged_run_problems(reviewed, data.get("date"), head))
+        problems.extend(logged_run_problems(reviewed, data, head))
     log_text = REVIEW_LOG.read_text() if REVIEW_LOG.exists() else ""
     non_blocking = data.get("non_blocking", [])
     if not isinstance(non_blocking, list):
@@ -253,28 +270,31 @@ def validate(data: Any) -> tuple[str, list[str]]:
     return f"REVIEW: {verdict}", []
 
 
-def logged_run_problems(reviewed: str, date: object, head: str) -> list[str]:
+def logged_run_problems(reviewed: str, data: dict[str, Any], head: str) -> list[str]:
     """Problems unless the review's UTC day has a logged run in the reviewed commit for it.
 
     The reviewed commit's ledgers must log a review run on that day, and the reviews dated that
-    day, the committed ones up to ``head`` and this one, must not outnumber those runs, so one
-    logged run covers one review (D-069, D-070).
+    day, the committed ones up to ``head`` and this one, must outnumber neither those runs nor
+    the daily cap, so one logged run covers one review (D-069, D-070, D-071).
     """
+    date = data.get("date")
     try:
         day = _budget().utc_day(date)
     except ValueError:
         return [f"review date {date!r} is not a readable timestamp"]
     try:
         runs = review_runs(ledgers_at(reviewed)).get(day, 0)
-        used = reviews_on(day, head, (reviewed, str(date)))
-    except (RuntimeError, ValueError) as exc:
-        return [f"cannot read the reviewed commit's usage ledger or the banked reviews: {exc}"]
+        used = reviews_on(day, head, review_key(data))
+        cap = review_cap(env=False)
+    except (RuntimeError, ValueError, OSError, KeyError) as exc:
+        return [f"cannot read the usage ledger, the banked reviews, or the review cap: {exc}"]
     if not runs:
         return [f"the reviewed commit logs no review run on {day} (D-069)"]
-    if used > runs:
+    allowed = min(runs, cap)
+    if used > allowed:
         return [
-            f"{used} reviews are dated {day}, more than the {runs} review runs the reviewed "
-            "commit logs that day (D-070)"
+            f"{used} reviews are dated {day}, more than the {allowed} review runs the reviewed "
+            f"commit logs that day within the daily cap of {cap} (D-070, D-071)"
         ]
     return []
 
@@ -295,11 +315,15 @@ def _budget() -> Any:
     return module
 
 
-def review_cap() -> int:
-    """budget.toml's ``claude_review_runs_per_day`` times the effective cap_share, rounded down."""
+def review_cap(env: bool = True) -> int:
+    """budget.toml's ``claude_review_runs_per_day`` times the effective cap_share, rounded down.
+
+    ``env=False`` leaves out the CAP_SHARE environment variable, which lowers the caps for one
+    session's runs and does not change how many reviews a past day may have (D-071).
+    """
     budget = _budget()
     caps = budget.load_caps(REPO / "budget.toml")
-    share = budget.cap_share(caps, os.environ.get("CAP_SHARE"))
+    share = budget.cap_share(caps, os.environ.get("CAP_SHARE") if env else None)
     return int(budget.effective_caps(caps, share)["claude_review_runs_per_day"])
 
 
@@ -359,13 +383,11 @@ def ledgers_match_head() -> bool:
     return True
 
 
-def worktree_review() -> tuple[tuple[str, str], str] | None:
-    """The working tree's latest.json as ((reviewed commit, date), UTC day), if it has a date."""
+def worktree_review() -> tuple[str, str] | None:
+    """The working tree's latest.json as (its ``review_key``, its UTC day), if it has a date."""
     try:
         data = json.loads((REPO / LATEST_PATH).read_text())
-        return (str(data.get("reviewed_commit", "")), str(data.get("date"))), _budget().utc_day(
-            data.get("date")
-        )
+        return review_key(data), _budget().utc_day(data.get("date"))
     except (OSError, ValueError, RecursionError, AttributeError):
         return None
 

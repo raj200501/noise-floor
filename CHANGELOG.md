@@ -87,9 +87,15 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
   `method='X'` keeps a width floor, `method='X'` becomes `--method X`; `gate` shows
   `--missing`; and `plan` shows its options in place of the keywords of `allocate`. `decompose`
   warns that statsmodels' variational-Bayes intervals are approximate and have no coverage
-  check, and suggests R with lme4 or `--no-intervals`. Under `--policy exclude`, `rank` counts
-  the tasks on which the policy left out every run beside its dropped tasks, and its error for
-  too few tasks asks for tasks on which every model has a scored run (D-070).
+  check, and suggests R with lme4 or `--no-intervals`. Under `--policy exclude`, `rank`'s
+  summary line counts the tasks on which the policy left out every run beside its dropped tasks
+  (the `--json` field `dropped_tasks` still leaves them out), and its error for too few tasks
+  asks for tasks on which every model has a scored run (D-070).
+- Readers and command line: a header separated by tabs or semicolons gets a hint that names the
+  fix (`read_results` reads a `.tsv` file as tab-separated), and the error for a compressed
+  Inspect log gives the conversion Inspect accepts, `inspect log convert <log> --to json
+  --output-dir <dir>`; on the command line, every option's help gives its default, and a command
+  run without an input names the missing input once (D-071).
 - Package metadata: project URLs, keywords, and classifiers; the deprecated license classifier
   is dropped (the license is the SPDX expression MIT); the package page is docs/evalstats.md,
   which describes the library alone, instead of the research project's README.

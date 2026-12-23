@@ -283,7 +283,8 @@ def full_commit_id(cwd: Path, ref: str) -> bool:
 
 def outside_code(text: str) -> str:
     """``text`` without HTML comments and fenced code blocks, which render no list item."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    # A comment becomes filler on its own lines, so text after it does not start a line (D-071).
+    text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", "x", m.group()), text, flags=re.S)
     kept, fence = [], ""
     for line in text.splitlines():
         m = LOG_FENCE.match(line)
@@ -308,30 +309,47 @@ def id_listed(issue_id: str, text: str) -> bool:
     return bool(issue_id) and re.search(pattern, outside_code(text), flags=re.M) is not None
 
 
-def banked_review_days(cwd: Path) -> dict[tuple[str, str], str]:
-    """The reviews committed in HEAD's history: (reviewed commit, date) to the date's UTC day.
+def review_key(data: dict[str, Any]) -> str:
+    """A review's identity in the count: its whole content, as in tools/review.py (D-071)."""
+    return json.dumps(data, sort_keys=True)
+
+
+def banked_review_days(cwd: Path) -> dict[str, str]:
+    """The reviews committed in HEAD's history: each review's key to its date's UTC day.
 
     Each version of artifacts/review/latest.json is a review, and one committed twice counts
-    once; a version without a readable date is skipped (D-070).
+    once, two different reviews twice (D-071); a version without a readable date is skipped
+    (D-070).
     """
-    reviews: dict[tuple[str, str], str] = {}
+    reviews: dict[str, str] = {}
     for rev in git(cwd, "rev-list", "--full-history", "HEAD", "--", REVIEW_LATEST).split():
         proc = subprocess.run(
-            ["git", "show", f"{rev}:{REVIEW_LATEST}"],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            check=False,
+            ["git", "show", f"{rev}:{REVIEW_LATEST}"], cwd=cwd, capture_output=True, check=False
         )
         if proc.returncode != 0:
             continue
-        try:
-            data = json.loads(proc.stdout)
+        try:  # bytes that are not UTF-8 still give the version's date (D-071)
+            data = json.loads(proc.stdout.decode("utf-8", errors="replace"))
             day = utc_day(str(data.get("date")))
+            reviews[review_key(data)] = day
         except (ValueError, RecursionError, AttributeError):
             continue
-        reviews[(str(data.get("reviewed_commit", "")), str(data.get("date")))] = day
     return reviews
+
+
+def review_cap(cwd: Path) -> int:
+    """budget.toml's daily review cap times its cap_share, rounded down, as `make budget` reads it.
+
+    The CAP_SHARE environment variable, which lowers the caps for one session's runs, does not
+    change how many reviews a past day may have, so it is left out (D-071).
+    """
+    try:
+        with (cwd / "budget.toml").open("rb") as fh:
+            caps = tomllib.load(fh)
+        share = max(0.0, min(1.0, float(caps.get("cap_share", 1.0))))
+        return math.floor(caps["claude_review_runs_per_day"] * share)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise GateError(f"cannot read the daily review cap in budget.toml: {exc}") from None
 
 
 def review_run_days(cwd: Path, commit: str) -> dict[str, int]:
@@ -1097,7 +1115,7 @@ def make_ci_problems(database: str) -> tuple[list[str], list[str]]:
     (D-069). The problems are the settings that let a failing check pass, or that could forge
     the printed database this function reads: an error-ignoring, dry-run, or touch flag in
     MAKEFLAGS, or a MAKEFLAGS override; ``.IGNORE`` or ``.ONESHELL``; SHELL, .SHELLFLAGS,
-    .RECIPEPREFIX, or UV_PYTHON set in the Makefile at any scope; a ``define`` block, a
+    .RECIPEPREFIX, or UV_PYTHON set in the Makefile at any scope; a multi-line ``define`` value, a
     target-specific, or a pattern-specific variable; a check that is not a phony target with a
     recipe of its own; and a recipe line of ``ci`` or a check that ignores its errors. This
     catches common slips, not every way a Makefile can hide a failure (``|| true``, a
@@ -1176,8 +1194,8 @@ def g3(ctx: Ctx) -> str:
     digest = sha256_file(ci)
     need(
         digest == CI_WORKFLOW_SHA256,
-        f"ci.yml (sha256 {digest[:12]}) is not the reviewed file G3 pins; a new workflow needs "
-        "a new CI_WORKFLOW_SHA256 in tools/ship_check.py (D-069)",
+        f"ci.yml (sha256 {digest[:12]}) is not the file G3 pins; a new workflow needs "
+        "a new CI_WORKFLOW_SHA256 in tools/ship_check.py and a review that reads it (D-069)",
     )
     names = {path.name for path in ctx.clone.iterdir()}  # exact names, on any file system
     for name in ("GNUmakefile", "makefile"):
@@ -1191,8 +1209,8 @@ def g3(ctx: Ctx) -> str:
     digest = sha256_file(makefile)
     need(
         digest == MAKEFILE_SHA256,
-        f"Makefile (sha256 {digest[:12]}) is not the reviewed file G3 pins; a new Makefile needs "
-        "a new MAKEFILE_SHA256 in tools/ship_check.py (D-070)",
+        f"Makefile (sha256 {digest[:12]}) is not the file G3 pins; a new Makefile needs "
+        "a new MAKEFILE_SHA256 in tools/ship_check.py and a review that reads it (D-070)",
     )
     if ctx.fast:
         keys = ("make-test", "ruff-check", "ruff-format", "mypy", "make-demo")
@@ -2335,16 +2353,19 @@ def g12(ctx: Ctx) -> str:
         raise GateError(f"latest review date {data.get('date')!r} is not a timestamp") from None
     runs = review_run_days(ctx.clone, reviewed).get(day, 0)
     need(runs > 0, f"the reviewed commit logs no review run on {day} (D-069)")
-    # One logged run covers one review: the reviews dated that day may not outnumber its runs,
-    # and a shallow clone would hide reviews committed before its cut (D-070).
+    # One logged run covers one review: the reviews dated that day may outnumber neither its
+    # runs nor the daily cap, and a shallow clone would hide reviews committed before its cut
+    # (D-070, D-071).
     need_full_history(ctx)
     reviews = banked_review_days(ctx.clone)
-    reviews[(reviewed, str(data.get("date")))] = day
+    reviews[review_key(data)] = day
     used = sum(1 for d in reviews.values() if d == day)
+    cap = review_cap(ctx.clone)
+    allowed = min(runs, cap)
     need(
-        used <= runs,
-        f"{used} reviews are dated {day}, more than the {runs} review runs the reviewed commit "
-        "logs that day (D-070)",
+        used <= allowed,
+        f"{used} reviews are dated {day}, more than the {allowed} review runs the reviewed commit "
+        f"logs that day within the daily cap of {cap} (D-070, D-071)",
     )
     log = rel(ctx, "docs/REVIEW_LOG.md")
     need(log.exists(), "missing docs/REVIEW_LOG.md")

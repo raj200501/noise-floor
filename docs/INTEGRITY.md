@@ -155,7 +155,7 @@ network and calls no model.
   It does not rerun the E0 coverage simulations or the E1 study; ship-check's G5 to G7 check
   their banked rows instead.
 - `make crosscheck` reruns the E0 cross-checks, which compare evalstats with reference
-  implementations (statsmodels, and lme4 called from R), and compares them with
+  implementations (statsmodels, SciPy, and lme4 called from R), and compares them with
   `artifacts/e0/crosscheck.json`, writing nothing. If statsmodels, R, or rpy2 with lme4 is
   missing, it prints `E0-CROSSCHECK: SKIPPED` and exits 0, and verify's last line names the
   skip instead of a bare `VERIFY: PASS`.

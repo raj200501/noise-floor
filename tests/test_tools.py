@@ -723,10 +723,15 @@ def test_g12_matches_whole_review_ids() -> None:
         "# Review log\n\n~~~text\n- N99: not an entry\n~~~\n",
         "# Review log\n\n<!--\n- N99: hidden, not rendered\n-->\n",
         "# Review log\n\nThe format is:\n\n    - N99: shown as code\n",
+        # D-071: text after a comment on its line is part of an HTML block, not a list item.
+        "# Review log\n\n<!-- note -->- N99: after a comment\n",
+        "# Review log\n\n<!--\nhidden\n-->- N99: after a comment\n",
     )
     for text in hidden:  # D-069: what renders no list item is not an entry
         assert not ship_check.id_listed("N99", text) and not review.id_listed("N99", text), text
     assert ship_check.id_listed("N99", "+ N99: a list item\n")
+    for text in ("- N99: an item <!-- note -->\n", "<!-- note -->\n- N99: after a comment line\n"):
+        assert ship_check.id_listed("N99", text) and review.id_listed("N99", text), text
     assert review.id_listed("N99", "```\ncode\n```\n\n- N99: after the block\n")
     ids = ("B7", "N12", "REPRO-4", "SEC-11", "STATS-2", "HYG-17", "NEXT-1")
     not_ids = ("G13", "E1", "TB2", "D-068", "P3", "N", "N12a", "n12", "REPRO4", "X-1")
@@ -1291,8 +1296,8 @@ def test_g3_passes_the_real_makefile_and_pins_both_reviewed_files(tmp_path: Path
         ship_check.g3(ctx)
     ci.write_text(CI_YML.replace("timeout-minutes: 10", "timeout-minutes: 11"))
     assert ship_check.ci_workflow_problems(ci.read_text()) == []  # the reader passes it...
-    with pytest.raises(ship_check.GateError, match="is not the reviewed file G3 pins"):
-        ship_check.g3(ctx)  # ...but only the reviewed file passes the pin
+    with pytest.raises(ship_check.GateError, match="is not the file G3 pins"):
+        ship_check.g3(ctx)  # ...but only the pinned file passes the pin
     # D-070: make reads a GNUmakefile first, and a Makefile that hides a failure where the
     # database cannot show it passes the reading but not the pin.
     ci.write_text(CI_YML)
@@ -1332,10 +1337,22 @@ def test_g13_counts_the_words_a_reader_sees() -> None:
 def test_the_api_reference_is_what_apidoc_generates() -> None:
     """N44: docs/api/evalstats.md is generated, so a stale copy fails here (run `make apidoc`)."""
     apidoc = load("apidoc")
-    assert (TOOLS.parent / "docs" / "api" / "evalstats.md").read_text() == apidoc.render()
+    text = apidoc.render()
+    assert (TOOLS.parent / "docs" / "api" / "evalstats.md").read_text() == text
+    # The validating constructors are classmethods, and the readers' entries cite their modules.
+    assert "- classmethod `from_frame(" in text and "- classmethod `from_records(" in text
+    for reader in ("harbor", "inspect", "swebench"):
+        assert f"### Module `evalstats.adapters.{reader}`" in text
 
 
 REVIEW_DATE = "2026-12-24T15:00:00Z"
+
+
+def _review_repo(root: Path) -> Callable[..., str]:
+    """A scratch repository with this repository's budget.toml, whose daily review cap the
+    review count reads (D-071)."""
+    shutil.copy(TOOLS.parent / "budget.toml", root / "budget.toml")
+    return _scratch_repo(root)
 
 
 def _log_review_run(root: Path, ts: str, kind: str = "review_run") -> None:
@@ -1403,7 +1420,7 @@ def test_a_review_run_is_logged_or_refused_by_the_days_cap(
 
 def test_a_review_must_name_a_full_commit_id(tmp_path: Path) -> None:
     """B8: HEAD is its own ancestor and its diff with HEAD is empty, so it would cover any code."""
-    git = _scratch_repo(tmp_path)
+    git = _review_repo(tmp_path)
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "gate.py").write_text("x = 1\n")
     _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
@@ -1437,7 +1454,7 @@ def test_a_review_must_name_a_full_commit_id(tmp_path: Path) -> None:
 
 def test_a_review_item_without_an_id_is_not_listed_as_the_word_none(tmp_path: Path) -> None:
     """N42: str(None) is "None", which a review log can contain as an ordinary word."""
-    git = _scratch_repo(tmp_path)
+    git = _review_repo(tmp_path)
     (tmp_path / "docs").mkdir()
     log = tmp_path / "docs" / "REVIEW_LOG.md"
     log.write_text("# Review log\n\nNone found anything broken.\n\n- N1: listed.\n")
@@ -1466,7 +1483,7 @@ def test_a_review_item_without_an_id_is_not_listed_as_the_word_none(tmp_path: Pa
 
 def test_a_review_needs_a_logged_run_in_the_reviewed_commit(tmp_path: Path) -> None:
     """D-069: a review is current only if the commit it names logs a run on the review's day."""
-    git = _scratch_repo(tmp_path)
+    git = _review_repo(tmp_path)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
     _log_review_run(tmp_path, "2026-12-23T23:00:00+00:00")  # the day before
@@ -1559,7 +1576,7 @@ def test_the_reviewer_checks_that_head_logs_an_unused_run_today(
 def test_one_logged_run_covers_one_review(tmp_path: Path) -> None:
     """D-069: a second review on a day with one logged run is not current, though its commit
     logs a run, because the first review used that run."""
-    git = _scratch_repo(tmp_path)
+    git = _review_repo(tmp_path)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
     (tmp_path / "src").mkdir()
@@ -1598,6 +1615,89 @@ def test_one_logged_run_covers_one_review(tmp_path: Path) -> None:
     latest.write_text(json.dumps(third))
     git("commit", "-q", "-am", "bank the next review")
     assert review.validate(third) == ("REVIEW: SHIP", [])
+
+
+def test_a_review_version_that_is_not_utf8_still_counts_on_its_date(tmp_path: Path) -> None:
+    """D-071: bytes that are not UTF-8 neither stop the count nor hide the version from it."""
+    git = _scratch_repo(tmp_path)
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    latest.write_bytes(b'{"reviewed_commit": "x", "date": "2026-12-20T00:00:00Z", "by": "caf\xe9"}')
+    git("add", "-A")
+    git("commit", "-q", "-m", "bank a review that is not UTF-8")
+    review = load("review")
+    review.REPO = tmp_path
+    assert list(review.banked_reviews("HEAD").values()) == ["2026-12-20"]
+    assert list(ship_check.banked_review_days(tmp_path).values()) == ["2026-12-20"]
+
+
+def test_a_day_over_the_cap_admits_no_more_reviews_than_the_cap(tmp_path: Path) -> None:
+    """D-071: on a day that logs more review runs than the daily cap, the reviews dated that day
+    count against the cap, so a review from a run beyond it is not current."""
+    git = _review_repo(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    _log_review_run(tmp_path, "2026-12-24T11:00:00+00:00")  # over the cap of one
+    git("add", "-A")
+    git("commit", "-q", "-m", "log two runs")
+    reviewed = git("rev-parse", "HEAD")
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": []}
+    first = ship | {"reviewed_commit": reviewed, "date": "2026-12-24T09:05:00Z"}
+    latest.write_text(json.dumps(first))
+    git("add", "-A")
+    git("commit", "-q", "-m", "bank the first review")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    assert review.validate(first) == ("REVIEW: SHIP", [])
+    second = ship | {"reviewed_commit": reviewed, "date": "2026-12-24T19:00:00Z"}
+    latest.write_text(json.dumps(second))
+    git("commit", "-q", "-am", "bank a second review dated that day")
+    problem = "2 reviews are dated 2026-12-24, more than the 1 review runs"
+    verdict, problems = review.validate(second)
+    assert verdict == "REVIEW: STALE" and any(problem in p for p in problems), problems
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    with pytest.raises(ship_check.GateError, match=problem):
+        ship_check.g12(ctx)
+
+
+def test_two_different_reviews_of_one_commit_and_date_count_twice(tmp_path: Path) -> None:
+    """D-071: reviews are counted by content, so a second review that shares the first one's
+    reviewed commit and date still counts, and one review committed twice counts once."""
+    git = _review_repo(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    git("add", "-A")
+    git("commit", "-q", "-m", "log the run")
+    same = {"reviewed_commit": git("rev-parse", "HEAD"), "date": "2026-12-24"}
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    issue = {"id": "B1", "title": "t", "where": "w", "evidence": "e"}
+    latest.write_text(
+        json.dumps({"verdict": "BLOCK", "blocking": [issue], "non_blocking": []} | same)
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "bank the BLOCK review")
+    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": []} | same
+    latest.write_text(json.dumps(ship))
+    git("commit", "-q", "-am", "bank a second review with the same commit and date")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    problem = "2 reviews are dated 2026-12-24, more than the 1 review runs"
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    for again in (False, True):
+        if again:  # the same review committed again, reformatted, still counts once
+            latest.write_text(json.dumps(ship, indent=2))
+            git("commit", "-q", "-am", "commit the same review again")
+        verdict, problems = review.validate(ship)
+        assert verdict == "REVIEW: STALE" and any(problem in p for p in problems), problems
+        with pytest.raises(ship_check.GateError, match=problem):
+            ship_check.g12(ctx)
 
 
 def test_two_review_runs_at_once_cannot_both_pass_a_cap_of_one(
@@ -1706,7 +1806,7 @@ def test_review_validate_ends_with_a_verdict_for_extreme_input(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """D-069: an out-of-range date, a lone surrogate, or deep nesting ends in STALE, not a crash."""
-    git = _scratch_repo(tmp_path)
+    git = _review_repo(tmp_path)
     _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
     git("add", "-A")
     git("commit", "-q", "-m", "log the run")

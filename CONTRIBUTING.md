@@ -43,7 +43,7 @@ on a fresh clone of your last commit, which is what CI does (DECISIONS.md D-015)
 
 Two more checks go beyond the code. `make verify` runs every offline
 integrity check an outsider can run (the recomputation of the leaderboard results from the
-pinned snapshots, the cross-checks of evalstats against statsmodels and R's lme4, the claim and
+pinned snapshots, the cross-checks of evalstats against statsmodels, SciPy, and R's lme4, the claim and
 freshness checks, the citation and preregistration checks, and the secrets scan) and ends with
 `VERIFY: PASS` or the names of the steps that failed; docs/INTEGRITY.md describes each.
 `make ship-check` runs the ship gates on a fresh clone; gates that depend on unfinished studies

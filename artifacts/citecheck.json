@@ -1020,6 +1020,36 @@
         "based_on": "arXiv abstract page",
         "unconfirmed": []
       }
+    },
+    {
+      "key": "arawjo-evalstats-2026",
+      "url": "https://arxiv.org/abs/2609.35815",
+      "final_url": "https://arxiv.org/abs/2609.35815",
+      "http_status": 200,
+      "title": "How to Run Statistics over LLM Judges and Trust the Results: Calibrated Inference for Small-Sample AI Evaluation with evalstats",
+      "authors": [
+        "Arawjo, Ian"
+      ],
+      "year": 2026,
+      "retrieved": "2026-12-23",
+      "content_sha256": "cdaf4efb5daeabdbfa0343470a3a9af54fe0a3515f545041a70abfb2dc61c478",
+      "verified": true,
+      "note": "Title, author, and year (citation_date 2026/09/20) from the citation_title, citation_author, and citation_date tags of the abs page; the id and title from the hint were right. The abstract says the paper packages its recommendations into evalstats, an open-source Python package at github.com/ianarawjo/evalstats. The PyPI JSON record for evalstats 0.3.4 (HTTP 200, listed in also_read) names author \"Ian Arawjo\", Homepage and Repository github.com/ianarawjo/evalstats, summary \"Statistically sane analysis methods for comparing AI model and prompt performance.\", files uploaded 2026-11-15; its description links https://arxiv.org/abs/2609.35815 as the paper and its Citation section asks users to cite a BibTeX entry titled as above. The record has no license field and no author_email. The pypi.org/project HTML page was not fetched.",
+      "also_read": [
+        {
+          "url": "https://pypi.org/pypi/evalstats/0.3.4/json",
+          "http_status": 200,
+          "content_sha256": "b311ce4bfe8f05e888f510ea2370044c0d85c6a92c76d912adc6594c4e30d625"
+        }
+      ],
+      "summary": {
+        "text": "The paper presents guidance and tooling for statistical analysis of LLM judge scores and small-sample AI evaluations, and packages its recommended methods (calibrated confidence intervals, hypothesis tests, and judge-bias corrections via prediction-powered inference) in the open-source Python package evalstats. Its abstract reports Monte Carlo simulations on samples of fewer than 100 items and warns against bootstrap confidence intervals for them.",
+        "based_on": "arXiv abstract page (citation_* tags and abstract) and the PyPI JSON record for evalstats 0.3.4",
+        "unconfirmed": [
+          "The simulation results and the claim that raw LLM judge scores inflate false positives, which are stated in the abstract only; I did not open the PDF.",
+          "That the 0.3.4 package implements every method the paper describes."
+        ]
+      }
     }
   ],
   "dropped": [
@@ -1120,6 +1150,13 @@
         "yao-tau-bench-2024"
       ],
       "how": "one citation-checker agent; each page fetched with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)'; arXiv metadata from citation_* tags, ACL Anthology pages from the page title and author list; Arena and Codex PDFs also searched for the passages named in the notes. Candidate ids and titles came from memory and were corrected where they differed (Madaan et al. id found by an arXiv API title query). Same-day corrections after an adversarial check, made by rereading the banked page bodies (the hashes recorded above): the dror-hitchhikers-guide-2018 title now keeps the page's typographic apostrophe; the card-little-power-2020 and dror-hitchhikers-guide-2018 notes record the DOI each page lists; the chen-codex-2021 summary credits the pass@k metric to Kulal et al. (2019), as its Section 2.1 does, and the unbiased estimator to the paper; the chiang-chatbot-arena-2024 summary adds the approximate ranking of its Section 5."
+    },
+    {
+      "date": "2026-12-23",
+      "references": [
+        "arawjo-evalstats-2026"
+      ],
+      "how": "one citation-checker agent; the arXiv abstract page and the PyPI JSON record fetched once each with curl and the generic User-Agent 'noise-floor/0.1 (statistical reanalysis; no login)', reading the citation_* tags, the abstract, and the record's name, author, homepage, upload dates, and description."
     }
   ]
 }

@@ -213,6 +213,19 @@ def test_missing_columns_list_the_file_columns_and_the_flags(tmp_path: Path) -> 
     assert len(read_results(norun, run=None)) == 1
 
 
+def test_a_header_with_another_separator_names_the_fix(tmp_path: Path) -> None:
+    tabs = "model\ttask\trun\toutcome\na\tt1\t0\t1\n"
+    with pytest.raises(
+        SchemaError,
+        match=r"separated by tabs: give the file a \.tsv name and read it with read_results",
+    ) as err:
+        read_results(write(tmp_path / "runs.csv", tabs))
+    assert "--model-col" not in str(err.value)  # renaming columns would not help
+    assert len(read_results(write(tmp_path / "runs.tsv", tabs))) == 1
+    with pytest.raises(SchemaError, match=r"separated by semicolons: save the file with commas"):
+        read_results(write(tmp_path / "semi.csv", "model;task;run;outcome\na;t1;0;1\n"))
+
+
 def test_directories_and_other_types_say_what_to_use(tmp_path: Path) -> None:
     with pytest.raises(SchemaError, match=r"is a directory; pass --from inspect .* --from harbor"):
         read_results(tmp_path)
@@ -373,8 +386,11 @@ def test_zstd_logs_name_both_fixes_when_zstandard_is_missing() -> None:
     with pytest.raises(SchemaError) as err:
         read_inspect(INSPECT / "eval-zstd")
     message = str(err.value)
-    assert "pip install zstandard" in message and "inspect log convert --to json" in message
+    assert (
+        "pip install zstandard" in message
+        and "inspect log convert <log> --to json --output-dir <dir>" in message
+    )
     assert len(read_inspect(INSPECT / "eval-deflate")) > 0  # deflate members need no package
     doc = " ".join((read_inspect.__doc__ or "").split())
     assert "on Python 3.11 to 3.13, also run ``pip install zstandard``" in doc
-    assert "``inspect log convert --to json``" in doc
+    assert "``inspect log convert <log> --to json --output-dir <dir>``" in doc

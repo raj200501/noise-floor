@@ -379,10 +379,12 @@ New, non-blocking:
   day had two reviewer runs against a cap of one. Recorded: both runs are in
   artifacts/usage/ledger.jsonl, so `make budget` reports the day as exceeded and G14 fails. The
   main session now logs each review run before it starts the reviewer, with `tools/review.py
-  --log-run`, which refuses once the day's run is used, and commits the line; the reviewer's first
+  --log-run`, which refuses once the day's run is logged (this entry first said "used"), and
+  commits the line; the reviewer's first
   step checks that HEAD logs a run that day that no review dated that day has used, and G12
   requires the reviewed commit to log a run on the review's day and counts the reviews dated that
-  day against those runs (784b4b1, D-068, D-069, D-070). How to treat the overrun is under Needs
+  day against those runs (784b4b1, dc0effa, 07aa96b; D-068, D-069, D-070). How to treat the
+  overrun is under Needs
   Raj.
 - N47: G13 counted the claim-marker comments as REPORT words. Fixed (784b4b1): G13 counts words
   outside code blocks and HTML comments.
@@ -450,7 +452,8 @@ reported number. Confirmed and fixed:
   failed a wrapped recipe line and a translated locale. Fixed: G3 pins the Makefile by SHA-256,
   refuses a GNUmakefile or makefile, and its hardened reading of make's database stays as a
   second check; the gates' make runs drop inherited make flags. A Makefile hardened another way
-  (bash with `-eu -o pipefail`, a `-` cleanup line in a check) fails G3, a recorded trade-off.
+  (bash with `-eu -o pipefail`) or with a harmless `-` cleanup line in a check fails G3, a
+  recorded trade-off (this entry first called the `-` line a hardening; D-071).
 - Records: D-069 said a run that skips the logging steps is caught afterwards, STATUS.md said the
   reviewer refuses a used run, and GATES.md called the pinned ci.yml "the file a review read";
   GATES.md and D-069 said nothing lets a failing check pass; the workflow reader's docstring said
@@ -462,9 +465,52 @@ reported number. Confirmed and fixed:
   synthetic label. Each is corrected, with CORRECTIONS.md entries for the public documents and
   messages.
 
-Refuted: that G3 refusing a Makefile that makes failures stricter (bash with `-eu -o pipefail`,
-a `-` cleanup line in a check) is a defect. GATES.md states those refusals; D-070 records them as
+Refuted: that G3 refusing a Makefile that hides no failure (bash with `-eu -o pipefail`, or a
+harmless `-` cleanup line in a check) is a defect (this line first said a Makefile that makes
+failures stricter; D-071). GATES.md states those refusals; D-070 records them as
 a trade-off.
 
 Changes under `src/` in this round: `evalstats/cli.py` (rank's messages) and `evalstats/gate.py`
 (its docstring); the analysis-code pin stays b6b0e09229761233, and `uv.lock` is unchanged.
+
+## 2026-12-23: final first-visit audit of f286b22 (read-only; not a G12 review; D-071)
+
+Four finders read main at f286b22 as a first visitor would (the claims and links, the first
+impression, a trial from a fresh install, and the records after D-070), and a verifier tried to
+refute each finding. None of the findings changes a banked result or a reported number.
+Confirmed and fixed:
+
+- Claims: the README named G5 to G8 as the failing gates but not G12 (the latest review returned
+  BLOCK) or G14 (a reviewer run over the daily cap, D-068); said every plan was committed before
+  its data existed, though the leaderboards' data were public before prereg/0001, which discloses
+  a scouting pass; said the usage caps are enforced in code; and listed paired comparisons by
+  default as an addition, though the other library named evalstats on PyPI (Arawjo, now under
+  Related work) also pairs them by default. Three documents left SciPy out of the cross-checks'
+  references, docs/README.md said the badges load no outside service (GitHub serves the CI
+  badge), and STATUS.md's test count predated D-070.
+- First impression: Key results came after the usage guide; E1's row called the Claude slice
+  pending; E2, E3, and decision ids were not glossed; E3's counts did not say that they come
+  before sampling error; STATUS.md had no key to its ids; and the latest commit subject led with
+  a decision id.
+- Trial: the Inspect conversion command in the README, the report, and the error messages is one
+  Inspect refuses; `make demo` from the Quickstart's venv needs uv and can replace that venv; the
+  API reference left out `EvalResults.from_frame` and the readers' module docstrings; example 04
+  ended in a traceback without a GLMM backend; on Python 3.11 and 3.12 a command run without an
+  input named it twice; options had no help text; and a header separated by tabs or semicolons
+  got the hint to rename columns.
+- Records: G12 never compared a day's reviews with the cap, so on 2026-12-23 (two logged runs,
+  one banked review) a third, unlogged run's review would pass, and it keyed reviews by commit
+  and date, so two reviews sharing both counted once. Fixed: reviews are counted by content,
+  against the day's logged runs and the cap, with tests; D-069 item 2 and tools/review.py say
+  what still escapes. Text after an HTML comment counted as a list item, and a committed review
+  that is not UTF-8 stopped the count for good; both are fixed with tests. G3's messages called
+  the pinned files "the reviewed file", "used" meant "logged" in three records, four records
+  cited D-069 alone, a `-` cleanup line was called a hardening, a docstring said any `define`
+  is refused, and the CHANGELOG said `rank`'s JSON counts the emptied tasks; each is corrected.
+
+Refuted: that CITATION.cff's release date must change now (CLAIMS-6); Raj's tag sets it (Needs
+Raj item 6).
+
+Changes under `src/` in this round: `evalstats/cli.py`, `evalstats/readers.py`, and
+`evalstats/adapters/inspect.py`; the analysis-code pin stays b6b0e09229761233, and `uv.lock` is
+unchanged.
