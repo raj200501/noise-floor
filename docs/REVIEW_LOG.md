@@ -380,8 +380,10 @@ New, non-blocking:
   artifacts/usage/ledger.jsonl, so `make budget` reports the day as exceeded and G14 fails. The
   main session now logs each review run before it starts the reviewer, with `tools/review.py
   --log-run`, which refuses once the day's run is used, and commits the line; the reviewer's first
-  step checks that HEAD logs it, and G12 requires the reviewed commit to log a run on the review's
-  day (784b4b1, D-068, D-069). How to treat the overrun is under Needs Raj.
+  step checks that HEAD logs a run that day that no review dated that day has used, and G12
+  requires the reviewed commit to log a run on the review's day and counts the reviews dated that
+  day against those runs (784b4b1, D-068, D-069, D-070). How to treat the overrun is under Needs
+  Raj.
 - N47: G13 counted the claim-marker comments as REPORT words. Fixed (784b4b1): G13 counts words
   outside code blocks and HTML comments.
 - N48: CHANGELOG.md did not state D-065's missing-run rule or the synthetic labels. Fixed
@@ -417,10 +419,48 @@ None of the findings changes a banked result or a reported number. Confirmed and
   day's review runs were logged as they ran; B9's mechanism was misstated; docs/REPORT.md's
   Method sentence on `cluster_t` still said "attempted"; the margin advice, the CHANGELOG's
   synthetic-label line, and `evalstats rank`'s dropped-task message were imprecise. Each is
-  fixed, with CORRECTIONS.md entries.
+  fixed; the five changes to public documents and messages have CORRECTIONS.md entries (D-069
+  item 6), and the records are corrected in place. (This bullet first said every item had an
+  entry; D-070.)
 
 Refuted: that TB2's "scored run" wording is wrong (on TB2 every trial is scored, one without a
 reward as a failure), and that per-ref cancellation in ci.yml breaks G3's property.
 
 Changes under `src/` in this round: `evalstats/cli.py` (the rank message) only; the analysis-code
 pin stays b6b0e09229761233, and `uv.lock` is unchanged.
+
+## 2026-12-23: second check of the fixes for the 87ced15 review (not a G12 review; D-070)
+
+Three finders tried to break the fixes in dc0effa (the review cap and G12, G3, and the records),
+and a verifier tried to refute each finding. None of the findings changes a banked result or a
+reported number. Confirmed and fixed:
+
+- The review cap: one logged run covered any number of reviews on its day, since `--check-run`
+  and G12 asked only whether the day had a logged run. Fixed: they count the reviews dated on a
+  day against the runs logged that day, so one run covers one review, and every review is
+  committed before the next run. `--validate` could still crash (an out-of-range date, a lone
+  surrogate, deeply nested JSON); `--check-run` missed a staged, assume-unchanged, or excluded
+  ledger change; the `--log-run` lock coordinates one working tree, not every worktree or clone;
+  and an id in a code block or an HTML comment counted as a log entry. Each is fixed with a test,
+  and the lock's scope is stated.
+- G3: make's database, read as text, still passed Makefiles that let a failing check pass
+  (`|| true`, a check's sub-target, a renamed or non-phony check, a condition on a runner
+  variable, a GNUmakefile, `override MAKEFLAGS`, a `.SHELLFLAGS` define block, `.RECIPEPREFIX`,
+  a Makefile that sets uv's Python, and multi-line values that forge the printed database), and
+  failed a wrapped recipe line and a translated locale. Fixed: G3 pins the Makefile by SHA-256,
+  refuses a GNUmakefile or makefile, and its hardened reading of make's database stays as a
+  second check; the gates' make runs drop inherited make flags. A Makefile hardened another way
+  (bash with `-eu -o pipefail`, a `-` cleanup line in a check) fails G3, a recorded trade-off.
+- Records: D-069 said a run that skips the logging steps is caught afterwards, STATUS.md said the
+  reviewer refuses a used run, and GATES.md called the pinned ci.yml "the file a review read";
+  GATES.md and D-069 said nothing lets a failing check pass; the workflow reader's docstring said
+  unusual layouts fail closed; this log said every D-069 records item had a CORRECTIONS.md entry;
+  gate.py's docstring and the API reference still gave the pass rate at the normal-approximation
+  MDE as about `power`; `evalstats rank` under `--policy exclude` left tasks with every run
+  excluded out of its dropped count and said "attempted" in its error; CORRECTIONS.md had no
+  entries for 1b925a9's changes (N40, N41), and its D-069 entry misstated which rows set the
+  synthetic label. Each is corrected, with CORRECTIONS.md entries for the public documents and
+  messages.
+
+Changes under `src/` in this round: `evalstats/cli.py` (rank's messages) and `evalstats/gate.py`
+(its docstring); the analysis-code pin stays b6b0e09229761233, and `uv.lock` is unchanged.

@@ -11,14 +11,16 @@ subagent's review.
 `--validate` only validates and prints. The last stdout line is always one of
 ``REVIEW: SHIP``, ``REVIEW: BLOCK``, ``REVIEW: STALE`` or ``REVIEW: MISSING``.
 
-The review cap (D-007, D-068, D-069). Reviews by the subagent count against
+The review cap (D-007, D-068, D-069, D-070). Reviews by the subagent count against
 `claude_review_runs_per_day`, one a UTC day at cap_share 0.2. Before it starts the subagent, the
 main session runs `--log-run LABEL`, which appends a review run to the usage ledger or refuses
 (exit 1) once the day's cap is used, and commits that line; the subagent reviews that commit.
 The subagent's first step, `--check-run`, only reads: it stops the review unless HEAD logs a
-review run on the current UTC day and the ledger has no uncommitted change. A review is current
-only if its reviewed commit logs a review run on the review's UTC day. Nothing here can stop a
-run that skips these steps; the ledger records the runs that follow them.
+review run on the current UTC day that no review dated that day has used, and the ledgers on disk
+and in the index are the ones HEAD holds. Every review, BLOCK or SHIP, is committed before the
+next run. A review is current only if its reviewed commit logs a review run on the review's UTC
+day and the reviews dated that day do not outnumber those runs. Nothing here can stop a run that
+skips these steps: it is caught afterwards only if its review is committed and truthfully dated.
 
 latest.json schema::
 
@@ -55,6 +57,8 @@ LATEST = REPO / "artifacts" / "review" / "latest.json"
 REVIEW_LOG = REPO / "docs" / "REVIEW_LOG.md"
 ALLOWED_DRIFT = ("artifacts/review/", "STATUS.md", "docs/LOG.md")
 LEDGERS = ("artifacts/usage/ledger.jsonl", "artifacts/usage/ledger-claude.jsonl")
+LATEST_PATH = "artifacts/review/latest.json"
+FENCE = re.compile(r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
 SHA = re.compile(r"[0-9a-f]{40}")
 # Review issues are B<n> and N<n>; the audit round's findings carry these prefixes. Gate, study,
 # decision, and package names such as G13, E1, TB2, D-068, or P3 are not issue ids (D-069).
@@ -91,13 +95,32 @@ def commit_id(ref: str) -> bool:
     return code == 0 and out == ref
 
 
+def outside_code(text: str) -> str:
+    """``text`` without HTML comments and fenced code blocks, which render no list item."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    kept, fence = [], ""
+    for line in text.splitlines():
+        m = FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = "" if not m.group(2).strip() else fence
+            continue
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence = m.group(1)
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def id_listed(issue_id: str, text: str) -> bool:
     """True if a list item of ``text`` opens with ``issue_id`` as a whole id.
 
-    N1 is not listed by N10, and a mention elsewhere is not an entry (D-069).
+    N1 is not listed by N10, and a mention elsewhere, or a line in a code block or an HTML
+    comment (which renders no list item), is not an entry (D-069). An item is indented at most
+    three spaces; four make an indented code block.
     """
-    pattern = rf"^[ \t]*[-*][ \t]+\**{re.escape(issue_id)}(?![\w-])"
-    return bool(issue_id) and re.search(pattern, text, flags=re.M) is not None
+    pattern = rf"^[ ]{{0,3}}[-*+][ \t]+\**{re.escape(issue_id)}(?![\w-])"
+    return bool(issue_id) and re.search(pattern, outside_code(text), flags=re.M) is not None
 
 
 def review_runs(texts: list[str]) -> dict[str, int]:
@@ -129,6 +152,38 @@ def ledgers_at(commit: str) -> list[str]:
             raise RuntimeError(f"cannot read {path} at {commit[:12]}")
         texts.append(text)
     return texts
+
+
+def banked_reviews(commit: str) -> dict[tuple[str, str], str]:
+    """The reviews committed in ``commit``'s history: (reviewed commit, date) to the date's UTC day.
+
+    Each version of artifacts/review/latest.json is a review (the main session never edits the
+    file), and one committed twice counts once. A version without a readable date is skipped.
+    """
+    code, out = _git("rev-list", "--full-history", commit, "--", LATEST_PATH)
+    if code != 0:
+        raise RuntimeError(f"cannot list the reviews in the history of {commit[:12]}")
+    budget = _budget()
+    reviews: dict[tuple[str, str], str] = {}
+    for rev in out.split():
+        code, text = _git("show", f"{rev}:{LATEST_PATH}")
+        if code != 0:
+            continue  # this commit deleted the file
+        try:
+            data = json.loads(text)
+            day = budget.utc_day(data.get("date"))
+        except (ValueError, RecursionError, AttributeError):
+            continue
+        reviews[(str(data.get("reviewed_commit", "")), str(data.get("date")))] = day
+    return reviews
+
+
+def reviews_on(day: str, head: str, current: tuple[str, str] | None) -> int:
+    """How many reviews are dated ``day``: those committed up to ``head``, and ``current``."""
+    reviews = banked_reviews(head)
+    if current is not None:
+        reviews[current] = day
+    return sum(1 for d in reviews.values() if d == day)
 
 
 def validate(data: Any) -> tuple[str, list[str]]:
@@ -180,7 +235,7 @@ def validate(data: Any) -> tuple[str, list[str]]:
                 ]
                 if stray:
                     problems.append(f"code changed since review: {', '.join(stray[:5])}")
-        problems.extend(logged_run_problems(reviewed, data.get("date")))
+        problems.extend(logged_run_problems(reviewed, data.get("date"), head))
     log_text = REVIEW_LOG.read_text() if REVIEW_LOG.exists() else ""
     non_blocking = data.get("non_blocking", [])
     if not isinstance(non_blocking, list):
@@ -198,18 +253,29 @@ def validate(data: Any) -> tuple[str, list[str]]:
     return f"REVIEW: {verdict}", []
 
 
-def logged_run_problems(reviewed: str, date: object) -> list[str]:
-    """Problems unless the reviewed commit's ledger logs a review run on the review's UTC day."""
+def logged_run_problems(reviewed: str, date: object, head: str) -> list[str]:
+    """Problems unless the review's UTC day has a logged run in the reviewed commit for it.
+
+    The reviewed commit's ledgers must log a review run on that day, and the reviews dated that
+    day, the committed ones up to ``head`` and this one, must not outnumber those runs, so one
+    logged run covers one review (D-069, D-070).
+    """
     try:
         day = _budget().utc_day(date)
     except ValueError:
         return [f"review date {date!r} is not a readable timestamp"]
     try:
-        days = review_runs(ledgers_at(reviewed))
+        runs = review_runs(ledgers_at(reviewed)).get(day, 0)
+        used = reviews_on(day, head, (reviewed, str(date)))
     except (RuntimeError, ValueError) as exc:
-        return [f"cannot read the reviewed commit's usage ledger: {exc}"]
-    if not days.get(day):
+        return [f"cannot read the reviewed commit's usage ledger or the banked reviews: {exc}"]
+    if not runs:
         return [f"the reviewed commit logs no review run on {day} (D-069)"]
+    if used > runs:
+        return [
+            f"{used} reviews are dated {day}, more than the {runs} review runs the reviewed "
+            "commit logs that day (D-070)"
+        ]
     return []
 
 
@@ -241,8 +307,10 @@ def log_run(label: str, now: datetime | None = None) -> tuple[bool, str]:
     """Log a review run in the usage ledger, unless the day's review cap is already used.
 
     The day is the UTC day, and both ledgers count, as in `make budget`. The ledger stays locked
-    from the count to the append, so two calls at once cannot both pass a cap of one (D-069).
-    Run by the main session before it starts the reviewer; commit the line it appends.
+    from the count to the append, so two calls at once in one working tree cannot both pass a cap
+    of one; another worktree or clone has its own ledger, and its runs count only once its ledger
+    is merged (D-069). Run by the main session before it starts the reviewer; commit the line it
+    appends.
     """
     if not label.strip():
         return False, "REVIEW-RUN: REFUSED (no label)"
@@ -273,16 +341,45 @@ def log_run(label: str, now: datetime | None = None) -> tuple[bool, str]:
     return True, f"REVIEW-RUN: LOGGED ({used + 1} of {cap} on {day})"
 
 
-def check_run(now: datetime | None = None) -> tuple[bool, str]:
-    """The reviewer's first step, read-only: HEAD logs a review run today, within the cap.
+def ledgers_match_head() -> bool:
+    """True if each ledger, on disk and in the index, is byte for byte the one HEAD holds."""
+    code, _ = _git("diff", "--cached", "--quiet", "HEAD", "--", *LEDGERS)
+    if code != 0:
+        return False
+    for path in LEDGERS:
+        disk = REPO / path
+        committed = subprocess.run(
+            ["git", "show", f"HEAD:{path}"], cwd=REPO, capture_output=True, check=False
+        )
+        if committed.returncode != 0:  # HEAD holds no such ledger
+            if disk.exists():
+                return False
+        elif not disk.exists() or disk.read_bytes() != committed.stdout:
+            return False
+    return True
 
-    Refuses while the ledgers have an uncommitted or untracked change, because a review of HEAD
-    covers only what HEAD holds, and the run must be in the commit the review names (D-069).
+
+def worktree_review() -> tuple[tuple[str, str], str] | None:
+    """The working tree's latest.json as ((reviewed commit, date), UTC day), if it has a date."""
+    try:
+        data = json.loads((REPO / LATEST_PATH).read_text())
+        return (str(data.get("reviewed_commit", "")), str(data.get("date"))), _budget().utc_day(
+            data.get("date")
+        )
+    except (OSError, ValueError, RecursionError, AttributeError):
+        return None
+
+
+def check_run(now: datetime | None = None) -> tuple[bool, str]:
+    """The reviewer's first step, read-only: HEAD logs an unused review run today, within the cap.
+
+    Refuses while a ledger on disk or in the index differs from HEAD's, because a review of HEAD
+    covers only what HEAD holds, and the run must be in the commit the review names. A run is
+    used once a review is dated on its day: the committed reviews, and an uncommitted
+    latest.json, count against the runs HEAD logs that day (D-070).
     """
     day = (now or datetime.now(UTC)).astimezone(UTC).date().isoformat()
-    code, _ = _git("diff", "--quiet", "HEAD", "--", *LEDGERS)
-    _, untracked = _git("ls-files", "--others", "--exclude-standard", "--", *LEDGERS)
-    if code != 0 or untracked:
+    if not ledgers_match_head():
         return False, "REVIEW-RUN: NOT LOGGED (the usage ledger has a change HEAD does not hold)"
     code, head = _git("rev-parse", "HEAD")
     if code != 0:
@@ -293,6 +390,13 @@ def check_run(now: datetime | None = None) -> tuple[bool, str]:
         return False, f"REVIEW-RUN: NOT LOGGED (HEAD logs no review run on {day})"
     if runs > cap:
         return False, f"REVIEW-RUN: NOT LOGGED ({runs} review runs on {day}, over the cap of {cap})"
+    pending = worktree_review()
+    used = reviews_on(day, head, pending[0] if pending and pending[1] == day else None)
+    if used >= runs:
+        return False, (
+            f"REVIEW-RUN: NOT LOGGED ({used} reviews dated {day} already use the {runs} review "
+            "runs HEAD logs that day; commit each review and log a new run)"
+        )
     return True, f"REVIEW-RUN: LOGGED AT HEAD ({runs} of {cap} on {day})"
 
 
@@ -327,6 +431,9 @@ def print_review(data: Any, verdict_line: str, problems: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):  # print any text in latest.json, even a lone surrogate
+        reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--validate", action="store_true", help="validate and print only")
     parser.add_argument(
@@ -337,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check-run",
         action="store_true",
-        help="the reviewer's first step: exit 1 unless HEAD logs a review run today",
+        help="the reviewer's first step: exit 1 unless HEAD logs an unused review run today",
     )
     args = parser.parse_args(argv)
     if args.log_run is not None or args.check_run:
@@ -365,12 +472,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         data = json.loads(LATEST.read_text())
-    except ValueError as exc:
-        print(f"problem: artifacts/review/latest.json is not valid JSON ({exc})")
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"problem: cannot read artifacts/review/latest.json as JSON ({type(exc).__name__})")
         print("REVIEW: STALE")
         return 1
-    verdict_line, problems = validate(data)
-    print_review(data, verdict_line, problems)
+    try:
+        verdict_line, problems = validate(data)
+        print_review(data, verdict_line, problems)
+    except Exception as exc:  # fail closed: whatever latest.json holds, end with a verdict line
+        print(f"problem: cannot validate the review ({type(exc).__name__}: {exc})")
+        print("REVIEW: STALE")
+        return 1
     return 0 if verdict_line == "REVIEW: SHIP" else 1
 
 

@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -719,6 +718,16 @@ def test_g12_matches_whole_review_ids() -> None:
     for text in (log, log.replace("- N10", "- 2026-11-12 N10")):
         for issue_id in ("N10", "N2", "N1", "N3"):
             assert review.id_listed(issue_id, text) == ship_check.id_listed(issue_id, text)
+    hidden = (
+        "# Review log\n\nThe format:\n\n```\n- N99: not an entry\n```\n",
+        "# Review log\n\n~~~text\n- N99: not an entry\n~~~\n",
+        "# Review log\n\n<!--\n- N99: hidden, not rendered\n-->\n",
+        "# Review log\n\nThe format is:\n\n    - N99: shown as code\n",
+    )
+    for text in hidden:  # D-069: what renders no list item is not an entry
+        assert not ship_check.id_listed("N99", text) and not review.id_listed("N99", text), text
+    assert ship_check.id_listed("N99", "+ N99: a list item\n")
+    assert review.id_listed("N99", "```\ncode\n```\n\n- N99: after the block\n")
     ids = ("B7", "N12", "REPRO-4", "SEC-11", "STATS-2", "HYG-17", "NEXT-1")
     not_ids = ("G13", "E1", "TB2", "D-068", "P3", "N", "N12a", "n12", "REPRO4", "X-1")
     for pattern in (ship_check.ISSUE_ID, review.ISSUE_ID):
@@ -1165,12 +1174,14 @@ def test_g3_refuses_a_workflow_that_skips_or_weakens_make_ci(
 
 
 ALL_CI = "lint typecheck test demo secrets-scan claimcheck freshness prereg-verify"
+# Each check as a phony target with a recipe of its own, as G3 requires (D-070).
+CHECK_RULES = f".PHONY: ci {ALL_CI}\n" + "".join(f"{t}:\n\t@echo {t}\n" for t in ALL_CI.split())
 
 
 def _make_ci(root: Path, makefile: str) -> tuple[list[str], list[str]]:
     """make_ci_problems for ``makefile``, read through make's own database."""
     (root / "Makefile").write_text(makefile)
-    return ship_check.make_ci_problems(ship_check.make_database(root, dict(os.environ)))
+    return ship_check.make_ci_problems(ship_check.make_database(root, ship_check.clean_env()))
 
 
 @pytest.mark.parametrize(
@@ -1181,11 +1192,22 @@ def _make_ci(root: Path, makefile: str) -> tuple[list[str], list[str]]:
         f"CHECKS := {ALL_CI}\nci: $(CHECKS)\n",
         "ci: lint typecheck test demo\nci: secrets-scan claimcheck freshness prereg-verify\n",
         f"MAKEFLAGS += -k\nci: {ALL_CI}  # every check\n",
+        f"MAKEFLAGS += --no-print-directory -j4 -Otarget\nci: {ALL_CI}\n",
+        f"ci: {ALL_CI}\ntest-unit:\n\t-rm -f .coverage\n",
     ],
 )
 def test_g3_reads_the_ci_rule_as_make_does(tmp_path: Path, makefile: str) -> None:
-    """D-069: wrapped lines, variables, and split rules count as make merges them."""
-    prereqs, problems = _make_ci(tmp_path, makefile)
+    """D-069: wrapped lines, variables, and split rules count as make merges them; a long make
+    option is not read as flag letters, and a target that is not a check may ignore errors."""
+    prereqs, problems = _make_ci(tmp_path, makefile + CHECK_RULES)
+    assert set(ship_check.CI_TARGETS) <= set(prereqs) and problems == []
+
+
+def test_g3_reads_a_wrapped_recipe_line_as_one_command(tmp_path: Path) -> None:
+    """D-070: a tab-indented continuation of a check's command is not an error-ignoring line."""
+    wrapped = CHECK_RULES.replace("test:\n\t@echo test\n", "test:\n\t@echo run \\\n\t\t--cov\n")
+    assert wrapped != CHECK_RULES
+    prereqs, problems = _make_ci(tmp_path, f"ci: {ALL_CI}\n" + wrapped)
     assert set(ship_check.CI_TARGETS) <= set(prereqs) and problems == []
 
 
@@ -1208,6 +1230,32 @@ def test_g3_reads_the_ci_rule_as_make_does(tmp_path: Path, makefile: str) -> Non
         (f"%: .SHELLFLAGS = -c true\nci: {ALL_CI}\n", "sets .SHELLFLAGS"),
         (f"ci: {ALL_CI}\nlint:\n\t-ruff check .\n", "recipe line of lint ignores"),
         (f"ci: {ALL_CI}\ntest:\n\t@echo run\n\t@ -pytest\n", "recipe line of test ignores"),
+        # D-070: every word of MAKEFLAGS, other ways to set the shell, and what forges the reading.
+        (f"override MAKEFLAGS += --ignore-errors\nci: {ALL_CI}\n", "sets make's -i flag"),
+        (f"override MAKEFLAGS := -k -i\nci: {ALL_CI}\n", "sets make's -i flag"),
+        (f"override MAKEFLAGS += -k\nci: {ALL_CI}\n", "overrides MAKEFLAGS"),
+        (f"define .SHELLFLAGS\n-c true\n\nendef\nci: {ALL_CI}\n", "sets .SHELLFLAGS"),
+        (f".RECIPEPREFIX = >\nci: {ALL_CI}\nlint:\n>-ruff check .\n", "sets .RECIPEPREFIX"),
+        (f".RECIPEPREFIX = >\nci: {ALL_CI}\nlint:\n>-ruff check .\n", "of lint ignores"),
+        (f"export UV_PYTHON := 3.12\nci: {ALL_CI}\n", "sets UV_PYTHON"),
+        (f"ci: {ALL_CI}\nl%: RUN := true\n", "sets a pattern-specific variable"),
+        (f"ci: NOTE := x\nci: {ALL_CI}\n", "sets a variable for ci alone"),
+        # A multi-line value printed inside ci's block forges a rule there; it is refused.
+        (
+            f"define NOTE\nchecks:\nci: {ALL_CI}\nendef\nci: NOTE := $(NOTE)\nci: lint\n",
+            "sets a variable for ci alone",
+        ),
+        (f"define NOTE\nx\ny\nendef\nci: {ALL_CI}\n", "sets a multi-line variable"),
+        (f"ci: {ALL_CI}\n" + CHECK_RULES.replace("secrets-scan:", "scan:"), "secrets-scan is not"),
+        (f"ci: {ALL_CI}\n" + CHECK_RULES.replace(" freshness", ""), "freshness is not a phony"),
+        # Recipe text printed as written cannot add a prerequisite or a phony mark.
+        (f"ci: lint\n\t@echo checks \\\nci: {ALL_CI}\n" + CHECK_RULES, "does not run"),
+        (
+            f"ci: {ALL_CI}\n"
+            + CHECK_RULES.replace(" freshness", "")
+            + "freshness:\n\t@echo \\\n#  Phony target (prerequisite of .PHONY).\n",
+            "freshness is not a phony",
+        ),
     ],
 )
 def test_g3_refuses_a_makefile_that_lets_a_check_fail_quietly(
@@ -1220,20 +1268,24 @@ def test_g3_refuses_a_makefile_that_lets_a_check_fail_quietly(
     assert any(problem in p for p in found), found
 
 
-def test_g3_passes_the_real_makefile_and_pins_the_reviewed_ci_yml(tmp_path: Path) -> None:
+def test_g3_passes_the_real_makefile_and_pins_both_reviewed_files(tmp_path: Path) -> None:
     root = TOOLS.parent
+    real = tmp_path / "real"
+    real.mkdir()
+    shutil.copy(root / "Makefile", real / "Makefile")  # read away from the working tree (D-070)
     prereqs, problems = ship_check.make_ci_problems(
-        ship_check.make_database(root, dict(os.environ))
+        ship_check.make_database(real, ship_check.clean_env())
     )
     assert prereqs == list(ship_check.CI_TARGETS) and problems == []
     assert ship_check.sha256_file(root / ".github/workflows/ci.yml") == (
         ship_check.CI_WORKFLOW_SHA256
     )
+    assert ship_check.sha256_file(root / "Makefile") == ship_check.MAKEFILE_SHA256
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     ci = tmp_path / ".github" / "workflows" / "ci.yml"
     commented = "ci: lint typecheck test demo secrets-scan # claimcheck freshness prereg-verify\n"
     (tmp_path / "Makefile").write_text(commented)
-    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {**os.environ}, [])
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, ship_check.clean_env(), [])
     ci.write_text(CI_YML)
     with pytest.raises(ship_check.GateError, match="claimcheck, freshness, prereg-verify"):
         ship_check.g3(ctx)
@@ -1241,6 +1293,34 @@ def test_g3_passes_the_real_makefile_and_pins_the_reviewed_ci_yml(tmp_path: Path
     assert ship_check.ci_workflow_problems(ci.read_text()) == []  # the reader passes it...
     with pytest.raises(ship_check.GateError, match="is not the reviewed file G3 pins"):
         ship_check.g3(ctx)  # ...but only the reviewed file passes the pin
+    # D-070: make reads a GNUmakefile first, and a Makefile that hides a failure where the
+    # database cannot show it passes the reading but not the pin.
+    ci.write_text(CI_YML)
+    makefile = (root / "Makefile").read_text()
+    (tmp_path / "Makefile").write_text(makefile)
+    (tmp_path / "GNUmakefile").write_text("include Makefile\n.ONESHELL:\n")
+    with pytest.raises(ship_check.GateError, match="has a GNUmakefile"):
+        ship_check.g3(ctx)
+    (tmp_path / "GNUmakefile").unlink()
+    weakened = makefile.replace("ruff check .", "ruff check . || true", 1)
+    assert weakened != makefile
+    (tmp_path / "Makefile").write_text(weakened)
+    prereqs, problems = ship_check.make_ci_problems(
+        ship_check.make_database(tmp_path, ship_check.clean_env())
+    )
+    assert prereqs == list(ship_check.CI_TARGETS) and problems == []
+    with pytest.raises(ship_check.GateError, match=r"Makefile \(sha256 .*G3 pins"):
+        ship_check.g3(ctx)
+
+
+def test_the_gates_run_make_without_inherited_make_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-070: `make -i ship-check` must not pass -i to the `make ci` that G3 runs."""
+    for key, value in (("MAKEFLAGS", "i"), ("MAKELEVEL", "1"), ("MAKEFILES", "x.mk")):
+        monkeypatch.setenv(key, value)
+    env = ship_check.clean_env()
+    assert not set(ship_check.MAKE_ENV) & set(env)
 
 
 def test_g13_counts_the_words_a_reader_sees() -> None:
@@ -1422,15 +1502,16 @@ def test_a_review_needs_a_logged_run_in_the_reviewed_commit(tmp_path: Path) -> N
     assert verdicts(REVIEW_DATE)[0] == "REVIEW: STALE"
     git("commit", "-q", "-am", "log the review run")
     assert verdicts(REVIEW_DATE) == ("REVIEW: SHIP", [])
-    # A time with an offset counts on its UTC day: 01:00 at +05:30 is the 23rd in UTC.
+    # A time with an offset counts on its UTC day: 01:00 on the 25th at +05:30 is the 24th in UTC.
     assert verdicts("2026-12-25T01:00:00+05:30")[0] == "REVIEW: SHIP"
     assert verdicts("2026-12-25T06:00:00+05:30")[0] == "REVIEW: STALE"
 
 
-def test_the_reviewer_checks_that_head_logs_todays_run(
+def test_the_reviewer_checks_that_head_logs_an_unused_run_today(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D-069: the main session logs and commits the run; the reviewer's first step only reads."""
+    """D-069: the main session logs and commits the run; the reviewer's first step only reads,
+    and a run that a review dated that day already used does not cover a second review."""
     monkeypatch.delenv("CAP_SHARE", raising=False)
     git = _scratch_repo(tmp_path)
     shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
@@ -1451,11 +1532,72 @@ def test_the_reviewer_checks_that_head_logs_todays_run(
     git("commit", "-q", "-am", "log the review run")
     assert review.check_run(now) == (True, "REVIEW-RUN: LOGGED AT HEAD (1 of 1 on 2026-12-24)")
     assert not review.check_run(now + timedelta(days=1))[0]
-    _log_review_run(tmp_path, "2026-12-24T10:00:00+00:00")
+    # The review uses the run: written but not committed, then committed, it leaves none.
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    head = git("rev-parse", "HEAD")
+    latest.write_text(json.dumps({"reviewed_commit": head, "date": "2026-12-24T09:05:00Z"}))
+    for step in ("written", "committed"):
+        if step == "committed":
+            git("add", "-A")
+            git("commit", "-q", "-m", "bank the BLOCK review")
+        ok, line = review.check_run(now + timedelta(hours=6))
+        assert not ok and "already use the 1 review runs" in line, step
+    assert not review.log_run("second review", now=now + timedelta(hours=6))[0]
+    # A run logged on the next day covers a review that day.
+    tomorrow = now + timedelta(days=1)
+    assert review.log_run("next review", now=tomorrow)[0]
+    git("commit", "-q", "-am", "log the next run")
+    assert review.check_run(tomorrow)[0]
+    _log_review_run(tmp_path, "2026-12-25T10:00:00+00:00")
     git("commit", "-q", "-am", "a second run, over the cap")
-    assert review.check_run(now)[1] == (
-        "REVIEW-RUN: NOT LOGGED (2 review runs on 2026-12-24, over the cap of 1)"
+    assert review.check_run(tomorrow)[1] == (
+        "REVIEW-RUN: NOT LOGGED (2 review runs on 2026-12-25, over the cap of 1)"
     )
+
+
+def test_one_logged_run_covers_one_review(tmp_path: Path) -> None:
+    """D-069: a second review on a day with one logged run is not current, though its commit
+    logs a run, because the first review used that run."""
+    git = _scratch_repo(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "REVIEW_LOG.md").write_text("# Review log\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "gate.py").write_text("x = 1\n")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    git("add", "-A")
+    git("commit", "-q", "-m", "log the run")
+    first = git("rev-parse", "HEAD")
+    latest = tmp_path / "artifacts" / "review" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    block = {"verdict": "BLOCK", "blocking": [{"id": "B1"}], "non_blocking": []}
+    latest.write_text(json.dumps(block | {"reviewed_commit": first, "date": "2026-12-24T09:05Z"}))
+    git("add", "-A")
+    git("commit", "-q", "-m", "bank the BLOCK review")
+    (tmp_path / "src" / "gate.py").write_text("x = 2\n")
+    git("commit", "-q", "-am", "fix the blocker")
+    fixed = git("rev-parse", "HEAD")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    ship = {"verdict": "SHIP", "blocking": [], "non_blocking": []}
+    second = ship | {"reviewed_commit": fixed, "date": "2026-12-24T15:00:00Z"}
+    latest.write_text(json.dumps(second))
+    git("add", "-A")
+    git("commit", "-q", "-m", "bank a second review on the same day")
+    problem = "2 reviews are dated 2026-12-24, more than the 1 review runs"
+    verdict, problems = review.validate(second)
+    assert verdict == "REVIEW: STALE" and any(problem in p for p in problems), problems
+    ctx = ship_check.Ctx(tmp_path, tmp_path, tmp_path, True, {}, [])
+    with pytest.raises(ship_check.GateError, match=problem):
+        ship_check.g12(ctx)
+    # Logged and committed on the next day, a run covers a review dated that day.
+    _log_review_run(tmp_path, "2026-12-25T09:00:00+00:00")
+    git("commit", "-q", "-am", "log the next run")
+    third = ship | {"reviewed_commit": git("rev-parse", "HEAD"), "date": "2026-12-25T09:05Z"}
+    latest.write_text(json.dumps(third))
+    git("commit", "-q", "-am", "bank the next review")
+    assert review.validate(third) == ("REVIEW: SHIP", [])
 
 
 def test_two_review_runs_at_once_cannot_both_pass_a_cap_of_one(
@@ -1558,6 +1700,74 @@ def test_review_validate_prints_a_verdict_for_any_latest_json(
     latest.write_text(json.dumps(base | {"blocking": [{"id": "B1"}], "non_blocking": []}))
     with pytest.raises(ship_check.GateError, match="lists 1 blocking issues"):
         ship_check.g12(ctx)
+
+
+def test_review_validate_ends_with_a_verdict_for_extreme_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-069: an out-of-range date, a lone surrogate, or deep nesting ends in STALE, not a crash."""
+    git = _scratch_repo(tmp_path)
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    git("add", "-A")
+    git("commit", "-q", "-m", "log the run")
+    review = load("review")
+    review.REPO = tmp_path
+    review.REVIEW_LOG = tmp_path / "docs" / "REVIEW_LOG.md"
+    review.LATEST = tmp_path / "latest.json"
+    head = git("rev-parse", "HEAD")
+    base = {"reviewed_commit": head, "verdict": "SHIP", "blocking": [], "non_blocking": []}
+    texts = [
+        json.dumps(base | {"date": "0001-01-01T00:00:00+05:00"}),
+        json.dumps(base | {"date": "9999-12-31T23:00:00-05:00"}),
+        "[" * 100_000 + "]" * 100_000,
+    ]
+    for text in texts:
+        review.LATEST.write_text(text)
+        assert review.main(["--validate"]) == 1
+        assert capsys.readouterr().out.splitlines()[-1] == "REVIEW: STALE", text[:60]
+    # A lone surrogate in a free-text field prints escaped; the review is otherwise current.
+    review.LATEST.write_text(json.dumps(base | {"date": REVIEW_DATE, "reviewer": "\ud800"}))
+    assert review.main(["--validate"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "REVIEW: SHIP" and "\\ud800" in out[1]
+    budget = load("budget")
+    caps = budget.effective_caps(budget.load_caps(TOOLS.parent / "budget.toml"), 0.2)
+    lines, ok = budget.check(caps, [{"kind": "agent_run", "ts": "0001-01-01T00:00:00+05:00"}])
+    assert not ok and "ledger entries without a readable timestamp: 1" in lines
+
+
+def test_check_run_sees_ledger_changes_the_diff_hides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-069: a staged, assume-unchanged, or excluded ledger change stops the review."""
+    monkeypatch.delenv("CAP_SHARE", raising=False)
+    git = _scratch_repo(tmp_path)
+    shutil.copy(TOOLS.parent / "budget.toml", tmp_path / "budget.toml")
+    _log_review_run(tmp_path, "2026-12-24T09:00:00+00:00")
+    git("add", "-A")
+    git("commit", "-q", "-m", "log the run")
+    review = load("review")
+    review.REPO = tmp_path
+    now = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
+    assert review.check_run(now)[0]
+    ledger = tmp_path / "artifacts" / "usage" / "ledger.jsonl"
+    committed = ledger.read_bytes()
+    _log_review_run(tmp_path, "2026-12-24T09:30:00+00:00")
+    git("add", "artifacts/usage/ledger.jsonl")
+    ledger.write_bytes(committed)  # staged, with the working tree back to HEAD's bytes
+    assert not review.check_run(now)[0]
+    git("reset", "-q")
+    assert review.check_run(now)[0]
+    git("update-index", "--assume-unchanged", "artifacts/usage/ledger.jsonl")
+    _log_review_run(tmp_path, "2026-12-24T09:30:00+00:00")
+    assert not review.check_run(now)[0]
+    git("update-index", "--no-assume-unchanged", "artifacts/usage/ledger.jsonl")
+    ledger.write_bytes(committed)
+    assert review.check_run(now)[0]
+    (tmp_path / ".git" / "info" / "exclude").write_text("ledger-claude.jsonl\n")
+    claude = tmp_path / "artifacts" / "usage" / "ledger-claude.jsonl"
+    claude.write_text(json.dumps({"kind": "review_run", "ts": "2026-12-24T09:45:00Z"}) + "\n")
+    assert not review.check_run(now)[0]
 
 
 def test_a_drift_that_git_cannot_compute_is_not_no_drift(monkeypatch: pytest.MonkeyPatch) -> None:

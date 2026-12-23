@@ -16,7 +16,10 @@ Margin mode (``margin=m``). A candidate passes only if the data show it is non-i
 ``m``: the lower end of its two-sided interval at ``level`` is above ``-m``. The gate passes
 only if every candidate does (an intersection-union test), so no adjustment is applied. With no
 true difference, a candidate shows non-inferiority with probability about ``power`` when ``m``
-equals its ``mde`` (below), and with less when ``m`` is smaller.
+equals the paired t test's MDE for the design (:func:`evalstats.mde_t`, or `evalstats power
+--exact`), and with less when ``m`` is smaller. The ``mde`` below uses the normal
+approximation, so at ``m`` equal to it the probability is lower than ``power`` when the tasks
+are few.
 
 Missing tasks and runs. The reference task set is the baseline's. With ``missing="fail"`` (the
 default), a baseline task the candidate has no rows for counts as a failure: the gate adds one

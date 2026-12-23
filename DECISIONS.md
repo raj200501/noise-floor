@@ -1828,13 +1828,19 @@ are the contract readings behind the fixes:
    day, within the cap, with no uncommitted change to the ledgers. G12 and `tools/review.py
    --validate` also require the reviewed commit's ledgers to log a review run on the UTC day of
    the review's `date`, a stricter contract. `--log-run` holds a lock on the ledger from the
-   count to the append, so two runs at once cannot both pass a cap of one; it counts days in UTC
+   count to the append, so two runs at once in one working tree cannot both pass a cap of one
+   (separate worktrees or clones are not coordinated; their runs show when their ledgers merge;
+   D-070 narrowed the sentence, which first had no such limit); it counts days in UTC
    for a timestamp with any offset, as `make budget` now does (a ledger entry without a readable
    timestamp fails the budget); and it refuses rather than crashes on an unreadable ledger or
-   setting. `--validate` ends with a verdict line for any latest.json, a drift that git cannot
-   compute is a problem rather than none, and G12 says when `blocking` is not a list. What code
-   still cannot do: stop a reviewer run that skips these steps. Such a run is caught afterwards,
-   because its review cannot pass G12 without a logged run in the commit it names.
+   setting. `--validate` ends with a verdict line for any latest.json (since D-070; it first
+   still crashed on an out-of-range date, a lone surrogate, or deeply nested JSON), a drift that
+   git cannot compute is a problem rather than none, and G12 says when `blocking` is not a list.
+   What code still cannot do: stop a reviewer run that skips these steps. Such a run is caught
+   afterwards only if its review is committed and truthfully dated, because G12 counts the
+   reviews dated on a day against the runs logged that day (D-070); a review that is never
+   committed, or is misdated, escapes the count. This item first said that any such run is
+   caught, though one logged run then covered any number of reviews on its day.
 3. Issue ids. An id is B or N and a number, or one of the audit round's prefixes (CODE-, DOCS-,
    ENG-, FI-, HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so a gate, study, decision, or
    work-package name such as G13, E1, TB2, D-068, or P3 is not taken for an issue. A
@@ -1844,16 +1850,20 @@ are the contract readings behind the fixes:
    the next line, push filters, a job that needs a skipped job, decoy text in block scalars, and
    environment settings that stop make from running the checks. G3 now pins ci.yml by SHA-256
    (`CI_WORKFLOW_SHA256` in tools/ship_check.py). A new workflow needs a new pin, and a change to
-   that file makes the latest review stale (G12), so a new workflow passes G3 only once a review
-   has read it; ci.yml is Raj's to change in any case (D-015, Needs Raj). The structural reader
+   that file makes the latest review stale, so the ship-check cannot pass G12 until a review
+   reads the new workflow (this item first said a new workflow passes G3 only once a review has
+   read it, but G3 itself checks only the pin, and the pinned file, ci.yml as of 784b4b1, was not
+   yet read by a review; D-070); ci.yml is Raj's to change in any case (D-015, Needs Raj). The
+   structural reader
    stays as a second check. The Makefile is read through make's own database (`make -pq ci`, in
    question mode, which runs no recipe here, with CI=true as on GitHub's runners), so the `ci`
    prerequisites are the ones make merges after comments, conditionals, define blocks, wrapped
-   lines, variables, and recipes. G3 refuses what lets a failing check pass: make's `-i`, `-n`,
-   or `-t` set by the Makefile, `.IGNORE`, `.ONESHELL`, SHELL or `.SHELLFLAGS` set by the
-   Makefile at any scope, and an error-ignoring recipe line in `ci` or one of its eight checks. A
-   Makefile written to hide one of these from make's database is beyond a static check and is
-   left to review. docs/GATES.md now names the component results that fast mode reads.
+   lines, variables, and recipes. G3 refuses these settings that let a failing check pass:
+   make's `-i`, `-n`, or `-t` set by the Makefile, `.IGNORE`, `.ONESHELL`, SHELL or
+   `.SHELLFLAGS` set by the Makefile at any scope, and an error-ignoring recipe line in `ci` or
+   one of its eight checks. This item first said G3 refuses what lets a failing check pass; a
+   recipe ending in `|| true`, among others, still passed, and D-070 pins the Makefile as well.
+   docs/GATES.md now names the component results that fast mode reads.
 5. G13. N47 made REPORT's word count leave out HTML comments, which tightened the lower bound
    but also loosened the upper one by the claim markers' words, and a contract may only become
    stricter (docs/GATES.md). G13 now requires at least 4,000 words a reader sees and at most
@@ -1862,9 +1872,60 @@ are the contract readings behind the fixes:
    without one; for docs/REPORT.md's Method sentence on `cluster_t`, which still said "the tasks
    both entries attempted"; and for the margin advice in README.md and ci-gate.yml (it holds for
    the paired t test's MDE, `evalstats power --exact`), the CHANGELOG's synthetic-label line
-   (commands that narrow the rows label by the rows they analyze), and `evalstats rank`'s
+   (commands that narrow the rows label by the rows their model and `--policy` options keep,
+   which include the rows they analyze; this item first said by the rows they analyze, D-070),
+   and `evalstats rank`'s
    dropped-task message (under `--policy exclude` a task also drops when a model's only runs on
    it are excluded). D-068's items 1 and 3 are corrected in place. STATUS.md says that the R
    tests skip in prepush's Python 3.11 phase and that the two review runs of 2026-12-23 were
    logged afterwards, with the times they ran. docs/REVIEW_LOG.md states B9's mechanism
    correctly.
+
+## D-070 2026-12-23 A second check of the D-069 fixes: one run per review, G3's Makefile pin, and records
+1. Three finders (the review cap and G12, G3, and the records), each followed by a verifier,
+   tried to break the fixes in dc0effa. None of the findings changes a banked result or a
+   reported number. docs/REVIEW_LOG.md lists them.
+2. One run per review. One logged run covered any number of reviews on its day, because
+   `--check-run` and G12 asked only whether the day had a logged run, so D-069's "caught
+   afterwards" and STATUS.md's "refuses" were false. Now `--check-run`, `--validate`, and G12
+   count the reviews dated on a day against the review runs logged that day: each committed
+   version of artifacts/review/latest.json counts once, with an uncommitted latest.json for
+   `--check-run` and the review being checked for G12. The main session therefore commits every
+   review, BLOCK or SHIP, before it logs the next run. `--validate` ends with a verdict line
+   whatever latest.json holds (it crashed on an out-of-range date, a lone surrogate, or deeply
+   nested JSON); `--check-run` compares each ledger, on disk and in the index, with HEAD's bytes,
+   so a staged, assume-unchanged, or excluded change stops it; a non-blocking id counts as
+   logged only on a list item indented at most three spaces, outside code blocks and HTML
+   comments; and the `--log-run` lock is described as coordinating one working tree.
+3. G3. Make's database, read as D-069 reads it, still passed Makefiles that let a failing check
+   pass: `|| true` in a recipe, an error-ignoring line in a check's sub-target or from a
+   variable, a check whose rule was renamed or is not phony, a condition on another runner
+   variable such as UV_PYTHON, a GNUmakefile that make reads first, `override MAKEFLAGS`, a
+   `.SHELLFLAGS` define block, a recipe under `.RECIPEPREFIX`, a Makefile that sets uv's Python,
+   and multi-line values that forge make's printed database; and it misread a wrapped recipe
+   line and a translated locale as failures. G3 now pins the Makefile by SHA-256
+   (`MAKEFILE_SHA256`), as it pins ci.yml, and refuses a GNUmakefile or makefile. The reading
+   stays as a second check, in the C locale, and now refuses every MAKEFLAGS word that ignores
+   errors, runs nothing, or only touches, and a MAKEFLAGS override; SHELL, `.SHELLFLAGS`,
+   `.RECIPEPREFIX`, or `UV_PYTHON` set at any scope or in a define block; a multi-line define
+   value, a target-specific, or a pattern-specific variable, which can forge the printed
+   database; and a check that is not a phony target with a recipe of its own. It reads recipe
+   rows by position and joins continued lines. The gates' make runs drop make flags inherited
+   from the environment, so `make -i ship-check` no longer passes a failing `make ci`. What the
+   reading misses, the pin covers, and a pin change still needs a review (G12). The trade-off: a
+   Makefile hardened another way (SHELL set to bash with `-eu -o pipefail`, or a `-` cleanup line
+   in a check) fails G3, and a new Makefile needs a new pin.
+4. Records. D-069 items 2, 4, and 6 are corrected in place, and STATUS.md's Needs Raj item 10,
+   the reviewer's instructions, tools/README.md, docs/GATES.md (G3 and G12), the ci.yml pin's
+   comment ("the file a review read"), and the workflow reader's docstring (some valid layouts
+   pass it; they do not fail closed) are corrected. docs/REVIEW_LOG.md's D-069 section now says
+   which changes have CORRECTIONS.md entries, and its N46 entry describes the run check as it is.
+   gate.py's docstring and the generated API reference said that an unchanged candidate passes
+   with probability about `power` at the gate's own MDE; that holds at the paired t test's MDE,
+   and at the normal-approximation MDE the rate is lower when the tasks are few. `evalstats rank`
+   now counts the tasks on which `--policy exclude` left out every run, and its error for too few
+   tasks names scored runs rather than attempts. CORRECTIONS.md gains entries for these changes
+   and for the README and ci-gate.yml changes in 1b925a9 (N40, N41), which had none.
+5. Changes under `src/` in this round: `evalstats/cli.py` (rank's messages) and
+   `evalstats/gate.py` (its docstring). Neither is in the analysis-code pin, which stays
+   b6b0e09229761233, and `uv.lock` is unchanged.

@@ -731,6 +731,14 @@ def _scored(
 
     Returns the results to analyse and the ``policy`` and ``status_counts`` JSON entries.
     """
+    _, scored, status = _scored_with_input(args, models)
+    return scored, status
+
+
+def _scored_with_input(
+    args: argparse.Namespace, models: Sequence[str] | None = None
+) -> tuple[EvalResults, EvalResults, dict[str, Any]]:
+    """:func:`_scored`, with the loaded results (of ``models``) before --policy as well."""
     _check_ambiguous(args)
     results = _load(args)
     if models is not None:
@@ -744,7 +752,7 @@ def _scored(
         )
     policy = {"policy": args.policy, "ambiguous": list(args.ambiguous), "status_col": col}
     if col is None:
-        return results, {"policy": policy, "status_counts": None}
+        return results, results, {"policy": policy, "status_counts": None}
     counts = _not_ok(results, models or results.models, col)
     for model, c in counts.items():
         if c["not_ok"]:
@@ -765,7 +773,7 @@ def _scored(
                 "other runs that are not ok are scored as recorded"
             )
     scored = _apply_policy(results, args.policy, args.ambiguous, col)
-    return scored, {"policy": policy, "status_counts": counts}
+    return results, scored, {"policy": policy, "status_counts": counts}
 
 
 def _finite(value: Any) -> Any:
@@ -1200,15 +1208,22 @@ def _bounds_payload(bounds: PolicyReport | None, ranks: RankConfidence | None) -
 
 def cmd_rank(args: argparse.Namespace) -> Result:
     """Run ``evalstats rank``; return its JSON payload and its text."""
-    results, status = _scored(args)
+    loaded, results, status = _scored_with_input(args)
     ranker = rank_confidence_studentized if args.method == "studentized" else rank_confidence
-    rc = ranker(
-        results,
-        level=args.level,
-        simultaneous=not args.marginal,
-        n_boot=args.n_boot,
-        seed=args.seed,
-    )
+    try:
+        rc = ranker(
+            results,
+            level=args.level,
+            simultaneous=not args.marginal,
+            n_boot=args.n_boot,
+            seed=args.seed,
+        )
+    except SchemaError as exc:  # rank.py says "attempted"; a run --policy exclude left out is not
+        if str(exc) != "need at least 2 tasks attempted by every model":
+            raise
+        raise SchemaError("need at least 2 tasks on which every model has a scored run") from exc
+    # Tasks on which --policy exclude left out every run are gone before rank counts its drops.
+    gone = len(loaded.tasks) - len(results.tasks)
     if args.marginal and args.method == "fixed-se":  # studentized uses each entry's own value
         warnings.warn(MARGINAL_WARNING, stacklevel=1)
     cautions = rank_cautions(rc)
@@ -1218,7 +1233,9 @@ def cmd_rank(args: argparse.Namespace) -> Result:
     width = max(len(r.model) for r in rc.intervals)
     lines = [
         f"{len(rc.intervals)} models on {rc.n_tasks} shared tasks "
-        f"({rc.dropped_tasks} tasks dropped: some model has no scored run on them)",
+        f"({rc.dropped_tasks} tasks dropped: some model has no scored run on them"
+        + (f"; {gone} more: --policy exclude left out every run on them" if gone else "")
+        + ")",
         f"{100 * rc.level:g}% {kind} rank intervals ({rc.n_boot} task resamples; {method})",
         f"{'rank':>4}  {'model':<{width}} {'score':>6}  interval",
         *[

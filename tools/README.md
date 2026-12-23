@@ -51,7 +51,10 @@ See docs/INTEGRITY.md for how the integrity checks work.
 - `budget.py` (`make budget`): checks that the usage ledgers respect every cap in budget.toml and
   that no cash was spent.
 - `review.py` (`make review`): the independent review of docs/BUILD_BRIEF.md section 10.1
-  step 8.
+  step 8. `--log-run LABEL` logs a review run in the usage ledger, or refuses once the UTC day's
+  cap is used; the main session runs it and commits the line before it starts the reviewer, whose
+  first step, `--check-run`, stops the review unless HEAD logs a run for the current UTC day
+  that no review dated that day has used (D-069).
 - `apidoc.py` (`make apidoc`): regenerates docs/api/evalstats.md from the docstrings.
 - `prereg_blocks.py`: writes the JSON blocks of the E1, E0 part 2, and G6 preregistrations from
   design parameters set in DECISIONS.md and the banked method pilots; the prose around the

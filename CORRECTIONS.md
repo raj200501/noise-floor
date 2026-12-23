@@ -4,6 +4,34 @@ Dated entries for every changed or withdrawn claim, newest first.
 
 ## 2026-12-23
 
+- Changed (a second check of the D-069 fixes, D-070): src/evalstats/gate.py's module docstring
+  and docs/api/evalstats.md said that with no true difference a candidate shows non-inferiority
+  with probability about `power` when the margin equals the gate's own `mde`. That `mde` uses the
+  normal approximation, so with few tasks the rate is lower; it is about `power` at the paired t
+  test's MDE (`evalstats.mde_t`, or `evalstats power --exact`), as README.md says since the D-069
+  entry below. Both now say so. No banked number changed.
+- Changed (D-070): under `--policy exclude`, `evalstats rank` left the tasks on which the policy
+  left out every run out of its dropped-task count, and its error for too few tasks said "need
+  at least 2 tasks attempted by every model" though the models had attempted them. The summary
+  line now adds those tasks ("N more: --policy exclude left out every run on them"), and the
+  error says "need at least 2 tasks on which every model has a scored run". The rank module's
+  docstring, in the analysis-code pin, still says "attempted". No banked number changed.
+- Corrected (D-070): the D-069 entry below says that a command that narrows the rows labels
+  synthetic data by the rows it analyzes. It labels by the rows its model and `--policy` options
+  keep, which include the rows it analyzes, so a synthetic row it keeps but leaves out of the
+  analysis (in `compare`, a task only one of the two models ran) also sets the label. The
+  CHANGELOG.md line holds as written: a command labels its output when a row it analyzes is
+  synthetic.
+- Corrected (N40, entry added under D-070): until 1b925a9, README.md and docs/examples/ci-gate.yml
+  said that with a margin smaller than the MDE "most candidates that change nothing fail", which
+  overstated how often they fail just below the MDE. 1b925a9 replaced it with how often such a
+  candidate fails at the MDE and that it fails more often below it (narrowed again in the D-069
+  entry below). That change had no entry here.
+- Corrected (N41, entry added under D-070): until 1b925a9, README.md said that CORRECTIONS.md
+  withdraws the rank module docstring's statement that the simultaneous intervals hold at once
+  with probability about the level. The withdrawal is of that statement in docs/REPORT.md and
+  the README; the pinned docstring keeps it until the fix. 1b925a9 changed the README to say so,
+  without an entry here.
 - Corrected (a check of the fixes for the 87ced15 review, D-069): after the B7 entry below,
   docs/REPORT.md's Method section still said that `cluster_t` gives a difference on the tasks both
   entries attempted; it now says the tasks where both entries have a scored run, as the entry

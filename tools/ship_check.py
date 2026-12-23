@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -188,6 +189,8 @@ def secret_env(name: str) -> bool:
 def clean_env() -> dict[str, str]:
     """Environment for sub-commands: secrets removed, ship-check marker set."""
     env = {k: v for k, v in os.environ.items() if not secret_env(k)}
+    for key in MAKE_ENV:  # `make -i ship-check` must not pass its flags to the gates' make runs
+        env.pop(key, None)
     env["NOISEFLOOR_SHIP_CHECK"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.pop("VIRTUAL_ENV", None)
@@ -256,6 +259,8 @@ def tail(text: str, n: int = 1) -> str:
 ISSUE_ID = re.compile(r"(?:[BN]|(?:CODE|DOCS|ENG|FI|HYG|NEXT|REPRO|SEC|STATS)-)[0-9]+")
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 REVIEW_LEDGERS = ("artifacts/usage/ledger.jsonl", "artifacts/usage/ledger-claude.jsonl")
+REVIEW_LATEST = "artifacts/review/latest.json"
+LOG_FENCE = re.compile(r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def full_commit_id(cwd: Path, ref: str) -> bool:
@@ -276,18 +281,62 @@ def full_commit_id(cwd: Path, ref: str) -> bool:
     return proc.returncode == 0 and proc.stdout.strip() == ref
 
 
+def outside_code(text: str) -> str:
+    """``text`` without HTML comments and fenced code blocks, which render no list item."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    kept, fence = [], ""
+    for line in text.splitlines():
+        m = LOG_FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = "" if not m.group(2).strip() else fence
+            continue
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence = m.group(1)
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def id_listed(issue_id: str, text: str) -> bool:
     """True if a list item of ``text`` opens with ``issue_id`` as a whole id.
 
-    N1 is not listed by N10, and a mention elsewhere is not an entry (D-069).
+    N1 is not listed by N10, and a mention elsewhere, or a line in a code block or an HTML
+    comment, is not an entry (D-069). An item is indented at most three spaces.
     """
-    pattern = rf"^[ \t]*[-*][ \t]+\**{re.escape(issue_id)}(?![\w-])"
-    return bool(issue_id) and re.search(pattern, text, flags=re.M) is not None
+    pattern = rf"^[ ]{{0,3}}[-*+][ \t]+\**{re.escape(issue_id)}(?![\w-])"
+    return bool(issue_id) and re.search(pattern, outside_code(text), flags=re.M) is not None
 
 
-def review_run_days(cwd: Path, commit: str) -> set[str]:
-    """The UTC days on which the usage ledgers committed at ``commit`` log a review run (D-069)."""
-    days = set()
+def banked_review_days(cwd: Path) -> dict[tuple[str, str], str]:
+    """The reviews committed in HEAD's history: (reviewed commit, date) to the date's UTC day.
+
+    Each version of artifacts/review/latest.json is a review, and one committed twice counts
+    once; a version without a readable date is skipped (D-070).
+    """
+    reviews: dict[tuple[str, str], str] = {}
+    for rev in git(cwd, "rev-list", "--full-history", "HEAD", "--", REVIEW_LATEST).split():
+        proc = subprocess.run(
+            ["git", "show", f"{rev}:{REVIEW_LATEST}"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            continue
+        try:
+            data = json.loads(proc.stdout)
+            day = utc_day(str(data.get("date")))
+        except (ValueError, RecursionError, AttributeError):
+            continue
+        reviews[(str(data.get("reviewed_commit", "")), str(data.get("date")))] = day
+    return reviews
+
+
+def review_run_days(cwd: Path, commit: str) -> dict[str, int]:
+    """Review runs per UTC day in the usage ledgers committed at ``commit`` (D-069)."""
+    days: dict[str, int] = {}
     for path in REVIEW_LEDGERS:
         exists = subprocess.run(
             ["git", "cat-file", "-e", f"{commit}:{path}"], cwd=cwd, capture_output=True, check=False
@@ -302,8 +351,9 @@ def review_run_days(cwd: Path, commit: str) -> set[str]:
                 if not isinstance(entry, dict):
                     raise ValueError("not an object")
                 if entry.get("kind") == "review_run":
-                    days.add(utc_day(str(entry["ts"])))
-            except (KeyError, ValueError) as exc:
+                    day = utc_day(str(entry["ts"]))
+                    days[day] = days.get(day, 0) + 1
+            except (KeyError, ValueError, RecursionError) as exc:
                 raise GateError(f"{path} line {n} at {commit[:12]} cannot be read: {exc}") from None
     return days
 
@@ -588,7 +638,10 @@ def utc_day(stamp: str) -> str:
     """The UTC date of an ISO 8601 timestamp, for a time written with any offset."""
     from datetime import UTC
 
-    return str(utc_time(stamp).astimezone(UTC).date())
+    try:
+        return str(utc_time(stamp).astimezone(UTC).date())
+    except OverflowError as exc:  # a time near year 1 or 9999 whose UTC date is out of range
+        raise ValueError(f"timestamp {stamp!r} has no UTC date") from exc
 
 
 def coverage_rule(covered: int, reps: int, nominal: float) -> tuple[bool, float, float]:
@@ -792,14 +845,35 @@ CI_TARGETS = (
     "prereg-verify",
 )  # fmt: skip
 MATRIX_VERSION = re.compile(r"\$\{\{\s*matrix\.python-version\s*\}\}")
-# G3 pins the workflow file a review read (D-069). The structural reader below still checks it,
-# but YAML has layouts a short reader cannot follow, and one of them could hide a skipped or
-# weakened `make ci`. A change to ci.yml must change this pin too, and a change to this file
-# makes the latest review stale (G12), so a new workflow is read by a reviewer before G3 passes.
+# G3 pins the workflow file (D-069). The structural reader below still checks it, but YAML has
+# layouts a short reader cannot follow, and one of them could hide a skipped or weakened
+# `make ci`. A change to ci.yml must change this pin too, and a change to this file makes the
+# latest review stale, so the ship-check cannot pass G12 until a review reads the new workflow.
 CI_WORKFLOW_SHA256 = "5c1ec30fe02f708c6be277bdd959aa36b0d5602f87a967c0048ddc2cd2032bea"
+# G3 pins the Makefile the same way (D-070). Make's database, read below, catches the common
+# ways a Makefile lets a check pass, but a Makefile can hide a check's failure in ways no reading
+# of that database sees (`|| true`, a sub-target, a condition on a runner variable), so a new
+# Makefile, like a new workflow, needs a new pin, and the ship-check cannot pass G12 until a
+# review reads it.
+MAKEFILE_SHA256 = "7dbb91bfcd8d338a9e6b3455aa62ee2aacdd5a1e308c7f17131900f429aa81c2"
 # Make flags that let a failing recipe pass: ignore errors, run nothing (dry run), touch only.
 MAKE_PASSING_FLAGS = frozenset("int")
+MAKE_LONG_FLAGS = {
+    "ignore-errors": "i",
+    "just-print": "n",
+    "dry-run": "n",
+    "recon": "n",
+    "touch": "t",
+}
+MAKE_ARG_FLAGS = frozenset("CEfIjloOW")  # short flags whose argument may follow in one word
 MAKE_ENV = ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL", "MAKEFILES", "MAKEOVERRIDES")
+# Variables a Makefile may not set at any scope: the shell that runs every recipe line, its
+# flags, the recipe prefix (which would hide a recipe line from the reading below), and uv's
+# Python, which would make the 3.11 leg test another version (D-070).
+MAKE_REFUSED_VAR = re.compile(
+    r"(?:#\s*)?(?:[^\s:#=]+\s*::?\s*)?(?:\w+\s+)*"
+    r"(SHELL|\.SHELLFLAGS|\.RECIPEPREFIX|UV_PYTHON)(?:\s*[:+?!]*=|\s*$)"
+)
 
 
 def _yaml_code(line: str) -> str:
@@ -860,10 +934,12 @@ def ci_workflow_problems(text: str) -> list[str]:
     """What keeps ci.yml from running ``make ci`` on each Python in CI_VERSIONS on pushes to main.
 
     The file is read as YAML structure with its comments removed, so a commented-out line
-    counts for nothing (B10). A valid but unusual layout fails closed: the gate then asks for
-    the plain form. The step must be a direct ``run: make ci`` step of the job's ``steps``, in a
-    job whose matrix names every version, excludes none, and passes the version to uv, with no
-    condition, ``continue-on-error``, other shell, or other working directory in the way.
+    counts for nothing (B10). The step must be a direct ``run: make ci`` step of the job's
+    ``steps``, in a job whose matrix names every version, excludes none, and passes the version
+    to uv, with no condition, ``continue-on-error``, other shell, or other working directory in
+    the way. This reader is a second check: some valid layouts that skip or weaken `make ci`
+    pass it (a run continued onto `|| true`, a job env setting MAKEFLAGS), which is why G3 also
+    pins the file (D-069, D-070).
     """
     lines = [code for code in map(_yaml_code, text.splitlines()) if code.strip()]
     top = {_yaml_key(ln): i for i, ln in enumerate(lines) if _indent(ln) == 0 and _yaml_key(ln)}
@@ -970,18 +1046,21 @@ def ci_workflow_problems(text: str) -> list[str]:
 
 
 def make_database(cwd: Path, env: dict[str, str]) -> str:
-    """Make's own reading of ``cwd``'s Makefile for the goal ``ci`` (``make -pq ci``).
+    """Make's own reading of ``cwd``'s makefile for the goal ``ci`` (``make -pq ci``).
 
-    Question mode runs no recipe line (only a recursive ``+`` or ``$(MAKE)`` line would run, and
-    the ci targets have none), and the goal is ``ci`` itself, so a conditional on MAKECMDGOALS
-    reads as it does in `make ci`. CI and GITHUB_ACTIONS are set as GitHub's runners set them, so
-    a conditional on them reads as it does in CI. Make flags from the environment are dropped,
-    so the database shows only what the Makefile sets (D-069).
+    Make picks the makefile as `make ci` does (G3 also refuses a GNUmakefile or makefile). The
+    goal is ``ci`` itself, so a conditional on MAKECMDGOALS reads as it does in `make ci`. CI and
+    GITHUB_ACTIONS are set as GitHub's runners set them; other runner variables are not, which
+    the Makefile pin covers. Make flags from the environment are dropped, so the database shows
+    only what the Makefile sets, and the C locale keeps its headings in English. Question mode
+    runs no ordinary recipe line, but make still expands ``$(shell ...)``, remakes an included
+    makefile, and runs ``+`` and ``$(MAKE)`` lines, so call this only on a checkout whose
+    Makefile may run (the real one runs ``command -v Rscript`` only) (D-069, D-070).
     """
-    clean = {k: v for k, v in env.items() if k not in MAKE_ENV}
-    clean.update({"CI": "true", "GITHUB_ACTIONS": "true"})
+    clean = {k: v for k, v in env.items() if k not in MAKE_ENV and k != "LANGUAGE"}
+    clean.update({"CI": "true", "GITHUB_ACTIONS": "true", "LC_ALL": "C"})
     proc = subprocess.run(
-        ["make", "-pq", "-f", "Makefile", "ci"],
+        ["make", "-pq", "ci"],
         cwd=cwd,
         env=clean,
         capture_output=True,
@@ -994,39 +1073,72 @@ def make_database(cwd: Path, env: dict[str, str]) -> str:
     return proc.stdout
 
 
+def make_flags(value: str) -> set[str]:
+    """The one-letter flags a MAKEFLAGS value sets: its letter cluster, short and long options."""
+    flags: set[str] = set()
+    for word in value.split():
+        if word == "--":
+            break  # variable settings follow
+        if word.startswith("--"):
+            flags.update(MAKE_LONG_FLAGS.get(word[2:].split("=", 1)[0], ""))
+            continue
+        for letter in word.lstrip("-"):
+            if letter in MAKE_ARG_FLAGS:
+                break  # the rest of the word is this flag's argument
+            flags.add(letter)
+    return flags
+
+
 def make_ci_problems(database: str) -> tuple[list[str], list[str]]:
     """(the prerequisites of ``ci``, what lets a failing one pass), from make's database.
 
     The prerequisites are the ones make merged from every ``ci`` rule, so a comment, a
-    conditional, a define block, a wrapped line, a variable, or the text after ``;`` counts as
-    make counts it (D-069). The problems are the settings that let a failing check pass: an
-    error-ignoring, dry-run, or touch flag in MAKEFLAGS, ``.IGNORE``, ``.ONESHELL``, a SHELL or
-    .SHELLFLAGS set in the Makefile at any scope, and a recipe line of ``ci`` or of a target in
-    CI_TARGETS that ignores its errors. A Makefile written to hide one of these from make's own
-    database is beyond a static check, as any reviewed code is (G12).
+    conditional, a wrapped line, a variable, or the text after ``;`` counts as make counts it
+    (D-069). The problems are the settings that let a failing check pass, or that could forge
+    the printed database this function reads: an error-ignoring, dry-run, or touch flag in
+    MAKEFLAGS, or a MAKEFLAGS override; ``.IGNORE`` or ``.ONESHELL``; SHELL, .SHELLFLAGS,
+    .RECIPEPREFIX, or UV_PYTHON set in the Makefile at any scope; a ``define`` block, a
+    target-specific, or a pattern-specific variable; a check that is not a phony target with a
+    recipe of its own; and a recipe line of ``ci`` or a check that ignores its errors. This
+    catches common slips, not every way a Makefile can hide a failure (``|| true``, a
+    sub-target, a no-op recipe, a condition on a runner variable), which is why G3 also pins
+    the Makefile (D-070).
     """
-    head, _, files = database.partition("\n# Files\n")
-    files = files.split("\n# files hash-table stats", 1)[0]
+    # The last headings are make's own: a value printed earlier cannot move them (D-070).
+    head, _, files = database.rpartition("\n# Files\n")
+    files = files.rsplit("\n# files hash-table stats", 1)[0]
     problems = []
-    flags = re.search(r"^MAKEFLAGS :?= ?(.*)$", head, re.M)
-    letters = flags.group(1).split()[0] if flags and flags.group(1)[:1] not in ("", "-") else ""
-    for flag in sorted(MAKE_PASSING_FLAGS & set(letters)):
-        problems.append(f"the Makefile sets make's -{flag} flag")
     lines = database.splitlines()
-    shell = re.compile(r"^(?:#\s*)?(?:[^\s:#=]+\s*:\s*)?(?:\w+\s+)*(SHELL|\.SHELLFLAGS)\s*\S*=")
-    for i, line in enumerate(lines[1:], 1):
-        m = shell.match(line)
-        if m and "(from '" in lines[i - 1]:
+    for prev, line in itertools.pairwise(lines):
+        if line.startswith("MAKEFLAGS ") and prev.startswith("# 'override' directive (from "):
+            problems.append("the Makefile overrides MAKEFLAGS")
+        if "(from '" not in prev:
+            continue  # only a line after its origin is a variable the Makefile sets
+        if m := MAKE_REFUSED_VAR.match(line):
             problems.append(f"the Makefile sets {m.group(1)}")
+        elif re.match(r"(?:\w+\s+)*define\s", line):
+            problems.append(f"the Makefile sets a multi-line variable ({line.strip()})")
+        elif m := re.match(r"([^\s:#=]+) ?::? .*=", line):
+            problems.append(f"the Makefile sets a variable for {m.group(1)} alone")
+    for m in re.finditer(r"^MAKEFLAGS :?= ?(.*)$", head, re.M):
+        for flag in sorted(MAKE_PASSING_FLAGS & make_flags(m.group(1))):
+            problems.append(f"the Makefile sets make's -{flag} flag")
+    if re.search(r"^# [1-9][0-9]* pattern-specific variable values$", database, re.M):
+        problems.append("the Makefile sets a pattern-specific variable")
     prereqs: list[str] = []
+    own_recipe: set[str] = set()
     watched = {"ci", *CI_TARGETS}
     for block in files.split("\n\n"):
         rows = block.splitlines()
-        if not rows or "# Not a target:" in rows:
+        if not rows or rows[0] == "# Not a target:":
             continue
+        # The recipe comes last, and its text (a continued line is printed as it was written)
+        # may look like a rule or a note, so rules and notes are read only above it (D-070).
+        marker = next((i for i, r in enumerate(rows) if r.startswith("#  recipe to execute")), -1)
+        above = rows[:marker] if marker >= 0 else rows
         rules = [
             m
-            for row in rows
+            for row in above
             if (m := re.match(r"([^\s:#=]+)(::?)(?:[ \t]+(.*))?$", row)) and "=" not in row
         ]
         if not rules:
@@ -1037,12 +1149,22 @@ def make_ci_problems(database: str) -> tuple[list[str], list[str]]:
         if target == "ci":
             for rule in rules:
                 prereqs += [w for w in (rule.group(3) or "").split() if w != "|"]
-        if target in watched:
-            for row in rows:
-                prefix = re.match(r"\t([@+\- \t]*)", row)
-                if prefix and "-" in prefix.group(1):
+        phony = any(row.startswith("#  Phony target") for row in above)
+        if target in CI_TARGETS and marker >= 0 and phony:
+            own_recipe.add(target)
+        if target in watched and marker >= 0:
+            # Recipe rows follow the marker, each opening with the recipe prefix; a row after
+            # one ending in an odd number of backslashes continues that line's command.
+            joined = False
+            for row in rows[marker + 1 :]:
+                lead = re.match(r"[@+\- \t]*", row[1:])
+                if not joined and lead and "-" in lead.group():
                     problems.append(f"a recipe line of {target} ignores its errors")
                     break
+                joined = (len(row) - len(row.rstrip("\\"))) % 2 == 1
+    for target in CI_TARGETS:
+        if target not in own_recipe:
+            problems.append(f"{target} is not a phony target with a recipe of its own")
     return prereqs, problems
 
 
@@ -1057,11 +1179,21 @@ def g3(ctx: Ctx) -> str:
         f"ci.yml (sha256 {digest[:12]}) is not the reviewed file G3 pins; a new workflow needs "
         "a new CI_WORKFLOW_SHA256 in tools/ship_check.py (D-069)",
     )
-    need(rel(ctx, "Makefile").exists(), "missing Makefile")
+    names = {path.name for path in ctx.clone.iterdir()}  # exact names, on any file system
+    for name in ("GNUmakefile", "makefile"):
+        need(name not in names, f"the checkout has a {name}, which make reads before Makefile")
+    makefile = rel(ctx, "Makefile")
+    need(makefile.exists(), "missing Makefile")
     prereqs, make_problems = make_ci_problems(make_database(ctx.clone, ctx.env))
     missing = [target for target in CI_TARGETS if target not in prereqs]
     need(not missing, f"make ci does not run {', '.join(missing)}")
     need(not make_problems, "; ".join(make_problems))
+    digest = sha256_file(makefile)
+    need(
+        digest == MAKEFILE_SHA256,
+        f"Makefile (sha256 {digest[:12]}) is not the reviewed file G3 pins; a new Makefile needs "
+        "a new MAKEFILE_SHA256 in tools/ship_check.py (D-070)",
+    )
     if ctx.fast:
         keys = ("make-test", "ruff-check", "ruff-format", "mypy", "make-demo")
         parts = [ctx.results.get(k) for k in keys]
@@ -2201,9 +2333,18 @@ def g12(ctx: Ctx) -> str:
         day = utc_day(str(data.get("date")))
     except ValueError:
         raise GateError(f"latest review date {data.get('date')!r} is not a timestamp") from None
+    runs = review_run_days(ctx.clone, reviewed).get(day, 0)
+    need(runs > 0, f"the reviewed commit logs no review run on {day} (D-069)")
+    # One logged run covers one review: the reviews dated that day may not outnumber its runs,
+    # and a shallow clone would hide reviews committed before its cut (D-070).
+    need_full_history(ctx)
+    reviews = banked_review_days(ctx.clone)
+    reviews[(reviewed, str(data.get("date")))] = day
+    used = sum(1 for d in reviews.values() if d == day)
     need(
-        day in review_run_days(ctx.clone, reviewed),
-        f"the reviewed commit logs no review run on {day} (D-069)",
+        used <= runs,
+        f"{used} reviews are dated {day}, more than the {runs} review runs the reviewed commit "
+        "logs that day (D-070)",
     )
     log = rel(ctx, "docs/REVIEW_LOG.md")
     need(log.exists(), "missing docs/REVIEW_LOG.md")

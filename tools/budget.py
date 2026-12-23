@@ -73,7 +73,10 @@ def utc_day(ts: object) -> str:
     when = datetime.fromisoformat(ts)
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
-    return when.astimezone(UTC).date().isoformat()
+    try:
+        return when.astimezone(UTC).date().isoformat()
+    except OverflowError as exc:  # a time near year 1 or 9999 whose UTC date is out of range
+        raise ValueError(f"timestamp {ts!r} has no UTC date") from exc
 
 
 def check(caps: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[list[str], bool]:

@@ -87,7 +87,9 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
   `method='X'` keeps a width floor, `method='X'` becomes `--method X`; `gate` shows
   `--missing`; and `plan` shows its options in place of the keywords of `allocate`. `decompose`
   warns that statsmodels' variational-Bayes intervals are approximate and have no coverage
-  check, and suggests R with lme4 or `--no-intervals`.
+  check, and suggests R with lme4 or `--no-intervals`. Under `--policy exclude`, `rank` counts
+  the tasks on which the policy left out every run beside its dropped tasks, and its error for
+  too few tasks asks for tasks on which every model has a scored run (D-070).
 - Package metadata: project URLs, keywords, and classifiers; the deprecated license classifier
   is dropped (the license is the SPDX expression MIT); the package page is docs/evalstats.md,
   which describes the library alone, instead of the research project's README.

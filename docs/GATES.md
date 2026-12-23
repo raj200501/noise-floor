@@ -31,24 +31,31 @@ a `#` reason; no inline `mypy:` setting comment anywhere in them (D-039).
 
 ## G3 CI parity
 `.github/workflows/ci.yml` has the SHA-256 that `CI_WORKFLOW_SHA256` in tools/ship_check.py pins,
-the file a review read (D-069): YAML has layouts a short reader cannot follow, so a new workflow
-needs a new pin, and that code change makes the latest review stale (G12). As a second check, the
-file, read as YAML structure with its comments removed, runs on pushes to main and has a job whose
-`steps` include a plain `run: make ci` step (no condition, `continue-on-error`, other shell, or
-other working directory), in a job with no condition whose matrix names 3.11 and 3.12, excludes
-no combination, and passes its version to uv (`UV_PYTHON` in the job's or the step's env, or
-setup-uv's `python-version`) (B10). The Makefile is read through make's own database (`make -pq
-ci`, with `CI=true` and `GITHUB_ACTIONS=true` as on GitHub's runners and no make flags from the
-environment; D-069): the prerequisites make merges for `ci` cover lint, typecheck, test, demo,
-secrets-scan, claimcheck, freshness, and prereg-verify, so the scan and the integrity checks run
-in CI and in prepush (brief rule 6; D-053; D-064; CI checks out full history because the scan
-fails on a shallow clone), and nothing lets a failing check pass: no `-i`, `-n`, or `-t` in
-MAKEFLAGS from the Makefile, no `.IGNORE` or `.ONESHELL`, no SHELL or `.SHELLFLAGS` set in the
-Makefile at any scope, and no error-ignoring recipe line in `ci` or those eight targets. A
-Makefile written to hide one of these from make's database is left to review (G12). `make ci`
-passes in the clone; fast mode instead requires the results of make test, ruff check, ruff
-format, mypy, and make demo, while G10, G11, and G14 check the claims, freshness,
-preregistrations, and the scan.
+and the Makefile the SHA-256 that `MAKEFILE_SHA256` pins (D-069, D-070): YAML has layouts a short
+reader cannot follow, and a Makefile can hide a check's failure where no reading of make's
+database sees it, so a new workflow or Makefile needs a new pin, and that code change makes the
+latest review stale, so the ship-check cannot pass G12 until a review reads it. The checkout has
+no GNUmakefile or makefile, which make would read first. As a second check, ci.yml, read as YAML
+structure with its comments removed, runs on pushes to main and has a job whose `steps` include
+a plain `run: make ci` step (no condition, `continue-on-error`, other shell, or other working
+directory), in a job with no condition whose matrix names 3.11 and 3.12, excludes no
+combination, and passes its version to uv (`UV_PYTHON` in the job's or the step's env, or
+setup-uv's `python-version`) (B10); some valid layouts pass this reader, which is why the file is
+pinned. The Makefile is read through make's own database (`make -pq ci` in the C locale, with
+`CI=true` and `GITHUB_ACTIONS=true` as on GitHub's runners and no make flags from the
+environment; D-069, D-070): the prerequisites make merges for `ci` cover lint, typecheck, test,
+demo, secrets-scan, claimcheck, freshness, and prereg-verify, so the scan and the integrity checks
+run in CI and in prepush (brief rule 6; D-053; D-064; CI checks out full history because the
+scan fails on a shallow clone); each of the eight is a phony target with a recipe of its own; and
+the Makefile sets none of these: `-i`, `-n`, or `-t` in MAKEFLAGS (any word of it) or a
+MAKEFLAGS override, `.IGNORE` or `.ONESHELL`, SHELL, `.SHELLFLAGS`, `.RECIPEPREFIX`, or
+`UV_PYTHON` at any scope, a multi-line `define` value, a target-specific or pattern-specific
+variable, or an error-ignoring recipe line in `ci` or those eight targets. That reading does not
+catch every way to hide a failure (`|| true`, a sub-target, a no-op recipe, a condition on a
+runner variable); the pin does. `make ci` passes in the clone, run without make flags from the
+environment; fast mode instead requires the results of make test, ruff check, ruff format, mypy,
+and make demo, while G10, G11, and G14 check the claims, freshness, preregistrations, and the
+scan.
 
 ## G4 Offline demo
 `make -s demo` under a network namespace (`unshare -rn`) when the OS allows it, otherwise with
@@ -263,10 +270,13 @@ At least one `prereg/NNNN-*.md`; each touched by exactly one commit; every artif
 to HEAD or an ancestor differing only in `artifacts/review/`, `STATUS.md`, `docs/LOG.md`; every
 non-blocking issue has an id, B or N and a number or an audit prefix (CODE-, DOCS-, ENG-, FI-,
 HYG-, NEXT-, REPRO-, SEC-, STATS-) and a number, so neither the word "None" (N42) nor a gate,
-study, or decision name such as G13 or D-068 passes (D-069), and a list item of docs/REVIEW_LOG.md
-opens with it; the reviewed commit's usage ledgers log a review run on the UTC day of the review's
-`date` (D-069: the main session logs and commits the run before the review, so the run cap is
-recorded where the review can be checked against it); the stdout of `tools/review.py --validate`
+study, or decision name such as G13 or D-068 passes (D-069), and a list item of docs/REVIEW_LOG.md,
+indented at most three spaces and outside code blocks and HTML comments, opens with it; the
+reviewed commit's usage ledgers log a review run on the UTC day of the review's `date`, and the
+reviews dated that day (each committed version of latest.json once, and this review) do not
+outnumber those runs, so one logged run covers one review (D-069: the main session logs and
+commits each run before the review and commits every review, BLOCK or SHIP, so the run cap is
+recorded where a review can be checked against it); the stdout of `tools/review.py --validate`
 ends with `REVIEW: SHIP` (D-039). The drift is computed without rename detection, so a moved file
 counts at both of its paths (D-041).
 

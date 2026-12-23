@@ -1284,3 +1284,36 @@ def test_marginal_rank_intervals_get_their_own_design_note(
     assert code == 0 and "note:" not in out
     marginal = rank_confidence(read_results(csv_path), simultaneous=False, n_boot=300, seed=0)
     assert f"Note: {note}" in render_report(marginal, title="synthetic")
+
+
+def test_rank_counts_the_tasks_policy_exclude_empties(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-070: a task whose every run --policy exclude leaves out is counted with the drops, and
+    rank's error names scored runs, not attempts."""
+    rows = ["model,task,run,outcome,status"]
+    for m in "ABC":
+        for t in range(1, 7):
+            if m == "C" and t == 5:
+                continue  # C never ran t5
+            timeout = t == 6 or (m == "B" and t == 4)
+            rows.append(f"{m},t{t},1,{(t + ord(m)) % 2},{'timeout' if timeout else 'ok'}")
+    path = tmp_path / "pol.csv"
+    path.write_text("\n".join(rows) + "\n")
+    code, out, _ = _run(["rank", str(path), "--policy", "exclude", "--n-boot", "200"], capsys)
+    assert code == 0
+    assert out.splitlines()[0] == (
+        "3 models on 3 shared tasks (2 tasks dropped: some model has no scored run on them; "
+        "1 more: --policy exclude left out every run on them)"
+    )
+    code, out, _ = _run(["rank", str(path), "--policy", "fail", "--n-boot", "200"], capsys)
+    assert code == 0 and out.splitlines()[0] == (
+        "3 models on 5 shared tasks (1 tasks dropped: some model has no scored run on them)"
+    )
+    path.write_text(
+        "model,task,run,outcome,status\n"
+        + "".join(f"A,t{t},1,1,ok\nB,t{t},1,1,{'ok' if t == 1 else 'timeout'}\n" for t in (1, 2, 3))
+    )
+    code, _, err = _run(["rank", str(path), "--policy", "exclude"], capsys)
+    assert code == 1
+    assert "need at least 2 tasks on which every model has a scored run" in err
