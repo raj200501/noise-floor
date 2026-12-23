@@ -10,10 +10,14 @@ writes:
 * ``artifacts/headline_cells.json``: the E0 cells behind each headline interval
   (the list frozen in prereg/0003, extended by the ```json headline``` block of each
   banked amendment, such as the E1 cells of E0 part 2).
+
+``--check`` writes nothing: it names each output file whose text differs from a fresh
+build and exits 1 if there is one, 0 if both are current.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import sys
@@ -21,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from noisefloor.preregs import prereg_block
+from noisefloor.preregs import prereg_block, repo_path
 
 REPO = Path(__file__).resolve().parents[2]
 COVERAGE = REPO / "artifacts" / "e0" / "coverage.json"
@@ -269,9 +273,32 @@ def stale(directory: Path = COVERAGE.parent) -> list[Path]:
     return [p for p, text in outputs(directory).items() if not p.exists() or p.read_text() != text]
 
 
-def main() -> int:
-    """Write both files from the banked coverage artifacts."""
-    texts = outputs()
+def main(argv: Sequence[str] | None = None) -> int:
+    """``python -m noisefloor.e0_validity [--check]``: write both files, or check them."""
+    parser = argparse.ArgumentParser(
+        prog="python -m noisefloor.e0_validity",
+        description=(
+            "Rebuild the library's list of failing E0 cells (src/evalstats/data/validity.json) "
+            "and the headline-cell map (artifacts/headline_cells.json) from the banked "
+            "coverage artifacts in artifacts/e0."
+        ),
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; name each output that differs from a fresh build, exit 1 if any",
+    )
+    args = parser.parse_args(argv)
+    if args.check:
+        behind = stale(COVERAGE.parent)
+        for path in behind:
+            print(f"e0 validity: STALE {repo_path(path)}")
+        if behind:
+            print("e0 validity: run python -m noisefloor.e0_validity and commit its outputs")
+            return 1
+        print("e0 validity: outputs current")
+        return 0
+    texts = outputs(COVERAGE.parent)
     VALIDITY.parent.mkdir(parents=True, exist_ok=True)
     for path, text in texts.items():
         path.write_text(text)

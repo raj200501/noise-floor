@@ -473,3 +473,56 @@ def test_part_one_keeps_its_alternative_text() -> None:
     assert _alternatives(_cells(*ids, failing={"S-small-bca"})) == {
         "S-small-bca": "method='cluster_t'"
     }
+
+
+def _temporary_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, covered: int) -> Path:
+    import json
+
+    cell = {
+        "cell": "X",
+        "method": "score_interval",
+        "interval_type": "cluster_t",
+        "nominal": 0.95,
+        "replicates": 100,
+        "covered": covered,
+        "params": {"n_tasks": 10, "runs": 1, "intercept": 0.0},
+    }
+    coverage = tmp_path / "coverage.json"
+    coverage.write_text(json.dumps({"prereg": "p", "cells": [cell]}))
+    monkeypatch.setattr(e0_validity, "COVERAGE", coverage)
+    monkeypatch.setattr(e0_validity, "VALIDITY", tmp_path / "validity.json")
+    monkeypatch.setattr(e0_validity, "HEADLINE", tmp_path / "headline_cells.json")
+    return coverage
+
+
+def test_check_writes_nothing_and_fails_when_an_output_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--check`` (REPRO-3): exit 0 when both outputs are current, 1 naming each stale one."""
+    written = (tmp_path / "validity.json", tmp_path / "headline_cells.json")
+    _temporary_root(tmp_path, monkeypatch, covered=80)
+    assert e0_validity.main(["--check"]) == 1  # neither output exists yet
+    assert not any(p.exists() for p in written)
+    assert e0_validity.main([]) == 0
+    before = [p.read_text() for p in written]
+    capsys.readouterr()
+    assert e0_validity.main(["--check"]) == 0
+    assert "current" in capsys.readouterr().out
+    _temporary_root(tmp_path, monkeypatch, covered=95)  # the banked cell now passes
+    assert e0_validity.main(["--check"]) == 1
+    out = capsys.readouterr().out
+    assert str(written[0]) in out
+    assert str(written[1]) not in out  # the headline map does not depend on the count
+    assert [p.read_text() for p in written] == before
+
+
+def test_help_prints_usage_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--help`` (REPRO-9) used to rewrite both outputs; now it only prints usage."""
+    _temporary_root(tmp_path, monkeypatch, covered=80)
+    with pytest.raises(SystemExit) as stop:
+        e0_validity.main(["--help"])
+    assert stop.value.code == 0
+    assert "--check" in capsys.readouterr().out
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["coverage.json"]
