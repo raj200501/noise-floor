@@ -1654,3 +1654,55 @@ recorded before the merge.
 2. `.github/workflows/ci.yml` gives every push and manual run its own concurrency group, so a
    later push no longer cancels the run of an earlier commit on main, and every commit on main
    gets a result. A newer push to a pull request still cancels that pull request's older run.
+
+## D-062 2026-12-23 Gates G5 and G10 after the preliminary release review
+
+The preliminary G12 review of eb85572 (docs/REVIEW_LOG.md) showed two ways a hand edit of a banked
+artifact, with its claims and hashes updated to match, could pass every gate (B4 and B5). These
+are the contract readings behind the fixes:
+
+1. G5 (B5). For every cell of every banked E0 coverage artifact (`coverage.json`, and
+   `coverage-NNNN.json` for each amendment), `replicates` and `covered` are JSON integers with
+   0 <= covered <= replicates, and `coverage` and `mcse` equal exactly what the pinned
+   `noisefloor.e0.summarize` writes from those counts (both null at 0 replicates). The
+   comparison has no tolerance: it repeats summarize's double-precision operations in the same
+   order and JSON keeps every bit, so the producing arithmetic needs none, while a tolerance
+   would admit a change in the last place that can move a three-decimal value at a tie. An
+   artifact may list a cell id only once, because claims read cells by position. Each cell's
+   `params` must equal its frozen grid entry's (an empty object when the grid gives none), as
+   `method`, `interval_type` and `nominal` already must, because claims cite `params/n_tasks`
+   and `params/runs`. `mean_width` is not re-derived: no claim cites it, and the bank computes it
+   with NumPy's pairwise summation.
+2. G10 (B4). Every artifact that a claim cites, or that a `from=` block in README.md or
+   docs/REPORT.md shows, must be (a) compared in this run by a registered derived check whose
+   PASS line names it, (b) the coverage artifact of a frozen E0 grid, which G5 recounts from the
+   raw rows, or (c) a primary record listed with its reason in `PRIMARY_RECORDS` in
+   tools/ship_check.py and pinned by every claim's `artifact_sha256` (the two E2 fetch
+   manifests). Anything else fails G10, naming the file and the claim. The registry is static:
+   each check declares the files it covers, and tests stand in for proof at run time.
+3. G10 runs its derived checks in both modes, now including `noisefloor.e0_crosscheck --check`
+   and `noisefloor.reanalysis --verify`. A derived check that prints SKIPPED fails G10, as
+   skipped R tests fail G1 (D-039), so G10 needs statsmodels, R with lme4, and rpy2.
+4. `tools/validity_summary.py --check` fails on a summary whose source is not banked (an
+   orphan), and its write mode refuses while one exists. `tools/e0_coverage_check.py` stays out
+   of the gates: it reports four provenance fields that the part 1 artifact predates (REPRO-4,
+   D-052 item 3), while every cell value equals what the pinned bank writes.
+5. `make verify` ends with `VERIFY: PASS except the E0 cross-checks, skipped (<why>)` when a
+   step was skipped, instead of a bare PASS (N26). `make reproduce` names the validation
+   summaries as re-derived only when one is banked.
+
+## D-063 2026-12-23 The README's figures
+
+1. The compact gaps figure, README's first image, has its own style (`COMPACT_STYLE` in
+   src/noisefloor/report.py): the shared palette plus one neutral ink, `--quiet`, for rows that
+   are not separated, and heavier accent lines for separated rows, so that the separated pairs
+   are what the eye finds first. It is 464 px wide with 13 px text, so that on a 390 px phone
+   screen its smallest text shows at about 10 px; its height limit is unchanged, and its width
+   limit goes from 830 to 560 px. Labels move to a right-hand column of two-line labels joined
+   to their rows by leader lines; the words and numbers are unchanged. With no separated pair it
+   has no legend, as the full figure.
+2. The full gap figures take the same neutral for rows that are not separated (`GAPS_STYLE`),
+   so the figure that the compact one links to reads the same way. Every other figure keeps
+   `STYLE`.
+3. Both change src/noisefloor/report.py, which is outside the analysis-code pin, while E0 part 2
+   runs; they are among this round's `src/` changes outside the pin (D-047 item 3).
