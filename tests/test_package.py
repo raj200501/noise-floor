@@ -1,3 +1,7 @@
+import importlib
+import inspect
+import pkgutil
+
 import pytest
 
 import evalstats
@@ -20,6 +24,57 @@ def test_error_and_warning_classes_are_exported() -> None:
     assert evalstats.UnsupportedDesignWarning is validity.UnsupportedDesignWarning
     assert {"FitFailedError", "UnsupportedDesignWarning"} <= set(evalstats.__all__)
     assert evalstats.rank_confidence is rank.rank_confidence  # no existing name is rebound
+
+
+def test_new_modules_export_their_names_without_rebinding_a_module() -> None:
+    submodules = {m.name for m in pkgutil.iter_modules(evalstats.__path__)}
+    assert not submodules & set(evalstats.__all__)  # no export may shadow a submodule
+    assert evalstats.__all__ == sorted(set(evalstats.__all__))
+    for name in ("gate", "passk", "plan", "rank_studentized", "multiplicity", "readers"):
+        assert inspect.ismodule(getattr(evalstats, name)), name
+    assert callable(evalstats.gate.gate)  # the function stays in its module
+    exports = {
+        "gate": (
+            "GateResult",
+            "GateRow",
+            "GateUsageError",
+            "MissingTasksWarning",
+            "exit_code_for",
+            "render_gate",
+        ),
+        "multiplicity": ("holm",),
+        "passk": (
+            "KComparison",
+            "KScore",
+            "NearBoundaryWarning",
+            "TaskEstimates",
+            "paired_k",
+            "pass_at_k",
+            "pass_hat_k",
+            "task_estimates",
+            "task_pass_at_k",
+            "task_pass_hat_k",
+        ),
+        "plan": (
+            "Allocation",
+            "SimulatedPower",
+            "allocate",
+            "mde_t",
+            "power_t",
+            "simulate_power",
+            "tasks_needed_t",
+        ),
+        "rank_studentized": ("rank_confidence_studentized",),
+        "readers": ("concat",),
+    }
+    for module_name, names in exports.items():
+        module = importlib.import_module(f"evalstats.{module_name}")
+        for name in names:
+            assert name in evalstats.__all__, name
+            assert getattr(evalstats, name) is getattr(module, name), name
+    from evalstats import rank
+
+    assert evalstats.rank_confidence is rank.rank_confidence  # D-051: never rebound
 
 
 def test_every_cli_subcommand_runs() -> None:

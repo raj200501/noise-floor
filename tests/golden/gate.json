@@ -1,0 +1,104 @@
+{
+  "alpha_one_sided": 0.025000000000000022,
+  "baseline": "synth-alpha",
+  "decision": "fail",
+  "evalstats_version": "0.0.1",
+  "exit_code": 3,
+  "input": {
+    "columns": {
+      "model": "model",
+      "outcome": "outcome",
+      "run": "run",
+      "task": "task"
+    },
+    "outcome": "outcome column 'outcome'",
+    "path": "fixtures/demo/synthetic_results.csv",
+    "source": "table"
+  },
+  "input_sha256": {
+    "fixtures/demo/synthetic_results.csv": "b9d8b295be1d212d8cd6bab7821dbe0c30edfe23b9ed5f15f2864155f0d33b32"
+  },
+  "level": 0.95,
+  "margin": null,
+  "method": "cluster_t",
+  "missing": "fail",
+  "mode": "regression",
+  "n_baseline_tasks": 120,
+  "notes": [
+    "the decision reads the two-sided 95% interval at one end, a one-sided test at 0.025; that one-sided use has no coverage check of its own",
+    "MDE: the true regression the gate detects with power 0.8, from the paired standard error by the normal approximation; paired-t power at that effect is lower when there are few tasks; with 2 candidates, at one-sided level 0.0125"
+  ],
+  "passed": false,
+  "power": 0.8,
+  "rows": [
+    {
+      "ambiguous_runs": null,
+      "candidate": "synth-beta",
+      "comparison": {
+        "difference": {
+          "estimate": 0.022222222222222223,
+          "hi": 0.08883897846256486,
+          "level": 0.95,
+          "lo": -0.04439453401812041,
+          "method": "cluster_t"
+        },
+        "model_a": "synth-beta",
+        "model_b": "synth-alpha",
+        "n_tasks": 120,
+        "p_value": 0.5101918017008008,
+        "score_a": 0.6583333333333333,
+        "score_b": 0.6361111111111111,
+        "se": 0.033643129335244576,
+        "supported": false,
+        "t_stat": 0.6605278005141514,
+        "unpaired_tasks_a": 0,
+        "unpaired_tasks_b": 0
+      },
+      "decision": "pass",
+      "failed": false,
+      "holds_if_ambiguous_succeed": null,
+      "mde": 0.10372257386956484,
+      "n_candidate_only": 0,
+      "n_missing": 0,
+      "p_holm": 0.7449040991495997,
+      "p_one_sided": 0.7449040991495997,
+      "reason": "no regression supported (Holm-adjusted one-sided p 0.745 >= 0.025)"
+    },
+    {
+      "ambiguous_runs": null,
+      "candidate": "synth-delta",
+      "comparison": {
+        "difference": {
+          "estimate": -0.175,
+          "hi": -0.10342531972131797,
+          "level": 0.95,
+          "lo": -0.246574680278682,
+          "method": "cluster_t"
+        },
+        "model_a": "synth-delta",
+        "model_b": "synth-alpha",
+        "n_tasks": 120,
+        "p_value": 3.914328033936055e-06,
+        "score_a": 0.46111111111111114,
+        "score_b": 0.6361111111111111,
+        "se": 0.03614700507266989,
+        "supported": true,
+        "t_stat": -4.8413416173257025,
+        "unpaired_tasks_a": 0,
+        "unpaired_tasks_b": 0
+      },
+      "decision": "fail",
+      "failed": true,
+      "holds_if_ambiguous_succeed": null,
+      "mde": 0.11144208276385896,
+      "n_candidate_only": 0,
+      "n_missing": 0,
+      "p_holm": 3.914328033936055e-06,
+      "p_one_sided": 1.9571640169680274e-06,
+      "reason": "regression supported (Holm-adjusted one-sided p 3.91e-06 < 0.025)"
+    }
+  ],
+  "schema_version": 1,
+  "synthetic": true,
+  "warnings": []
+}

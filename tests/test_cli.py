@@ -246,7 +246,8 @@ def test_one_custom_agent_is_not_reported_as_two(tmp_path: Path) -> None:
 def test_messages_name_what_the_cli_can_pass(
     csv_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert "prefer --method cluster_t" in cli._flags("...; prefer method='cluster_t'")
+    methods = cli.METHOD_CHOICES["compare"]
+    assert "prefer --method cluster_t" in cli._flags("...; prefer method='cluster_t'", methods)
     assert "read_inspect(value_map=...)" in cli._flags("cannot convert 'X'; pass value_map")
     with pytest.raises(SystemExit):
         cli.main(["rank", str(csv_path), "--n-boot", "abc"])
@@ -1187,7 +1188,9 @@ def test_decompose_warns_about_variational_bayes_intervals(
     code, out, err = _run(["decompose", str(csv_path)], capsys)
     assert code == 0 and "converged: False" in out
     assert "warning: statsmodels' variational-Bayes posterior intervals (vb_posterior)" in err
-    assert "--no-intervals" in err and "evalstats[r] @ git+" in err
+    assert "approximate and have no coverage check" in err
+    assert "R with lme4" in err and "--no-intervals" in err and "evalstats[r] @ git+" in err
+    assert "narrower" not in err and "profile-likelihood" not in err  # no width comparison
     payload = _json(["decompose", str(csv_path)], capsys)
     assert payload["converged"] is False and payload["level"] == 0.95
     assert any("vb_posterior" in w for w in payload["warnings"])

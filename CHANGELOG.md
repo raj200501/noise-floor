@@ -24,16 +24,35 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
   tasks, counts a crashed or missing task as a failure by default, applies Holm's correction
   across candidates, reports the smallest regression the run could detect, and maps the
   decision to an exit code. A method whose paired cell failed E0's coverage check at the
-  design is refused (DECISIONS.md D-055, D-059).
+  design is refused (DECISIONS.md D-055, D-059). Exported at top level: `GateResult`,
+  `GateRow`, `GateUsageError`, `MissingTasksWarning`, `exit_code_for`, `render_gate`, and
+  `holm` (Holm's step-down adjustment, from `evalstats.multiplicity`). The function itself is
+  `evalstats.gate.gate`: exporting it would rebind the name `evalstats.gate` from the module
+  to the function.
 - `evalstats.plan`: a run-budget planner. `allocate` splits a budget between tasks and runs
   per task to minimize the paired t test's exact detectable effect (noncentral t); `mde_t`,
   `power_t`, and `tasks_needed_t` give the exact values beside the normal approximations of
   `mde` and `tasks_needed`; `simulate_power` checks a design by simulation (exploratory).
+  These and their results, `Allocation` and `SimulatedPower`, are exported at top level.
 - `evalstats.passk`: pass@k and pass^k with task-clustered intervals and a paired comparison;
-  exploratory for k above 1 until a coverage check is preregistered.
+  exploratory for k above 1 until a coverage check is preregistered. Exported at top level:
+  `pass_at_k`, `pass_hat_k`, `paired_k`, `task_estimates`, `task_pass_at_k`,
+  `task_pass_hat_k`, `KScore`, `KComparison`, `TaskEstimates`, and `NearBoundaryWarning`.
 - `evalstats.rank_studentized`: rank confidence sets with a studentized critical value
-  (exploratory, D-051); `rank_confidence` is unchanged.
-- `evalstats.readers.concat`: combines result tables and refuses a run that appears twice.
+  (exploratory, D-051), exported at top level as `rank_confidence_studentized`;
+  `rank_confidence` is unchanged.
+- `evalstats.readers.concat`: combines result tables and refuses a run that appears twice;
+  exported at top level as `concat`.
+- Command line: `score` gives each model's score with a task-clustered interval
+  (`cluster_wilson` by default), and pass@k and pass^k with `--pass-at K` and `--pass-hat K`;
+  `gate` runs the regression gate (exit 0 pass, 3 fail, 1 data error, 2 usage error;
+  `--summary-md PATH` appends a Markdown summary, and `--json` carries every field); `plan`
+  splits a run budget with `allocate`. `--from swebench` reads one SWE-bench report file or
+  directory per submission (`--instances`, `--label`, `--on-unknown`) and combines them with
+  `concat`. `rank` and `report` take `--method fixed-se|studentized` (studentized is
+  exploratory, D-051); `power --exact` adds the paired t test's exact MDE (`mde_t`) beside
+  the normal approximation, which stays the default; `compare --metric pass@k|pass^k --k K`
+  compares pass@k or pass^k with `paired_k`.
 - `FitFailedError`, exported at top level: raised when no optimizer fits a mixed model.
 
 ### Changed
@@ -46,6 +65,15 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
   the build backend adds (`pyproject.toml`, the package page, `LICENSE`, `.gitignore`); before,
   it packed the whole repository, tests, data snapshots, and artifacts included, under the
   library's MIT label. The wheel still contains only the evalstats package.
+- Command line (D-055): `report` takes `--status-col` and `--ambiguous` and names the statuses
+  its bounds do not cover; `compare`, `rank`, and `power` count runs that are not ok and take
+  `--policy`; bootstrap seeds default to 0, so reruns match; `--json` carries the verdicts,
+  warnings, notes, evalstats version, and a description of the input. Exit codes are 0 when a
+  command finishes, 1 for an input that cannot be read or used, 2 for a usage error, and 3 when
+  `gate` fails; the argument errors that `compare`, `rank`, `power`, and `report` already raised
+  keep exit 1. A library message's `prefer method='X'` becomes `prefer --method X` only when the
+  command accepts that method. `decompose` warns that statsmodels' variational-Bayes intervals
+  are approximate and have no coverage check, and suggests R with lme4 or `--no-intervals`.
 - Package metadata: project URLs, keywords, and classifiers; the deprecated license classifier
   is dropped (the license is the SPDX expression MIT); the package page is docs/evalstats.md,
   which describes the library alone, instead of the research project's README.

@@ -134,6 +134,9 @@ evalstats compare my_runs.csv --a agent-a --b agent-b               # paired dif
 evalstats rank my_runs.csv                                          # simultaneous rank intervals
 evalstats power my_runs.csv --a agent-a --b agent-b --effect 0.03   # MDE and tasks needed
 evalstats decompose my_runs.csv                                     # GLMM variance components
+evalstats score my_runs.csv --pass-at 3 --pass-hat 3                # scores, pass@k, and pass^k
+evalstats gate my_runs.csv --baseline agent-b --candidate agent-a   # regression gate for CI
+evalstats plan my_runs.csv --a agent-a --b agent-b --budget 2000    # tasks and runs for a budget
 evalstats report my_runs.csv > report.md                            # Markdown confidence report
 evalstats report logs/ --from inspect                               # straight from Inspect AI logs
 evalstats report jobs/my-job --from harbor                          # or from a Harbor job directory

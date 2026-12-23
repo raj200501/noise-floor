@@ -1,20 +1,23 @@
-"""Command-line interface: ``evalstats compare|power|rank|decompose|report``.
+"""Command-line interface: ``evalstats compare|rank|report|score|gate|power|plan|decompose``.
 
 Every command prints text, or with ``--json`` one JSON object that also carries the warnings and
-notes printed on stderr, the evalstats version, and a description of the input.
+notes printed on stderr, the evalstats version, and a description of the input. Exit codes: 0
+when a command finishes (for ``gate``, a pass), 1 for an input it cannot read or use, 2 for a
+usage error, and 3 when ``gate`` fails.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import math
 import os
 import re
 import sys
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, TextIO
@@ -24,27 +27,42 @@ import pandas as pd
 
 from evalstats import __version__
 from evalstats.bounds import AMBIGUOUS, PolicyReport
-from evalstats.compare import ScoreInterval, paired_difference
+from evalstats.compare import ScoreInterval, paired_difference, score_interval
+from evalstats.gate import (
+    EXIT_USAGE_ERROR,
+    MISSING_POLICIES,
+    PENDING_NOTE,
+    GateResult,
+    exit_code_for,
+    gate,
+    render_gate,
+)
+from evalstats.gate import METHODS as GATE_METHODS
 from evalstats.glmm import FitFailedError, decompose, describe
-from evalstats.intervals import INTERVAL_METHODS
+from evalstats.intervals import INTERVAL_METHODS, Interval
+from evalstats.passk import METRICS, KComparison, KScore, paired_k, pass_at_k, pass_hat_k
+from evalstats.plan import allocate, mde_t, tasks_needed_t
 from evalstats.power import PairedDesign, design_from_results, mde, tasks_needed
 from evalstats.rank import RankConfidence, rank_confidence
-from evalstats.readers import read_results
+from evalstats.rank_studentized import rank_confidence_studentized
+from evalstats.readers import concat, read_results
 from evalstats.report import (
     MISSING_STATUS,
     NO_STATUS_HINT,
     OK,
-    design_note,
+    RANK_METHODS,
     pair_verdicts,
     rank_cautions,
+    rank_notes,
     report_parts,
 )
 from evalstats.schema import OUTCOME, EvalResults, SchemaError
 
-DESCRIPTION = "Statistics for eval results: compare, power, rank, decompose, report."
+DESCRIPTION = "Statistics for eval results: one subcommand per analysis, listed below."
 EPILOG = (
     "example: evalstats report runs.csv > report.md (run 'evalstats COMMAND --help' for the "
-    "options of a command)"
+    "options of a command). Exit codes: 0 when a command finishes (gate: pass); 1 an input "
+    "that cannot be read or used; 2 a usage error; 3 gate: fail."
 )
 SUBCOMMANDS: dict[str, str] = {
     "compare": "paired comparison of two models on shared tasks",
@@ -52,14 +70,31 @@ SUBCOMMANDS: dict[str, str] = {
     "rank": "rank-confidence sets for a leaderboard",
     "decompose": "variance components of eval outcomes",
     "report": "confidence report for a leaderboard",
+    "score": "each model's score, pass@k, and pass^k with task-clustered intervals",
+    "gate": "regression gate for CI: exit 0 pass, 3 fail, 1 data error, 2 usage error",
+    "plan": "split a run budget between tasks and runs per task (exact paired t)",
 }
 # Input formats: a results table, or a harness's own output read by evalstats.adapters.
-SOURCES = ("table", "inspect", "harbor")
+SOURCES = ("table", "inspect", "harbor", "swebench")
 STATUS = "status"
 # How runs with an ambiguous status are scored (the evalstats.bounds policies but "success").
 POLICIES = ("as_scored", "exclude", "fail")
 COMPARE_METHODS = sorted({*INTERVAL_METHODS, "mover_wilson"})
+COMPARE_METRICS = ("score", *METRICS)
+SCORE_METHODS = ("cluster_wilson", "cluster_t", "bootstrap", "bca")
 RESAMPLING = ("bootstrap", "bca")
+# The --method choices of each command: a library message's "prefer method='X'" becomes
+# "prefer --method X" only when the command accepts X.
+METHOD_CHOICES: dict[str, tuple[str, ...]] = {
+    "compare": tuple(COMPARE_METHODS),
+    "rank": RANK_METHODS,
+    "report": RANK_METHODS,
+    "score": SCORE_METHODS,
+    "gate": GATE_METHODS,
+}
+GATE_SCHEMA_VERSION = 1
+EXACT_LABEL = "paired t (noncentral t)"
+NORMAL_LABEL = "normal approximation"
 REPOSITORY = "https://github.com/raj200501/noise-floor"
 _MISSING_MODULES = {
     "statsmodels": (
@@ -78,10 +113,10 @@ _MISSING_MODULES = {
     ),
 }
 VB_WARNING = (
-    "statsmodels' variational-Bayes posterior intervals (vb_posterior) are approximate, have no "
-    "coverage check, and can be much narrower than lme4's profile-likelihood intervals; for "
-    "those, install R with lme4 and then pip install "
-    f'"evalstats[r] @ git+{REPOSITORY}", or pass --no-intervals'
+    "statsmodels' variational-Bayes posterior intervals (vb_posterior) are approximate and have "
+    "no coverage check; to fit with lme4 instead, install R with lme4 and then pip install "
+    f'"evalstats[r] @ git+{REPOSITORY}" (the auto backend then uses lme4), or pass '
+    "--no-intervals"
 )
 VB_ESTIMATES_WARNING = (
     "statsmodels' variational-Bayes fit gives approximate variance estimates that no check "
@@ -93,10 +128,26 @@ MARGINAL_WARNING = (
     "entries' critical values instead of its own; the fix waits until after the E1 analysis, and "
     "simultaneous intervals (the default) are not affected"
 )
+GATE_EPILOG = (
+    "Exit codes: 0 pass; 3 fail (the data support a regression, or with --margin they do not "
+    "show non-inferiority within it); 1 data error (an input that cannot be read or gated); 2 "
+    "usage error. A baseline task with no rows for a candidate counts as a failure unless "
+    "--missing says otherwise. Exploratory (DECISIONS.md D-055). In Python the gate is "
+    "evalstats.gate.gate (the name evalstats.gate stays the module)."
+)
+SCORE_EPILOG = (
+    "pass@k and pass^k need binary outcomes; a task with fewer than K runs is left out and "
+    "counted, and K above every task's run count is refused. Their intervals are exploratory for "
+    "K above 1 (no E0 coverage cell checks them)."
+)
 
 
 class _Note(UserWarning):
     """A note for stderr and the ``notes`` list of ``--json`` output (not a warning)."""
+
+
+class UsageError(ValueError):
+    """An option the command cannot run with (exit code 2, as for an argparse error)."""
 
 
 def _note(message: str) -> None:
@@ -108,7 +159,14 @@ def _add_input(p: argparse.ArgumentParser, required: bool) -> None:
         "input",
         nargs=None if required else "?",
         help="a CSV, TSV, or JSONL results table; with --from, an Inspect AI log file or "
-        "directory, or a Harbor job directory",
+        "directory, a Harbor job directory, or a SWE-bench report file or directory",
+    )
+    p.add_argument(
+        "more_inputs",
+        nargs="*",
+        metavar="INPUT",
+        help="with --from swebench: more submissions, one report file or directory each, "
+        "listed together after the first",
     )
     p.add_argument(
         "--from",
@@ -137,6 +195,26 @@ def _add_input(p: argparse.ArgumentParser, required: bool) -> None:
         help="with --from harbor: agent_model names entries <agent>__<model>, so two agents "
         "with one model stay apart",
     )
+    p.add_argument(
+        "--instances",
+        metavar="FILE",
+        help="with --from swebench (required there): the full instance list, one id per line, "
+        "a JSON list, or JSON Lines, so that an instance without results counts",
+    )
+    p.add_argument(
+        "--label",
+        action="append",
+        metavar="NAME",
+        help="with --from swebench: the model label of an input; give it once per input, in "
+        "order (default: inferred from each path)",
+    )
+    p.add_argument(
+        "--on-unknown",
+        default="error",
+        choices=["error", "drop"],
+        help="with --from swebench: a result id outside the instance list stops the command "
+        "(error, the default) or is left out (drop)",
+    )
 
 
 def _add_statuses(p: argparse.ArgumentParser, policy: bool) -> None:
@@ -164,6 +242,18 @@ def _add_statuses(p: argparse.ArgumentParser, policy: bool) -> None:
         )
 
 
+def _add_design(p: argparse.ArgumentParser) -> None:
+    """The variance inputs of power and plan: from an input file, or given."""
+    _add_input(p, required=False)
+    p.add_argument("--a", help="first model (estimate variances from input)")
+    p.add_argument("--b", help="second model (estimate variances from input)")
+    p.add_argument("--between-var", type=float, help="between-task variance of the difference")
+    p.add_argument("--within-var", type=float, help="run-level variance of A plus B")
+    p.add_argument("--alpha", type=float, default=0.05)
+    p.add_argument("--power", type=float, default=0.8)
+    _add_statuses(p, policy=True)
+
+
 def _positive_int(text: str) -> int:
     try:
         value = int(text)
@@ -174,46 +264,62 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one block per command
     """Build the top-level argument parser."""
     parser = argparse.ArgumentParser(prog="evalstats", description=DESCRIPTION, epilog=EPILOG)
     parser.add_argument("--version", action="version", version=f"evalstats {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     seed_help = "bootstrap seed (fixed, so reruns match)"
+    rank_method_help = (
+        "critical value of the rank intervals: fixed-se (the default, rank_confidence, the "
+        "preregistered method) or studentized (rank_confidence_studentized, exploratory: no E0 "
+        "cell checks it; DECISIONS.md D-051)"
+    )
     for name, help_text in SUBCOMMANDS.items():
-        p = sub.add_parser(name, help=help_text, description=help_text)
+        epilog = {"gate": GATE_EPILOG, "score": SCORE_EPILOG}.get(name)
+        p = sub.add_parser(name, help=help_text, description=help_text, epilog=epilog)
         if name == "compare":
             _add_input(p, required=True)
             p.add_argument("--a", required=True, help="first model")
             p.add_argument("--b", required=True, help="second model")
             p.add_argument("--method", default="cluster_t", choices=COMPARE_METHODS)
+            p.add_argument(
+                "--metric",
+                default="score",
+                choices=COMPARE_METRICS,
+                help="compare scores (the default), or pass@k or pass^k with --k (exploratory "
+                "for k above 1: no E0 cell checks those intervals)",
+            )
+            p.add_argument(
+                "--k", type=_positive_int, help="with --metric pass@k or pass^k: runs per draw"
+            )
             p.add_argument("--level", type=float, default=0.95)
             p.add_argument("--n-boot", type=_positive_int, default=10_000)
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             _add_statuses(p, policy=True)
         elif name == "power":
-            _add_input(p, required=False)
-            p.add_argument("--a", help="first model (estimate variances from input)")
-            p.add_argument("--b", help="second model (estimate variances from input)")
-            p.add_argument(
-                "--between-var", type=float, help="between-task variance of the difference"
-            )
-            p.add_argument("--within-var", type=float, help="run-level variance of A plus B")
+            _add_design(p)
             p.add_argument("--tasks", type=int, nargs="+", default=[50, 100, 200, 500])
             p.add_argument("--runs", type=int, nargs="+", default=[1, 3, 5])
             p.add_argument("--effect", type=float, help="also report tasks needed for this effect")
-            p.add_argument("--alpha", type=float, default=0.05)
-            p.add_argument("--power", type=float, default=0.8)
-            _add_statuses(p, policy=True)
+            p.add_argument(
+                "--exact",
+                action="store_true",
+                help="also give the paired t test's exact MDE (noncentral t, evalstats.plan) "
+                "beside the normal approximation, which stays the default (prereg/0004 uses it)",
+            )
         elif name == "rank":
             _add_input(p, required=True)
             p.add_argument("--level", type=float, default=0.95)
             p.add_argument(
                 "--marginal",
                 action="store_true",
-                help="marginal rank intervals instead of simultaneous ones (known issue N2: an "
-                "entry's best rank uses other entries' critical values; see docs/REVIEW_LOG.md "
-                "in the repository)",
+                help="marginal rank intervals instead of simultaneous ones (with --method "
+                "fixed-se, known issue N2: an entry's best rank uses other entries' critical "
+                "values; see docs/REVIEW_LOG.md in the repository)",
+            )
+            p.add_argument(
+                "--method", default="fixed-se", choices=RANK_METHODS, help=rank_method_help
             )
             p.add_argument("--n-boot", type=_positive_int, default=2000)
             p.add_argument("--seed", type=int, default=0, help=seed_help)
@@ -235,10 +341,113 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--title", default="leaderboard", help="report title")
             p.add_argument("--level", type=float, default=0.95, help="confidence level")
             p.add_argument(
+                "--method", default="fixed-se", choices=RANK_METHODS, help=rank_method_help
+            )
+            p.add_argument(
                 "--n-boot", type=_positive_int, default=2000, help="task-bootstrap replicates"
             )
             p.add_argument("--seed", type=int, default=0, help=seed_help)
             _add_statuses(p, policy=False)
+        elif name == "score":
+            _add_input(p, required=True)
+            p.add_argument(
+                "--model",
+                action="append",
+                metavar="MODEL",
+                help="a model to score; repeat for several (default: every model)",
+            )
+            p.add_argument(
+                "--method",
+                default="cluster_wilson",
+                choices=SCORE_METHODS,
+                help="interval method (default: cluster_wilson, a Wilson interval at the "
+                f"design-effect sample size; {PENDING_NOTE})",
+            )
+            p.add_argument(
+                "--pass-at",
+                action="append",
+                type=_positive_int,
+                metavar="K",
+                help="also pass@k, the chance that one of K runs succeeds; repeat for several K",
+            )
+            p.add_argument(
+                "--pass-hat",
+                action="append",
+                type=_positive_int,
+                metavar="K",
+                help="also pass^k, the chance that all K runs succeed; repeat for several K",
+            )
+            p.add_argument("--level", type=float, default=0.95)
+            p.add_argument("--n-boot", type=_positive_int, default=10_000)
+            p.add_argument("--seed", type=int, default=0, help=seed_help)
+            _add_statuses(p, policy=True)
+        elif name == "gate":
+            _add_input(p, required=True)
+            p.add_argument("--baseline", required=True, help="the reference model")
+            p.add_argument(
+                "--candidate",
+                action="append",
+                required=True,
+                metavar="MODEL",
+                help="a model gated against the baseline; repeat for several (Holm-adjusted)",
+            )
+            p.add_argument(
+                "--margin",
+                type=float,
+                help="pass only candidates shown non-inferior within this margin, in (0, 1) on "
+                "the outcome scale (two points is 0.02), instead of failing on a supported "
+                "regression",
+            )
+            p.add_argument(
+                "--missing",
+                default="fail",
+                choices=MISSING_POLICIES,
+                help="a baseline task with no rows for a candidate (a crash, say) counts as a "
+                "failure (fail, the default), is left out (drop), or stops the gate (error)",
+            )
+            p.add_argument(
+                "--method",
+                default="cluster_t",
+                choices=GATE_METHODS,
+                help="paired interval method (bca is not offered: E0 has no paired bca cell)",
+            )
+            p.add_argument(
+                "--level",
+                type=float,
+                default=0.95,
+                help="two-sided level; the decision is one-sided at (1 - level) / 2",
+            )
+            p.add_argument(
+                "--power",
+                type=float,
+                default=0.8,
+                help="power, in [0.5, 1), at which the gate detects the regression it reports "
+                "as the MDE (a smaller regression can pass)",
+            )
+            p.add_argument("--n-boot", type=_positive_int, default=10_000)
+            p.add_argument("--seed", type=int, default=0, help=seed_help)
+            p.add_argument(
+                "--summary-md",
+                metavar="PATH",
+                help='also append a Markdown summary to PATH (for example "$GITHUB_STEP_SUMMARY")',
+            )
+            _add_statuses(p, policy=False)
+        elif name == "plan":
+            _add_design(p)
+            p.add_argument(
+                "--budget", type=float, required=True, help="total budget, in units of the costs"
+            )
+            p.add_argument("--cost-per-run", type=float, default=1.0, help="cost of one run")
+            p.add_argument(
+                "--cost-per-task",
+                type=float,
+                default=0.0,
+                help="cost paid once per task, shared by the models (for example its setup)",
+            )
+            p.add_argument("--models", type=int, default=2, help="models that run every task")
+            p.add_argument("--min-tasks", type=int, default=20, help="fewest tasks to consider")
+            p.add_argument("--max-tasks", type=int, help="most tasks available (the task pool)")
+            p.add_argument("--max-runs", type=int, default=50, help="most runs per task")
         p.add_argument("--json", action="store_true", help="print JSON")
     return parser
 
@@ -286,7 +495,60 @@ def _explain_columns(message: str, path: Path, args: argparse.Namespace) -> str:
     return f"{message}{extra}"
 
 
+def _paths(args: argparse.Namespace) -> list[str]:
+    """Every input path, the first one included (none for power or plan without input)."""
+    if not getattr(args, "input", None):
+        return []
+    return [args.input, *getattr(args, "more_inputs", [])]
+
+
+def _read_swebench(args: argparse.Namespace, paths: Sequence[str]) -> EvalResults:
+    """One SWE-bench submission per path, each read by read_swebench, combined by concat."""
+    from evalstats.adapters import read_swebench  # noqa: PLC0415 - only when asked
+
+    if not args.instances:
+        raise UsageError(
+            "--from swebench needs --instances FILE, the full instance list, so that an "
+            "instance without results counts"
+        )
+    labels = args.label or []
+    if labels and len(labels) != len(paths):
+        raise UsageError(
+            f"--label is given {len(labels)} times for {len(paths)} inputs; give one label per "
+            "input, in input order"
+        )
+    parts = [
+        read_swebench(
+            path,
+            args.instances,
+            model=labels[i] if labels else None,
+            on_unknown=args.on_unknown,
+        )
+        for i, path in enumerate(paths)
+    ]
+    first: dict[str, str] = {}
+    for path, part in zip(paths, parts, strict=True):
+        model = part.models[0]  # read_swebench gives every row of one input the same label
+        if model in first:
+            raise SchemaError(
+                f"{first[model]} and {path} both read as model {model!r}: give each submission "
+                "its own label with --label, once per input in order"
+            )
+        first[model] = path
+    return concat(*parts)
+
+
 def _load(args: argparse.Namespace) -> EvalResults:
+    paths = _paths(args)
+    if args.source == "swebench":
+        return _read_swebench(args, paths)
+    if len(paths) > 1:
+        raise UsageError(
+            f"{len(paths)} input paths: only --from swebench takes several (one report per "
+            f"submission); --from {args.source} reads one"
+        )
+    if args.instances or args.label:
+        raise UsageError("--instances and --label go with --from swebench")
     if args.source == "inspect":
         from evalstats.adapters import read_inspect  # noqa: PLC0415 - only when asked
 
@@ -300,8 +562,8 @@ def _load(args: argparse.Namespace) -> EvalResults:
     path = Path(args.input)
     if path.is_dir():
         raise SchemaError(
-            f"{args.input} is a directory: for Inspect AI logs pass --from inspect, and for a "
-            "Harbor job pass --from harbor"
+            f"{args.input} is a directory: for Inspect AI logs pass --from inspect, for a "
+            "Harbor job --from harbor, and for SWE-bench results --from swebench"
         )
     try:
         return read_results(
@@ -336,7 +598,7 @@ def _check_models(results: EvalResults, names: Sequence[str]) -> None:
 
 
 def _outcome(args: argparse.Namespace, results: EvalResults | None) -> str | None:
-    """Where the outcomes come from: a column, a scorer, or a reward key."""
+    """Where the outcomes come from: a column, a scorer, a reward key, or resolved instances."""
     if not getattr(args, "input", None):
         return None
     if args.source == "inspect":
@@ -351,6 +613,8 @@ def _outcome(args: argparse.Namespace, results: EvalResults | None) -> str | Non
         if args.reward_key:
             return f"reward {args.reward_key!r}"
         return "reward 'reward', or the only reward"
+    if args.source == "swebench":
+        return "1 for a resolved instance, 0 for any other listed instance"
     return f"outcome column {args.outcome_col!r}"
 
 
@@ -363,6 +627,13 @@ def _input(args: argparse.Namespace, results: EvalResults | None) -> dict[str, A
         info |= {"scorer": args.scorer, "value_key": args.value_key, "run_key": args.run_key}
     elif args.source == "harbor":
         info |= {"reward_key": args.reward_key, "model_label": args.model_label}
+    elif args.source == "swebench":
+        info |= {
+            "paths": _paths(args),
+            "instances": args.instances,
+            "labels": args.label,
+            "on_unknown": args.on_unknown,
+        }
     else:
         info["columns"] = {
             "model": args.model_col,
@@ -383,9 +654,9 @@ def _status_col(args: argparse.Namespace, results: EvalResults) -> str | None:
     return None
 
 
-def _check_ambiguous(args: argparse.Namespace) -> None:
+def _check_ambiguous(args: argparse.Namespace, error: type[ValueError] = SchemaError) -> None:
     if OK in args.ambiguous:
-        raise SchemaError(f"--ambiguous cannot list {OK!r}, the status of a normal run")
+        raise error(f"--ambiguous cannot list {OK!r}, the status of a normal run")
 
 
 def _not_ok(results: EvalResults, models: Sequence[str], col: str) -> dict[str, dict[str, Any]]:
@@ -496,11 +767,27 @@ def _emit(text: str) -> None:
 Result = tuple[dict[str, Any], str]
 
 
+def _k_lines(res: KScore | KComparison) -> list[str]:
+    """The flags of a pass@k or pass^k result, as the text shows them."""
+    lines = []
+    if res.exploratory:
+        lines.append("exploratory: no coverage cell")
+    if res.degenerate:
+        lines.append("degenerate interval")
+    return lines
+
+
 def cmd_compare(args: argparse.Namespace) -> Result:
     """Run ``evalstats compare``; return its JSON payload and its text."""
     if args.a == args.b:
         raise SchemaError("--a and --b name the same model; compare two different models")
+    if args.metric == "score" and args.k is not None:
+        raise UsageError("--k goes with --metric pass@k or pass^k")
+    if args.metric != "score" and args.k is None:
+        raise UsageError(f"--metric {args.metric} needs --k, the number of runs per draw")
     results, status = _scored(args, [args.a, args.b])
+    if args.metric != "score":
+        return _compare_k(args, results, status)
     shared = len(results.paired(args.a, args.b).tasks)
     if args.method in RESAMPLING and shared < 2:
         raise SchemaError(
@@ -530,8 +817,58 @@ def cmd_compare(args: argparse.Namespace) -> Result:
             + f" at {100 * d.level:g}%",
         ]
     )
-    payload = asdict(res) | {"supported": res.supported, "input": _input(args, results)} | status
+    payload = (
+        asdict(res)
+        | {"supported": res.supported, "metric": "score", "input": _input(args, results)}
+        | status
+    )
     return payload, text
+
+
+def _compare_k(args: argparse.Namespace, results: EvalResults, status: dict[str, Any]) -> Result:
+    """``evalstats compare --metric pass@k|pass^k``: paired_k on the per-task estimates."""
+    res = paired_k(
+        results,
+        args.a,
+        args.b,
+        args.k,
+        metric=args.metric,
+        method=args.method,
+        level=args.level,
+        n_boot=args.n_boot,
+        seed=args.seed,
+    )
+    if args.method in RESAMPLING and res.n_tasks < 2:
+        raise SchemaError(
+            f"--method {args.method} needs at least 2 shared tasks with {args.k} runs of each "
+            f"model, and {args.a!r} and {args.b!r} have {res.n_tasks}"
+        )
+    d = res.difference
+    lines = [
+        f"{res.model_a} vs {res.model_b}, {res.label}, on {res.n_tasks} shared tasks with at "
+        f"least {res.k} runs of each (unpaired: {res.unpaired_tasks_a} only in A, "
+        f"{res.unpaired_tasks_b} only in B; fewer than {res.k} runs: {res.n_dropped_a} tasks of "
+        f"A, {res.n_dropped_b} of B)",
+        f"{res.label} A {res.score_a:.4f}, {res.label} B {res.score_b:.4f}",
+        f"difference A - B {d.estimate:+.4f}, {100 * d.level:g}% CI "
+        f"[{d.lo:+.4f}, {d.hi:+.4f}] ({d.method})",
+        f"paired t {res.t_stat:.3f}, p = {res.p_value:.4g}; ordering "
+        + ("supported" if res.supported else "not supported")
+        + f" at {100 * d.level:g}%",
+        *_k_lines(res),
+    ]
+    payload = (
+        asdict(res)
+        | {
+            "supported": res.supported,
+            "label": res.label,
+            "exploratory": res.exploratory,
+            "degenerate": res.degenerate,
+            "input": _input(args, results),
+        }
+        | status
+    )
+    return payload, "\n".join(lines)
 
 
 def _power_design(results: EvalResults, model_a: str, model_b: str) -> PairedDesign:
@@ -578,11 +915,10 @@ def _input_size(results: EvalResults, model_a: str, model_b: str) -> tuple[int, 
     return len(pair.tasks), max(1, math.floor(median)), median
 
 
-def cmd_power(args: argparse.Namespace) -> Result:
-    """Run ``evalstats power``; return its JSON payload and its text."""
-    results: EvalResults | None = None
-    status: dict[str, Any] = {"policy": None, "status_counts": None}
-    size: tuple[int, int, float] | None = None
+def _design(
+    args: argparse.Namespace,
+) -> tuple[PairedDesign, str, EvalResults | None, dict[str, Any]]:
+    """The design of power and plan: estimated from the input, or given; with its status."""
     if args.input:
         if not (args.a and args.b):
             raise SchemaError("--a and --b are required with an input file")
@@ -590,50 +926,84 @@ def cmd_power(args: argparse.Namespace) -> Result:
             raise SchemaError("--a and --b name the same model; compare two different models")
         results, status = _scored(args, [args.a, args.b])
         design = _power_design(results, args.a, args.b)
-        source = f"estimated from {args.input} ({args.a} vs {args.b})"
-        size = _input_size(results, args.a, args.b)
-    elif args.source != "table":
+        return design, f"estimated from {args.input} ({args.a} vs {args.b})", results, status
+    if args.source != "table":
         raise SchemaError("--from needs an input path")
-    elif args.policy != "as_scored":
+    if args.policy != "as_scored":
         raise SchemaError("--policy needs an input file")
-    elif args.between_var is not None and args.within_var is not None:
+    if args.between_var is not None and args.within_var is not None:
         design = PairedDesign(args.between_var, args.within_var)
-        source = "given"
-    else:
-        raise SchemaError("give an input file with --a/--b, or --between-var and --within-var")
-    rows = [
+        return design, "given", None, {"policy": None, "status_counts": None}
+    raise SchemaError("give an input file with --a/--b, or --between-var and --within-var")
+
+
+def _exact(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Call an evalstats.plan function, its ValueErrors made usage errors.
+
+    Those name an option the planner cannot use: fewer than 2 tasks, or power at or below alpha.
+    """
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as exc:
+        raise UsageError(f"--exact: {exc}") from exc
+
+
+def cmd_power(args: argparse.Namespace) -> Result:
+    """Run ``evalstats power``; return its JSON payload and its text."""
+    design, source, results, status = _design(args)
+    rows: list[dict[str, Any]] = [
         {"tasks": t, "runs": k, "mde": mde(design, t, k, alpha=args.alpha, power=args.power)}
         for t in args.tasks
         for k in args.runs
     ]
+    methods = {"mde": NORMAL_LABEL}
+    if args.exact:
+        methods["mde_t"] = EXACT_LABEL
+        for row in rows:
+            row["mde_t"] = _exact(
+                mde_t, design, row["tasks"], row["runs"], alpha=args.alpha, power=args.power
+            )
+    named = f"; mde: {NORMAL_LABEL}; mde_t: {EXACT_LABEL}" if args.exact else f" ({NORMAL_LABEL})"
     lines = [
         f"variances {source}: between {design.between_task_var:.5f}, "
         f"within {design.within_task_var:.5f}",
-        f"MDE at alpha {args.alpha:g}, power {args.power:g} (normal approximation)",
+        f"MDE at alpha {args.alpha:g}, power {args.power:g}{named}",
     ]
     own: dict[str, Any] | None = None
-    if size is not None:
-        tasks, runs, median = size
+    if results is not None:  # estimated from an input: its own size, before the grid
+        tasks, runs, median = _input_size(results, args.a, args.b)
         own = {
             "tasks": tasks,
             "runs": runs,
             "median_runs": median,
             "mde": mde(design, tasks, runs, alpha=args.alpha, power=args.power),
         }
+        value = f"{own['mde']:.4f}"
+        if args.exact:
+            own["mde_t"] = _exact(mde_t, design, tasks, runs, alpha=args.alpha, power=args.power)
+            value = f"mde {own['mde']:.4f}, mde_t {own['mde_t']:.4f}"
         median_text = "the median" if runs == median else f"the median, {median:g}, rounded down"
         lines.append(
             f"at the input's size, {_count(tasks, 'shared task')} and {_count(runs, 'run')} per "
-            f"entry and task ({median_text}): {own['mde']:.4f}"
+            f"entry and task ({median_text}): {value}"
         )
-    lines += [
-        f"{'tasks':>6} {'runs':>5} {'mde':>8}",
-        *[f"{r['tasks']:>6} {r['runs']:>5} {r['mde']:>8.4f}" for r in rows],
-    ]
+    if args.exact:
+        lines += [
+            f"{'tasks':>6} {'runs':>5} {'mde':>8} {'mde_t':>8}",
+            *[f"{r['tasks']:>6} {r['runs']:>5} {r['mde']:>8.4f} {r['mde_t']:>8.4f}" for r in rows],
+        ]
+    else:
+        lines += [
+            f"{'tasks':>6} {'runs':>5} {'mde':>8}",
+            *[f"{r['tasks']:>6} {r['runs']:>5} {r['mde']:>8.4f}" for r in rows],
+        ]
     payload: dict[str, Any] = {
         "design": asdict(design),
         "source": source,
         "input_size": own,
         "rows": rows,
+        "exact": args.exact,
+        "mde_methods": methods,
         "input": _input(args, results),
     } | status
     if args.effect is not None:
@@ -646,6 +1016,69 @@ def cmd_power(args: argparse.Namespace) -> Result:
             f"tasks needed for effect {args.effect:g}: "
             + ", ".join(f"{n} at {k} runs" for k, n in needed.items())
         )
+        if args.exact:
+            exact = {
+                str(k): _exact(
+                    tasks_needed_t, args.effect, design, k, alpha=args.alpha, power=args.power
+                )
+                for k in args.runs
+            }
+            payload["tasks_needed"]["by_runs_t"] = exact
+            lines.append(
+                f"tasks needed for effect {args.effect:g}, {EXACT_LABEL}: "
+                + ", ".join(f"{n} at {k} runs" for k, n in exact.items())
+            )
+    return payload, "\n".join(lines)
+
+
+def cmd_plan(args: argparse.Namespace) -> Result:
+    """Run ``evalstats plan``: evalstats.plan.allocate on the design; return payload and text."""
+    design, source, results, status = _design(args)
+    alloc = allocate(
+        design,
+        args.budget,
+        cost_per_run=args.cost_per_run,
+        cost_per_task=args.cost_per_task,
+        models=args.models,
+        min_tasks=args.min_tasks,
+        max_tasks=args.max_tasks,
+        max_runs=args.max_runs,
+        alpha=args.alpha,
+        power=args.power,
+    )
+    k_star = (
+        "none (it needs a positive cost per task and both variances positive)"
+        if alloc.k_star is None
+        else f"{alloc.k_star:.2f}"
+    )
+    lines = [
+        f"variances {source}: between {design.between_task_var:.5f}, "
+        f"within {design.within_task_var:.5f}",
+        f"budget {args.budget:g} for {args.models} models (a run costs {args.cost_per_run:g}, a "
+        f"task {args.cost_per_task:g}): {_count(alloc.tasks, 'task')} x "
+        f"{_count(alloc.runs, 'run')} per model and task, cost {alloc.cost:g}",
+        f"MDE at alpha {args.alpha:g}, power {args.power:g}: {alloc.mde_t:.4f} {EXACT_LABEL}, "
+        f"{alloc.mde_normal:.4f} {NORMAL_LABEL}",
+        f"paired t power at the normal-approximation MDE: {alloc.power_t:.3f}",
+        f"continuous optimum of runs per task ({NORMAL_LABEL}, ignoring whole numbers and "
+        f"caps): {k_star}",
+    ]
+    payload: dict[str, Any] = {
+        "allocation": asdict(alloc),
+        "design": asdict(design),
+        "source": source,
+        "budget": args.budget,
+        "costs": {"per_run": args.cost_per_run, "per_task": args.cost_per_task},
+        "models": args.models,
+        "limits": {
+            "min_tasks": args.min_tasks,
+            "max_tasks": args.max_tasks,
+            "max_runs": args.max_runs,
+        },
+        "alpha": args.alpha,
+        "power": args.power,
+        "input": _input(args, results),
+    } | status
     return payload, "\n".join(lines)
 
 
@@ -695,7 +1128,7 @@ def cmd_decompose(args: argparse.Namespace) -> Result:
     return payload, "\n".join(lines)
 
 
-def _rank_payload(rc: RankConfidence) -> dict[str, Any]:
+def _rank_payload(rc: RankConfidence, method: str = "fixed-se") -> dict[str, Any]:
     """A rank result for JSON, with the verdicts its properties hold (asdict skips them)."""
     data = asdict(rc)
     for item, interval in zip(data["intervals"], rc.intervals, strict=True):
@@ -703,6 +1136,8 @@ def _rank_payload(rc: RankConfidence) -> dict[str, Any]:
     return data | {
         "share_adjacent_supported": rc.share_adjacent_supported,
         "top_set": list(rc.top_set),
+        "method": method,
+        "exploratory": method == "studentized",
     }
 
 
@@ -719,24 +1154,25 @@ def _bounds_payload(bounds: PolicyReport | None, ranks: RankConfidence | None) -
 def cmd_rank(args: argparse.Namespace) -> Result:
     """Run ``evalstats rank``; return its JSON payload and its text."""
     results, status = _scored(args)
-    rc = rank_confidence(
+    ranker = rank_confidence_studentized if args.method == "studentized" else rank_confidence
+    rc = ranker(
         results,
         level=args.level,
         simultaneous=not args.marginal,
         n_boot=args.n_boot,
         seed=args.seed,
     )
-    if args.marginal:
+    if args.marginal and args.method == "fixed-se":  # studentized uses each entry's own value
         warnings.warn(MARGINAL_WARNING, stacklevel=1)
     cautions = rank_cautions(rc)
-    note = design_note(rc.n_tasks, simultaneous=rc.simultaneous)
-    notes = [] if note is None else [note]
+    notes = rank_notes(rc, args.method)  # design_note's for fixed-se, by the kind of intervals
     kind = "simultaneous" if rc.simultaneous else "marginal"
+    method = f"method {args.method}" + (", exploratory" if args.method == "studentized" else "")
     width = max(len(r.model) for r in rc.intervals)
     lines = [
         f"{len(rc.intervals)} models on {rc.n_tasks} shared tasks "
         f"({rc.dropped_tasks} tasks dropped: not attempted by every model)",
-        f"{100 * rc.level:g}% {kind} rank intervals ({rc.n_boot} task resamples)",
+        f"{100 * rc.level:g}% {kind} rank intervals ({rc.n_boot} task resamples; {method})",
         f"{'rank':>4}  {'model':<{width}} {'score':>6}  interval",
         *[
             f"{r.rank:>4}  {r.model:<{width}} {r.score:6.3f}  [{r.best_rank}, {r.worst_rank}]"
@@ -753,20 +1189,159 @@ def cmd_rank(args: argparse.Namespace) -> Result:
         *[f"note: {n}" for n in notes],
     ]
     payload = (
-        _rank_payload(rc)
+        _rank_payload(rc, args.method)
         | {"cautions": cautions, "notes": notes, "input": _input(args, results)}
         | status
     )
     return payload, "\n".join(lines)
 
 
-def _score_payload(score: ScoreInterval) -> dict[str, Any]:
-    """A single entry's score for JSON: the interval as shown (cut to [0, 1]) and as computed."""
+def _score_payload(score: ScoreInterval | KScore) -> dict[str, Any]:
+    """A score for JSON: the interval as shown (cut to [0, 1]) and as computed (``uncut``)."""
     data = asdict(score)
     iv = score.interval
     data["interval"] |= {"lo": max(0.0, iv.lo), "hi": min(1.0, iv.hi)}
     data["uncut"] = {"lo": iv.lo, "hi": iv.hi}
+    if isinstance(score, KScore):
+        data |= {
+            "estimate": score.estimate,
+            "label": score.label,
+            "exploratory": score.exploratory,
+            "degenerate": score.degenerate,
+        }
     return data
+
+
+def _score_line(model: str, width: int, label: str, iv: Interval, *, tasks: int, extra: str) -> str:
+    lo, hi = max(0.0, iv.lo), min(1.0, iv.hi)
+    flags = [extra] if extra else []
+    if (lo, hi) != (iv.lo, iv.hi):
+        flags.append("cut to [0, 1]")
+    return f"{model:<{width}}  {label:<8} {iv.estimate:8.3f}  [{lo:.3f}, {hi:.3f}]  {tasks:>5}" + (
+        "  " + "; ".join(flags) if flags else ""
+    )
+
+
+def cmd_score(args: argparse.Namespace) -> Result:
+    """Run ``evalstats score``: score_interval, pass@k, and pass^k per model."""
+    chosen = list(dict.fromkeys(args.model)) if args.model else None
+    results, status = _scored(args, chosen)
+    models = chosen or results.models
+    measures = (
+        ("pass_at_k", "--pass-at", pass_at_k, list(dict.fromkeys(args.pass_at or []))),
+        ("pass_hat_k", "--pass-hat", pass_hat_k, list(dict.fromkeys(args.pass_hat or []))),
+    )
+    options = {"method": args.method, "level": args.level, "n_boot": args.n_boot, "seed": args.seed}
+    width = max(5, *(len(m) for m in models))
+    pct = f"{100 * args.level:g}%"
+    lines = [
+        f"{_count(len(models), 'model')}; {pct} intervals ({args.method}); a score averages each "
+        "task's mean outcome over the model's tasks",
+        f"{'model':<{width}}  {'measure':<8} {'estimate':>8}  {'interval':<14}  {'tasks':>5}",
+    ]
+    entries = []
+    for model in models:
+        score = score_interval(results, model, **options)
+        lines.append(
+            _score_line(model, width, "score", score.interval, tasks=score.n_tasks, extra="")
+        )
+        entry: dict[str, Any] = {"model": model, "score": _score_payload(score)}
+        for key, flag, fn, ks in measures:
+            entry[key] = []
+            for k in ks:
+                try:
+                    res = fn(results, model, k, **options)
+                except SchemaError as exc:
+                    raise SchemaError(f"{flag} {k}: {exc}") from exc
+                if res.n_dropped:
+                    _note(
+                        f"{model}: {res.label} leaves out {_count(res.n_dropped, 'task')} with "
+                        f"fewer than {k} runs; if runs went missing for reasons tied to success, "
+                        "that can bias it"
+                    )
+                extra = "; ".join(_k_lines(res))
+                lines.append(
+                    _score_line(
+                        model, width, res.label, res.interval, tasks=res.n_tasks, extra=extra
+                    )
+                )
+                entry[key].append(_score_payload(res))
+        entries.append(entry)
+    notes = []
+    if args.method == "cluster_wilson":
+        notes.append(f"method cluster_wilson: {PENDING_NOTE}")
+    if any(k > 1 for *_, ks in measures for k in ks):
+        notes.append(
+            "pass@k and pass^k for k above 1 are exploratory: no E0 cell checks their intervals"
+        )
+    lines += [f"note: {n}" for n in notes]
+    payload = {
+        "method": args.method,
+        "level": args.level,
+        "models": entries,
+        "notes": notes,
+        "input": _input(args, results),
+    } | status
+    return payload, "\n".join(lines)
+
+
+def _sha256(path: Path) -> str:
+    """SHA-256 of a file's bytes; for a directory, of each file's relative path and digest.
+
+    The walk does not enter symlinked directories, so a link loop cannot stall it.
+    """
+    if path.is_dir():
+        digest = hashlib.sha256()
+        files = sorted(Path(root, name) for root, _, names in os.walk(path) for name in names)
+        for file in (f for f in files if f.is_file()):
+            digest.update(f"{file.relative_to(path).as_posix()}\0{_sha256(file)}\n".encode())
+        return digest.hexdigest()
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def _gate_payload(result: GateResult) -> dict[str, Any]:
+    """Every field of a gate result for JSON, with the verdicts its properties hold."""
+    data = asdict(result) | {"passed": result.passed}
+    for item, row in zip(data["rows"], result.rows, strict=True):
+        item["failed"] = row.failed
+        item["comparison"]["supported"] = row.comparison.supported
+    return data
+
+
+def cmd_gate(args: argparse.Namespace) -> Result:
+    """Run ``evalstats gate``; its payload carries the exit code (0 pass, 3 fail)."""
+    _check_ambiguous(args, UsageError)
+    results = _load(args)
+    result = gate(  # checks names and options (exit 2) before the models (exit 1)
+        results,
+        args.baseline,
+        args.candidate,
+        margin=args.margin,
+        missing=args.missing,
+        method=args.method,
+        level=args.level,
+        power=args.power,
+        n_boot=args.n_boot,
+        seed=args.seed,
+        status_col=_status_col(args, results) or STATUS,
+        ambiguous=args.ambiguous,
+    )
+    if args.summary_md:
+        summary = Path(args.summary_md)
+        lead = "\n" if summary.is_file() and summary.stat().st_size else ""
+        try:
+            with summary.open("a", encoding="utf-8") as fh:
+                fh.write(f"{lead}{render_gate(result, markdown=True)}\n")
+        except OSError as exc:
+            raise OSError(f"cannot write --summary-md {args.summary_md}: {exc}") from exc
+    files = [*_paths(args), *([args.instances] if args.source == "swebench" else [])]
+    payload = _gate_payload(result) | {
+        "schema_version": GATE_SCHEMA_VERSION,
+        "input": _input(args, results),
+        "input_sha256": {path: _sha256(Path(path)) for path in files},
+    }
+    return payload, render_gate(result)
 
 
 def cmd_report(args: argparse.Namespace) -> Result:
@@ -784,6 +1359,7 @@ def cmd_report(args: argparse.Namespace) -> Result:
         status_col=col,
         source=args.source,
         outcome=_outcome(args, results),
+        rank_method=args.method,
     )
     others = parts.other_statuses
     if others:
@@ -797,7 +1373,7 @@ def cmd_report(args: argparse.Namespace) -> Result:
         )
     ranks, score = parts.ranks, parts.score
     payload = {
-        "ranks": None if ranks is None else _rank_payload(ranks),
+        "ranks": None if ranks is None else _rank_payload(ranks, parts.rank_method),
         "score": None if score is None else _score_payload(score),
         "skipped": None if ranks is not None else "one entry: there is nothing to rank",
         "policy_bounds": _bounds_payload(parts.bounds, ranks),
@@ -817,22 +1393,40 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], Result]] = {
     "decompose": cmd_decompose,
     "rank": cmd_rank,
     "report": cmd_report,
+    "score": cmd_score,
+    "gate": cmd_gate,
+    "plan": cmd_plan,
 }
 
 
 # Library messages name keyword arguments ("pass run_key='eval_epoch'"); here they are flags.
-_KEYWORD = re.compile(r"\bpass (run_key|reward_key|value_key|model_label)(?:='([^']*)')?")
+_KEYWORD = re.compile(
+    r"\bpass (run_key|reward_key|value_key|model_label|on_unknown)(?:='([^']*)')?"
+)
+_PREFER = re.compile(r"\bprefer method='([^']*)'")
 
 
-def _flags(message: str) -> str:
+def _flags(message: str, methods: Collection[str] = ()) -> str:
+    """A library message with the command's flags in place of keyword arguments.
+
+    ``prefer method='X'`` becomes ``prefer --method X`` only when ``X`` is in ``methods``, the
+    command's ``--method`` choices; otherwise the advice keeps its Python form.
+    """
+
     def flag(m: re.Match[str]) -> str:
         value = f" {m.group(2)}" if m.group(2) else ""
         return f"pass --{m.group(1).replace('_', '-')}{value}"
 
+    def method(m: re.Match[str]) -> str:
+        return f"prefer --method {m.group(1)}" if m.group(1) in methods else m.group(0)
+
     message = message.replace(
         "pass value_map", "map such values with read_inspect(value_map=...) in Python"
     )
-    message = re.sub(r"\bprefer method='([^']*)'", r"prefer --method \1", message)
+    message = message.replace(
+        "pass categories= to map them", "map them with read_swebench(categories=...) in Python"
+    )
+    message = _PREFER.sub(method, message)
     return _KEYWORD.sub(flag, message)
 
 
@@ -866,7 +1460,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
     """Run the CLI and return a process exit code."""
     args = build_parser().parse_args(argv)
     prefix = f"evalstats {args.command}"
+    methods = METHOD_CHOICES.get(args.command, ())
     captured: dict[str, list[str]] = {"warning": [], "note": []}
+    exit_code = 0
 
     def show(  # noqa: PLR0917 - the signature of warnings.showwarning
         message: Warning | str,
@@ -877,19 +1473,21 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
         line: str | None = None,
     ) -> None:
         kind = "note" if issubclass(category, _Note) else "warning"
-        text = _flags(str(message))
+        text = _flags(str(message), methods)
         captured[kind].append(text)
         _to_stderr(f"{prefix}: {kind}: {text}")
 
-    def fail(message: str) -> int:
+    def fail(message: str, code: int = 1) -> int:
         _to_stderr(f"{prefix}: error: {_one_line(message)}")
-        return 1
+        return code
 
     with warnings.catch_warnings():
         warnings.showwarning = show
         warnings.simplefilter("always", _Note)
         try:
             payload, text = COMMANDS[args.command](args)
+            if args.command == "gate":
+                exit_code = int(payload["exit_code"])
             payload |= {
                 "warnings": captured["warning"],
                 "notes": [*payload.get("notes", []), *captured["note"]],
@@ -907,7 +1505,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
         except FitFailedError as exc:
             return fail(f"the model could not be fitted: {exc}")
         except (SchemaError, ValueError, OSError) as exc:
-            return fail(_flags(str(exc)))
+            # 2 for a usage error (the gate's own included), 1 for data that cannot be used.
+            code = EXIT_USAGE_ERROR if isinstance(exc, UsageError) else exit_code_for(exc)
+            return fail(_flags(str(exc), methods), code)
         except Exception as exc:
             if type(exc).__name__ != "RRuntimeError":  # rpy2's, which subclasses Exception
                 raise
@@ -915,10 +1515,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit code
     try:
         _emit(text)
     except BrokenPipeError:  # the reader went away (for example `| head`): stop quietly
-        _quiet(sys.stdout)
+        _quiet(sys.stdout)  # and keep the exit code: a gate's decision still sets it
     except KeyboardInterrupt:
         return 130
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

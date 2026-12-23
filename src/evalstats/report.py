@@ -1,17 +1,20 @@
 """Confidence reports for a leaderboard: which of its orderings the data support.
 
-:func:`confidence_report` turns one row per run into a Markdown report (``evalstats report``
-on the command line). It opens with a line describing the input (where the outcomes come from,
+:func:`confidence_report` turns one row per run into a Markdown report (``evalstats report`` on
+the command line). It opens with a line describing the input (where the outcomes come from,
 runs per task, run statuses, and the evalstats version), then gives each entry's score with a
 simultaneous rank interval, each adjacent ordering with its paired interval and whether the
-data support it, and a caution wherever two of these verdicts disagree. When the rows carry a
-``status`` column (the harness adapters in :mod:`evalstats.adapters` add one), a section bounds
-each score over every way of scoring runs that ended in timeouts, infrastructure errors, or
-flags, and names, with their counts, the statuses that are neither ``ok`` nor ambiguous: such
-runs are scored as recorded and no bound covers them. Every section uses the tasks every entry
-attempted, and the bounds follow the ranking's order, so a pair of neighbours is the same pair
-in each section. With a single entry there is nothing to rank: the report gives its score with
-a task-clustered interval, and its bounds.
+data support it, and a caution wherever two of these verdicts disagree. The rank intervals use
+the preregistered fixed-standard-error critical value of :func:`evalstats.rank_confidence` by
+default, or with ``rank_method="studentized"`` the exploratory critical value of
+:func:`evalstats.rank_confidence_studentized` (DECISIONS.md D-051), and the report says which.
+When the rows carry a ``status`` column (the harness adapters in :mod:`evalstats.adapters` add
+one), a section bounds each score over every way of scoring runs that ended in timeouts,
+infrastructure errors, or flags, and names, with their counts, the statuses that are neither
+``ok`` nor ambiguous: such runs are scored as recorded and no bound covers them. Every section
+uses the tasks every entry attempted, and the bounds follow the ranking's order, so a pair of
+neighbours is the same pair in each section. With a single entry there is nothing to rank: the
+report gives its score with a task-clustered interval, and its bounds.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from scipy import stats
 from evalstats.bounds import AMBIGUOUS, PolicyReport, policy_bounds
 from evalstats.compare import ScoreInterval, score_interval
 from evalstats.rank import RankConfidence, rank_confidence
+from evalstats.rank_studentized import rank_confidence_studentized
 from evalstats.schema import EvalResults
 
 SYNTHETIC_NOTE = "**Synthetic data.** The rows are marked synthetic; these are not model results."
@@ -53,7 +57,20 @@ MARGINAL_NOTE = (
     "other entries' critical values instead of its own. The fix waits until after the E1 "
     "analysis; simultaneous intervals are not affected."
 )
-SOURCE_NAMES = {"table": "a results table", "inspect": "Inspect AI logs", "harbor": "a Harbor job"}
+SOURCE_NAMES = {
+    "table": "a results table",
+    "inspect": "Inspect AI logs",
+    "harbor": "a Harbor job",
+    "swebench": "SWE-bench reports",
+}
+RANK_METHODS = ("fixed-se", "studentized")
+"""Rank critical values: ``fixed-se`` (:func:`evalstats.rank_confidence`, preregistered) or
+``studentized`` (:func:`evalstats.rank_confidence_studentized`, exploratory; D-051)."""
+STUDENTIZED_NOTE = (
+    "the studentized critical value (rank method studentized) is exploratory: it is not "
+    "preregistered, and no E0 cell checks its coverage at any number of tasks (DECISIONS.md "
+    "D-051); fixed-se, the default, is the preregistered method."
+)
 
 
 def _statuses(ambiguous: Sequence[str]) -> tuple[str, ...]:
@@ -67,6 +84,13 @@ def shared_results(results: EvalResults) -> EvalResults:
     return results.subset(tasks=list(shared))
 
 
+def _check_rank_method(rank_method: str) -> None:
+    if rank_method not in RANK_METHODS:
+        raise ValueError(
+            f"unknown rank method {rank_method!r}; choose from {', '.join(RANK_METHODS)}"
+        )
+
+
 def report_inputs(
     results: EvalResults,
     *,
@@ -75,14 +99,18 @@ def report_inputs(
     seed: int | None = 0,
     ambiguous: Sequence[str] = AMBIGUOUS,
     status_col: str = "status",
+    rank_method: str = "fixed-se",
 ) -> tuple[RankConfidence, PolicyReport | None]:
     """The rank confidence and the policy bounds that :func:`confidence_report` renders.
 
     The bounds are ``None`` when ``results`` has no ``status_col`` column. Otherwise they treat
     the ``ambiguous`` statuses as ambiguous, use the tasks every entry attempted (the tasks the
-    ranking uses), and follow the ranking's order. Needs at least two entries.
+    ranking uses), and follow the ranking's order. ``rank_method`` is one of
+    :data:`RANK_METHODS`. Needs at least two entries.
     """
-    ranks = rank_confidence(results, level=level, n_boot=n_boot, seed=seed)
+    _check_rank_method(rank_method)
+    ranker = rank_confidence_studentized if rank_method == "studentized" else rank_confidence
+    ranks = ranker(results, level=level, n_boot=n_boot, seed=seed)
     if status_col not in results.frame.columns:
         return ranks, None
     order = [r.model for r in sorted(ranks.intervals, key=lambda r: r.rank)]
@@ -160,9 +188,10 @@ def provenance(
 ) -> dict[str, Any]:
     """What a report was computed from: the input's format, outcomes, design, and statuses.
 
-    ``source`` names the input format (``table``, ``inspect``, or ``harbor``) and ``outcome``
-    where the outcomes come from (a column, a scorer, or a reward key), when known. Runs per
-    task count the runs of each entry on each task; status counts cover every row.
+    ``source`` names the input format (``table``, ``inspect``, ``harbor``, or ``swebench``) and
+    ``outcome`` where the outcomes come from (a column, a scorer, a reward key, or resolved
+    instances), when known. Runs per task count the runs of each entry on each task; status
+    counts cover every row.
     """
     from evalstats import __version__  # noqa: PLC0415 - the package imports this module
 
@@ -228,13 +257,15 @@ def confidence_report(
     status_col: str = "status",
     source: str | None = None,
     outcome: str | None = None,
+    rank_method: str = "fixed-se",
 ) -> str:
     """A Markdown confidence report for every entry in ``results``.
 
     Ranks and adjacent orderings come from :func:`evalstats.rank_confidence` on the tasks every
     entry attempted (simultaneous rank intervals at ``level`` from ``n_boot`` task-bootstrap
-    replicates, seeded by ``seed``); an ordering counts as supported when its paired interval
-    excludes zero. When ``results`` has a ``status_col`` column, a section from
+    replicates, seeded by ``seed``), or with ``rank_method="studentized"`` from the exploratory
+    :func:`evalstats.rank_confidence_studentized`; an ordering counts as supported when its
+    paired interval excludes zero. When ``results`` has a ``status_col`` column, a section from
     :func:`evalstats.policy_bounds` bounds each score over every scoring of runs with an
     ``ambiguous`` status, on the same tasks and in the same order, and names the statuses that
     are neither ``ok`` nor ambiguous. With one entry the report gives its score with a
@@ -252,6 +283,7 @@ def confidence_report(
         status_col=status_col,
         source=source,
         outcome=outcome,
+        rank_method=rank_method,
     ).markdown
 
 
@@ -264,6 +296,8 @@ class ReportParts:
     synthetic: bool
     ranks: RankConfidence | None
     """The rank confidence; ``None`` for a single entry, which has nothing to rank."""
+    rank_method: str
+    """The rank method asked for, one of :data:`RANK_METHODS`: the one behind ``ranks``."""
     score: ScoreInterval | None
     """A single entry's score interval; ``None`` with two or more entries."""
     bounds: PolicyReport | None
@@ -271,7 +305,7 @@ class ReportParts:
     cautions: tuple[str, ...]
     """The cautions the Markdown shows (see :func:`rank_cautions`)."""
     notes: tuple[str, ...]
-    """The design notes the Markdown shows (see :func:`design_note`), without ``Note: ``."""
+    """The notes the Markdown shows (see :func:`rank_notes`), without ``Note: ``."""
 
 
 def report_parts(
@@ -285,12 +319,15 @@ def report_parts(
     status_col: str = "status",
     source: str | None = None,
     outcome: str | None = None,
+    rank_method: str = "fixed-se",
 ) -> ReportParts:
     """The report :func:`confidence_report` returns, with the results behind its verdicts.
 
     The arguments are those of :func:`confidence_report`; ``evalstats report --json`` reads its
-    verdicts from here, so the Markdown and the JSON cannot drift apart.
+    verdicts from here, so the Markdown and the JSON cannot drift apart. An unknown
+    ``rank_method`` raises :class:`ValueError`, with one entry too.
     """
+    _check_rank_method(rank_method)
     info = provenance(results, source=source, outcome=outcome, status_col=status_col)
     synthetic = is_synthetic(results)
     if len(results.models) == 1:
@@ -311,6 +348,7 @@ def report_parts(
             provenance=info,
             synthetic=synthetic,
             ranks=None,
+            rank_method=rank_method,
             score=score,
             bounds=bounds,
             other_statuses=others,
@@ -324,6 +362,7 @@ def report_parts(
         seed=seed,
         ambiguous=ambiguous,
         status_col=status_col,
+        rank_method=rank_method,
     )
     others = (
         {}
@@ -331,19 +370,25 @@ def report_parts(
         else other_statuses(shared_results(results), ambiguous=ambiguous, status_col=status_col)
     )
     text = render_report(
-        ranks, bounds, title=title, synthetic=synthetic, other_statuses=others, provenance=info
+        ranks,
+        bounds,
+        title=title,
+        synthetic=synthetic,
+        other_statuses=others,
+        provenance=info,
+        rank_method=rank_method,
     )
-    note = design_note(ranks.n_tasks, simultaneous=ranks.simultaneous)
     return ReportParts(
         markdown=text,
         provenance=info,
         synthetic=synthetic,
         ranks=ranks,
+        rank_method=rank_method,
         score=None,
         bounds=bounds,
         other_statuses=others,
         cautions=tuple(rank_cautions(ranks, bounds)),
-        notes=() if note is None else (note,),
+        notes=tuple(rank_notes(ranks, rank_method)),
     )
 
 
@@ -377,22 +422,30 @@ def render_report(
     synthetic: bool = False,
     other_statuses: Mapping[str, int] | None = None,
     provenance: Mapping[str, Any] | None = None,
+    rank_method: str = "fixed-se",
 ) -> str:
     """Render a rank-confidence result, and optionally policy bounds, as Markdown.
 
     ``synthetic=True`` adds a line saying that the rows are synthetic, not model results.
     ``other_statuses`` (see :func:`other_statuses`) names the statuses the bounds do not cover,
     and ``provenance`` (see :func:`provenance`) adds the line describing the input.
+    ``rank_method`` names the method that produced ``ranks`` (one of :data:`RANK_METHODS`); with
+    ``studentized`` the report says that the method is exploratory.
     """
+    _check_rank_method(rank_method)
     pct = _pct(ranks.level)
     kind = "simultaneous" if ranks.simultaneous else "marginal"
     dropped = (
         f" ({_count(ranks.dropped_tasks, 'other task')} left out)" if ranks.dropped_tasks else ""
     )
+    critical = (
+        ", with a studentized critical value (exploratory)" if rank_method == "studentized" else ""
+    )
     lines = _header(title, synthetic, provenance)
     lines += [
         f"{len(ranks.intervals)} entries on the {ranks.n_tasks} tasks every entry attempted"
-        f"{dropped}; {pct} {kind} rank intervals from {ranks.n_boot} task-bootstrap replicates.",
+        f"{dropped}; {pct} {kind} rank intervals from {ranks.n_boot} task-bootstrap replicates"
+        f"{critical}.",
         "",
         "| Rank | Entry | Score | Rank interval | Could rank first |",
         "|---:|---|---:|:---:|:---:|",
@@ -403,10 +456,9 @@ def render_report(
             f"| {r.rank} | {_cell(r.model)} | {r.score:.3f} | {r.best_rank} to {r.worst_rank} "
             f"| {first} |"
         )
-    if not ranks.simultaneous:
-        lines += ["", MARGINAL_NOTE]
-    note = design_note(ranks.n_tasks, simultaneous=ranks.simultaneous)
-    if note is not None:
+    if not ranks.simultaneous and rank_method == "fixed-se":
+        lines += ["", MARGINAL_NOTE]  # the studentized method counts with each entry's own value
+    for note in rank_notes(ranks, rank_method):
         lines += ["", f"Note: {note}"]
     supported = sum(1 for p in ranks.adjacent if p.supported)
     lines += [
@@ -489,6 +541,21 @@ def design_note(n_tasks: int, *, simultaneous: bool = True) -> str | None:
         f"smallest {kind}rank design in E0, the simulation study that checks evalstats' "
         f"intervals (prereg/0003, cell {cell}), has {smallest} tasks."
     )
+
+
+def rank_notes(ranks: RankConfidence, rank_method: str = "fixed-se") -> list[str]:
+    """Notes on what no coverage check covers for rank intervals from ``rank_method``.
+
+    With ``studentized``, the method's exploratory status (:data:`STUDENTIZED_NOTE`): no E0 cell
+    checks it at any number of tasks. With ``fixed-se``, :func:`design_note` when the number of
+    tasks is below every E0 design of that kind of rank interval (simultaneous or marginal, as
+    ``ranks`` says), and nothing otherwise.
+    """
+    _check_rank_method(rank_method)
+    if rank_method == "studentized":
+        return [STUDENTIZED_NOTE]
+    note = design_note(ranks.n_tasks, simultaneous=ranks.simultaneous)
+    return [] if note is None else [note]
 
 
 def rank_cautions(ranks: RankConfidence, bounds: PolicyReport | None = None) -> list[str]:
