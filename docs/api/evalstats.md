@@ -63,6 +63,11 @@ appears once. Build with :meth:`from_frame` or :meth:`from_records`.
 - `task_scores(self, model: 'str') -> 'pd.Series'`: Mean outcome per task for one model, indexed by task.
 - property `tasks`: Task identifiers in first-appearance order.
 
+### class `FitFailedError(...)`
+
+No optimizer fitted the model (lme4 tried bobyqa, Nelder-Mead, and nloptwrap).
+
+
 ### class `Interval(estimate: 'float', lo: 'float', hi: 'float', level: 'float', method: 'str') -> None`
 
 A point estimate with a two-sided confidence interval.
@@ -122,6 +127,11 @@ Raised when results do not fit the long-format schema.
 A model's benchmark score with its interval.
 
 
+### class `UnsupportedDesignWarning(...)`
+
+The method under-covered in a simulated design like this one.
+
+
 ### class `VarianceComponent(name: 'str', kind: 'str', variance: 'float', share: 'float', lo: 'float | None', hi: 'float | None', interval_method: 'str', share_lo: 'float | None' = None, share_hi: 'float | None' = None) -> None`
 
 One latent-scale variance component with its interval (None if not available).
@@ -160,17 +170,20 @@ estimator, ``p (1 - p) mean(1 / runs) / T``, so the effective sample size
 size uses the t quantile with ``T - 1`` degrees of freedom. Unlike the t interval it
 stays inside [0, 1] and keeps its width when most tasks are all-success or all-failure.
 
-### `confidence_report(results: 'EvalResults', *, title: 'str' = 'leaderboard', level: 'float' = 0.95, n_boot: 'int' = 2000, seed: 'int | None' = 0) -> 'str'`
+### `confidence_report(results: 'EvalResults', *, title: 'str' = 'leaderboard', level: 'float' = 0.95, n_boot: 'int' = 2000, seed: 'int | None' = 0, ambiguous: 'Sequence[str]' = ('infra_error', 'timeout', 'flagged'), status_col: 'str' = 'status', source: 'str | None' = None, outcome: 'str | None' = None) -> 'str'`
 
 A Markdown confidence report for every entry in ``results``.
 
 Ranks and adjacent orderings come from :func:`evalstats.rank_confidence` on the tasks every
 entry attempted (simultaneous rank intervals at ``level`` from ``n_boot`` task-bootstrap
 replicates, seeded by ``seed``); an ordering counts as supported when its paired interval
-excludes zero. When ``results`` has a ``status`` column, a section from
-:func:`evalstats.policy_bounds` bounds each score over every scoring of ambiguous runs, on
-the same tasks and in the same order. Rows marked ``synthetic`` get a label saying so.
-Raises ``ValueError`` (as ``rank_confidence`` does) for fewer than two entries.
+excludes zero. When ``results`` has a ``status_col`` column, a section from
+:func:`evalstats.policy_bounds` bounds each score over every scoring of runs with an
+``ambiguous`` status, on the same tasks and in the same order, and names the statuses that
+are neither ``ok`` nor ambiguous. With one entry the report gives its score with a
+task-clustered t interval instead of ranks. The first line describes the input (``source``
+and ``outcome`` name its format and outcome when given; see :func:`provenance`). Rows marked
+``synthetic`` get a label saying so.
 
 ### `contrast_difference(results: 'EvalResults', a1: 'str', a0: 'str', b1: 'str', b0: 'str', *, method: 'str' = 'cluster_t', level: 'float' = 0.95, n_boot: 'int' = 10000, seed: 'int | None' = None) -> 'ContrastDifference'`
 
@@ -276,19 +289,38 @@ Rank intervals for every model and support for each adjacent ordering.
 
 Read a CSV file with one row per task run.
 
+The model, task, and run columns keep their text: ids such as ``NA``, ``None``, ``null``,
+and ``nan`` stay strings, and only an empty cell counts as missing. The other columns, the
+outcome included, use pandas' default missing-value strings, so a missing outcome still
+fails validation. A ``.gz`` file is decompressed, and lines at the top of the file that
+start with ``#`` are skipped. ``model``, ``task``, ``run``, and ``outcome`` name the
+columns; ``run=None`` numbers runs in row order. Raises :class:`SchemaError` naming the
+file if it cannot be parsed, lacks a column, or has missing outcomes.
+
 ### `read_jsonl(path: 'str | Path', *, model: 'str' = 'model', task: 'str' = 'task', run: 'str | None' = 'run', outcome: 'str' = 'outcome') -> 'EvalResults'`
 
-Read a JSON Lines file with one object per task run (blank lines skipped).
+Read a JSON Lines file with one object per task run.
+
+Blank lines, and lines at the top of the file that start with ``#``, are skipped; a
+``.gz`` file is decompressed. Values are taken as JSON gives them, so a string id such as
+``"NA"`` stays text, and only ``null`` or an absent key is missing.
 
 ### `read_results(path: 'str | Path', *, model: 'str' = 'model', task: 'str' = 'task', run: 'str | None' = 'run', outcome: 'str' = 'outcome') -> 'EvalResults'`
 
-Read CSV or JSON Lines, chosen by file extension.
+Read CSV, TSV, or JSON Lines (.jsonl or .ndjson), chosen by file extension.
 
-### `render_report(ranks: 'RankConfidence', bounds: 'PolicyReport | None' = None, *, title: 'str' = 'leaderboard', synthetic: 'bool' = False) -> 'str'`
+Each may be gzipped (for example ``runs.csv.gz``). Tables are read as :func:`read_csv`
+reads them, so ids keep their text, and JSON Lines as :func:`read_jsonl` reads them. A
+harness's own output, such as an Inspect AI log directory or a Harbor job directory, needs
+its reader in :mod:`evalstats.adapters` (``--from`` on the command line).
+
+### `render_report(ranks: 'RankConfidence', bounds: 'PolicyReport | None' = None, *, title: 'str' = 'leaderboard', synthetic: 'bool' = False, other_statuses: 'Mapping[str, int] | None' = None, provenance: 'Mapping[str, Any] | None' = None) -> 'str'`
 
 Render a rank-confidence result, and optionally policy bounds, as Markdown.
 
 ``synthetic=True`` adds a line saying that the rows are synthetic, not model results.
+``other_statuses`` (see :func:`other_statuses`) names the statuses the bounds do not cover,
+and ``provenance`` (see :func:`provenance`) adds the line describing the input.
 
 ### `score_interval(results: 'EvalResults', model: 'str', *, method: 'str' = 'cluster_t', level: 'float' = 0.95, n_boot: 'int' = 10000, seed: 'int | None' = None) -> 'ScoreInterval'`
 
@@ -347,6 +379,10 @@ The module docstring gives the row layout, the value mapping, and the status map
 Raises :class:`SchemaError` if a file is not a readable Inspect log, a score cannot be
 mapped to [0, 1], a log holds one sample and epoch twice, or two logs give the same
 (model, task, run).
+
+Inspect 0.3.206 and later compress ``.eval`` logs with zstd: on Python 3.11 to 3.13, also
+run ``pip install zstandard``, or convert the logs with ``inspect log convert --to json``.
+Without either, reading such a log raises a :class:`SchemaError` that says so.
 
 ### `read_swebench(path: 'str | Path', instances: 'Iterable[str] | str | Path', *, model: 'str | None' = None, run: 'str | int' = 0, categories: 'Mapping[str, str] | None' = None, on_unknown: "Literal['error', 'drop']" = 'error') -> 'EvalResults'`
 

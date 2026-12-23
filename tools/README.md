@@ -22,6 +22,8 @@ build and running its studies.
   exploratory noise-floor table for each reanalyzed leaderboard, and the pass or fail of each
   banked E0 part 2 cell and G6 component); with `--check`, which `make reproduce` runs, each
   fails if a fresh build differs from the banked file.
+- `refdoc.py` (`make refdoc`): writes docs/REFERENCES.md from the banked citation record; with
+  `--check`, which `make reproduce` runs, it fails if the file is not current.
 
 See docs/INTEGRITY.md for how the integrity checks work.
 
@@ -42,8 +44,13 @@ See docs/INTEGRITY.md for how the integrity checks work.
 - `prereg_blocks.py`: writes the JSON blocks of the E1, E0 part 2, and G6 preregistrations from
   design parameters set in DECISIONS.md and the banked method pilots; the prose around the
   blocks is written by hand.
-- `todo.py`: a placeholder for a `make` target that is not built yet, which always fails; no
-  target uses it now.
+- `e0_coverage_check.py`: reruns the recorded bank step of E0 part 1 into a temporary
+  directory and compares it with artifacts/e0/coverage.json, writing nothing in the repository.
+  It joins `make reproduce` when E0 part 1 is banked again with the provenance fields it checks
+  (D-052 item 3).
+- `rank_calibration.py`: exploratory, not preregistered (D-051): compares the fixed-se and
+  studentized critical values of the simultaneous rank intervals in simulations on synthetic
+  data and on the banked leaderboards.
 
 ## Study operations: the long runs
 

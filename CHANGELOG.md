@@ -18,8 +18,30 @@ pip install "evalstats[glmm] @ git+https://github.com/raj200501/noise-floor@<com
 
 ## Unreleased
 
+### Added
+
+- `evalstats.gate`: a regression gate for CI. It compares candidates with a baseline on paired
+  tasks, counts a crashed or missing task as a failure by default, applies Holm's correction
+  across candidates, reports the smallest regression the run could detect, and maps the
+  decision to an exit code. A method whose paired cell failed E0's coverage check at the
+  design is refused (DECISIONS.md D-055, D-059).
+- `evalstats.plan`: a run-budget planner. `allocate` splits a budget between tasks and runs
+  per task to minimize the paired t test's exact detectable effect (noncentral t); `mde_t`,
+  `power_t`, and `tasks_needed_t` give the exact values beside the normal approximations of
+  `mde` and `tasks_needed`; `simulate_power` checks a design by simulation (exploratory).
+- `evalstats.passk`: pass@k and pass^k with task-clustered intervals and a paired comparison;
+  exploratory for k above 1 until a coverage check is preregistered.
+- `evalstats.rank_studentized`: rank confidence sets with a studentized critical value
+  (exploratory, D-051); `rank_confidence` is unchanged.
+- `evalstats.readers.concat`: combines result tables and refuses a run that appears twice.
+- `FitFailedError`, exported at top level: raised when no optimizer fits a mixed model.
+
 ### Changed
 
+- Readers: model, task, and run ids stay text (an id such as `NA` is not a missing value);
+  tables may be gzipped and may start with `#` comment lines; JSON Lines are read as UTF-8;
+  a URL is refused with a clear error instead of being fetched; a missing-column error names
+  the file's columns and the flags or keywords that name them.
 - Packaging: the source distribution contains only the library (`src/evalstats`) and the files
   the build backend adds (`pyproject.toml`, the package page, `LICENSE`, `.gitignore`); before,
   it packed the whole repository, tests, data snapshots, and artifacts included, under the

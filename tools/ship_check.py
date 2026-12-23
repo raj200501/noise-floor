@@ -266,6 +266,7 @@ DERIVED_CHECKS = (
         ["python", "-m", "noisefloor.method_pilots", "--check"],
     ),
     ("validation summaries", ["python", "tools/validity_summary.py", "--check"]),
+    ("E0 validity outputs", ["python", "-m", "noisefloor.e0_validity", "--check"]),
 )
 
 

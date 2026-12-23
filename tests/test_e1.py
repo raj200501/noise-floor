@@ -984,6 +984,9 @@ def test_smoke_passed_reads_the_banked_smoke_runs(tmp_path) -> None:
         "model_id": "m",
     }
     smoke.write_text(_json.dumps({"run_id": "s", "status": "ok", "claude": child}) + "\n")
+    assert not e1.smoke_passed(artifact=smoke)  # no confinement verdict: not a pass (D-059)
+    record = {"run_id": "s", "status": "ok", "claude": child, "confined": True}
+    smoke.write_text(_json.dumps(record) + "\n")
     assert e1.smoke_passed(artifact=smoke) and e1.smoke_passed("2.0.1", artifact=smoke)
     assert not e1.smoke_passed("2.0.2", artifact=smoke)
 

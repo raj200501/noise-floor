@@ -10,7 +10,8 @@ PKGS    := src/evalstats src/noisefloor
 
 .DEFAULT_GOAL := help
 .PHONY: help setup doctor test lint typecheck ci demo prereg-verify claimcheck freshness \
-        citecheck secrets-scan budget review report reproduce verify ship-check prepush apidoc
+        citecheck secrets-scan budget review report reproduce crosscheck verify ship-check \
+        prepush apidoc refdoc
 
 # The R extra (rpy2 for lme4) is installed only where R is present.
 R_EXTRA := $(if $(shell command -v Rscript 2>/dev/null),--extra r,)
@@ -22,7 +23,9 @@ help:
 	@echo "  setup          install the locked environment (with the r extra where R is present)"
 	@echo "  demo           offline demo on a synthetic fixture with planted effects"
 	@echo "  reproduce      recompute E2 from the pinned snapshots and check the derived files"
-	@echo "  verify         reproduce, claimcheck, freshness, citecheck, prereg-verify, secrets-scan"
+	@echo "  verify         reproduce, crosscheck, claimcheck, freshness, citecheck, prereg-verify,"
+	@echo "                 secrets-scan"
+	@echo "  crosscheck     the E0 checks of the Python backends against R's lme4 (or statsmodels)"
 	@echo "  claimcheck     every number in README.md and docs/REPORT.md is a registered claim"
 	@echo "  freshness      every claimed number equals what its artifact says now"
 	@echo "  citecheck      the banked reference checks in artifacts/citecheck.json hold"
@@ -41,6 +44,7 @@ help:
 	@echo "  ship-check     the ship gates on a fresh clone"
 	@echo "  prepush        make setup and make ci on a fresh clone of HEAD, before a push"
 	@echo "  apidoc         regenerate docs/api/evalstats.md from docstrings"
+	@echo "  refdoc         regenerate docs/REFERENCES.md from artifacts/citecheck.json"
 
 setup:
 	$(UV) sync --locked $(R_EXTRA)
@@ -90,25 +94,29 @@ review:
 report:
 	$(RUN_MIN) python -m noisefloor.report
 
+# reproduce writes nothing: each step re-derives its outputs in memory and compares them with
+# the committed files (D-052 item 2), so it also runs outside a git clone.
 reproduce:
 	$(RUN_MIN) python -m noisefloor.reanalysis --verify
-	$(RUN_MIN) python -m noisefloor.report
+	$(RUN_MIN) python -m noisefloor.report --check
 	$(RUN_MIN) python tools/noise_floor.py --check
 	$(RUN_MIN) python tools/validity_summary.py --check
 	$(RUN_MIN) python -m noisefloor.method_pilots --check
-	$(RUN_MIN) python -m noisefloor.reanalysis report
-	@test "$$(git rev-parse --show-toplevel 2>/dev/null)" = "$(CURDIR)" || { \
-		echo "reproduce compares the rewritten figures and reports through git: it needs a clone"; \
-		exit 1; }
-	git diff --exit-code --stat -- docs/figures docs/leaderboards
+	$(RUN_MIN) python -m noisefloor.e0_validity --check
+	$(RUN_MIN) python -m noisefloor.reanalysis report --check
+	$(RUN_MIN) python tools/refdoc.py --check
 	@echo "REPRODUCE: PASS"
 	@echo "  re-derived: each board's E2 results.json (its q3 bounds included) from the pinned"
-	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, validation, and"
-	@echo "  method-pilot summaries"
+	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, validation,"
+	@echo "  method-pilot, and E0 validity summaries; the reference list"
 	@echo "  not rerun: the E0 coverage simulations and the E1 study"
 
+# The E0 cross-checks need statsmodels (a dev dependency) or R, so they are not in reproduce.
+crosscheck:
+	$(RUN) python -m noisefloor.e0_crosscheck --check
+
 # Every offline check an outsider can run, in one command. It runs every step, then reports.
-VERIFY_STEPS := reproduce claimcheck freshness citecheck prereg-verify secrets-scan
+VERIFY_STEPS := reproduce crosscheck claimcheck freshness citecheck prereg-verify secrets-scan
 
 verify:
 	@failed=""; \
@@ -117,7 +125,7 @@ verify:
 		$(MAKE) --no-print-directory $$step || failed="$$failed $$step"; \
 	done; \
 	if [ "$$(git rev-parse --show-toplevel 2>/dev/null)" != "$(CURDIR)" ]; then \
-		echo "not a git clone: reproduce, prereg-verify, and secrets-scan need one, with full history"; \
+		echo "not a git clone: prereg-verify and secrets-scan need one, with full history"; \
 	fi; \
 	if [ -z "$$failed" ]; then echo "VERIFY: PASS"; else echo "VERIFY: FAIL$$failed"; exit 1; fi
 
@@ -131,3 +139,7 @@ prepush:
 # Regenerate docs/api/evalstats.md from docstrings.
 apidoc:
 	$(RUN) python tools/apidoc.py
+
+# Regenerate docs/REFERENCES.md from the banked reference checks.
+refdoc:
+	$(RUN) python tools/refdoc.py

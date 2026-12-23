@@ -151,8 +151,8 @@ of each step that failed. After `make setup` it needs no network and calls no mo
   both fail and name the remedy, `git fetch --unshallow`: prereg-verify reports check (d) as one
   skipped line, and the scan ends with `SECRETS-SCAN: INCOMPLETE`. Outside git (a source
   archive) prereg-verify cannot check commit order, the scan prints `SECRETS-SCAN: SKIPPED (not
-  a git clone)` and exits 2, and `make reproduce` fails too, because it compares the figures and
-  leaderboard reports it rewrites with the committed ones through `git diff`.
+  a git clone)` and exits 2. `make reproduce` writes nothing and compares in memory, so it runs
+  outside git too.
 - The secrets scan matches credential patterns in every tracked file and every blob in history,
   and searches for the values of secret-named environment variables and of the files that
   `*_TOKEN_FILE` variables name. It prints a pattern name and a path for each match, never a
