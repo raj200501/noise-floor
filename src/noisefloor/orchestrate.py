@@ -91,6 +91,14 @@ CLAUDE_SANDBOX = (
     "host process; Claude Code --restricted with file tools only, confined to a disposable "
     "workspace outside the repository; no shell, code execution, or web tools (D-019)"
 )
+# What noisefloor.sandbox does for a local-model batch. Runs banked before D-049 carry the
+# earlier string, "unshare user+net+mount namespaces, read-only root, chroot (D-012)".
+LOCAL_SANDBOX = (
+    "unshare user+pid+ipc+net+mount namespaces under a minimal init; read-only root and "
+    "binds (nosuid, nodev, submounts included); private /tmp, minimal /dev, private "
+    "/dev/shm, fresh procfs read-only outside process directories; chroot; no "
+    "capabilities, no_new_privs, new session; allowlisted environment (D-012, D-049)"
+)
 
 
 def provenance(spec: RunSpec, batch: Batch, base: Mapping[str, Any]) -> dict[str, Any]:
@@ -143,7 +151,7 @@ def base_provenance() -> dict[str, Any]:
         "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
         "cpus": os.cpu_count(),
         "runtime": dict(RUNTIME),
-        "sandbox": "unshare user+net+mount namespaces, read-only root, chroot (D-012)",
+        "sandbox": LOCAL_SANDBOX,
     }
 
 

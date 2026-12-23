@@ -67,6 +67,9 @@ def test_execute_banks_with_provenance_and_resumes(tmp_path: Path) -> None:
     prov = rows[0]["provenance"]
     assert prov["model_sha256"] and prov["config_sha256"] == config_hash(specs[0])
     assert prov["git"]["commit"] and "runtime" in prov and rows[0]["batch_started_at"]
+    # A local run names the sandbox it ran in (D-049); banked pilot runs keep the old string.
+    assert prov["sandbox"] == orchestrate.LOCAL_SANDBOX
+    assert all(p in prov["sandbox"] for p in ("pid+ipc", "no capabilities", "no_new_privs"))
     assert len(ledger.read_text().splitlines()) == 2
     assert banked_ids(artifact) == {"a", "b"}
     again = execute(
