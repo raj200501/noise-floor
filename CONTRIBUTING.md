@@ -19,23 +19,35 @@ results, and analysis code are frozen. Please read "What is frozen" before you c
 ## Setup and checks
 
 ```bash
-make setup     # uv sync --locked (with the r extra where Rscript is on the path)
-make doctor    # what this machine can run
-make ci        # lint, typecheck, test, offline demo
+make setup
+make doctor
+make ci
 ```
+
+`make setup` runs `uv sync --locked` (with the `r` extra where `Rscript` is on the path),
+`make doctor` reports what this machine can run, and `make ci` runs lint, the type check, the
+tests, the offline demo, and the secrets scan.
 
 While you work, run the checks for what you touched:
 
-```bash
-uv run pytest tests/test_compare.py                 # one test file
-uv run pytest tests/test_cli.py -k report           # the tests whose names match
-uv run ruff check src/evalstats/cli.py              # lint one file
-uv run ruff format --check src/evalstats/cli.py     # formatting
-uv run mypy --strict src/evalstats                  # types
-```
+| Check | Command |
+|---|---|
+| One test file | `uv run pytest tests/test_compare.py` |
+| The tests whose names match | `uv run pytest tests/test_cli.py -k report` |
+| Lint one file | `uv run ruff check src/evalstats/cli.py` |
+| Formatting | `uv run ruff format --check src/evalstats/cli.py` |
+| Types | `uv run mypy --strict src/evalstats` |
 
 Before you open a pull request, run `make ci`. `make prepush` runs `make setup` and `make ci`
 on a fresh clone of your last commit, which is what CI does (DECISIONS.md D-015).
+
+Two more checks cover the results rather than the code. `make verify` runs every offline
+integrity check an outsider can run (the recomputation of the leaderboard results from the
+pinned snapshots, the cross-checks of evalstats against statsmodels and R's lme4, the claim and
+freshness checks, the citation and preregistration checks, and the secrets scan) and ends with
+`VERIFY: PASS` or the names of the steps that failed; docs/INTEGRITY.md describes each.
+`make ship-check` runs the ship gates on a fresh clone; gates that depend on unfinished studies
+fail by design, and STATUS.md has the gate table with the reason for each failure.
 
 ## What is frozen
 
@@ -58,8 +70,8 @@ as a deviation, and the final ship-check recomputes the analysis under the same 
 no end date. Some of the pinned files are library modules in `src/evalstats`. So a pull request
 that changes a pinned file or `uv.lock`, a dependency update included, waits. Open an issue
 first for anything that touches them. While a study runs, a change anywhere under `src/` can
-also wait (`prereg/0005-e0-glmm-cells.md`, DECISIONS.md D-048); STATUS.md says what is
-running.
+also wait (`prereg/0005-e0-glmm-cells.md` and DECISIONS.md D-047 item 3 for E0 part 2, D-048
+for E1); STATUS.md says what is running.
 
 ## Good places to contribute
 
@@ -75,11 +87,12 @@ regenerates docs/api/evalstats.md.
 ## Installing the library
 
 evalstats is not published on PyPI, and the PyPI project named evalstats is unrelated, so
-install it from this repository (DECISIONS.md D-058):
+install it from this repository (DECISIONS.md D-058), in a virtual environment. The second line
+installs a fixed commit:
 
 ```bash
 pip install "git+https://github.com/raj200501/noise-floor"
-pip install "git+https://github.com/raj200501/noise-floor@<commit>"   # a fixed commit
+pip install "git+https://github.com/raj200501/noise-floor@<commit>"
 ```
 
 ## Issues and security

@@ -50,7 +50,8 @@ The amended number must be earlier and in the chain. Report the amendment as a d
 ## 4. Register a claim
 
 Result numbers come from `artifacts/claims.json`. Write the definitions (id, artifact, pointer,
-and optionally derive, where, field, format), then fill in values and hashes from the artifacts:
+and optionally derive, where, field, format), then fill in values and hashes from the artifacts.
+The ids, files, and values in the examples below are illustrative, not results:
 
 ```bash
 python tools/freshness.py --regenerate
@@ -61,11 +62,11 @@ python tools/freshness.py --regenerate
   "schema": "noise-floor/claims/1",
   "generator": "tools/freshness.py",
   "claims": [
-    {"id": "e1.vc.task", "artifact": "artifacts/e1/variance_components.json",
+    {"id": "example.vc.task", "artifact": "artifacts/example/variance_components.json",
      "pointer": "/components/task/estimate", "format": ".2f",
      "value": "0.31", "artifact_sha256": "<written by --regenerate>"},
-    {"id": "e1.runs.confirmatory", "artifact": "artifacts/e1/runs.jsonl", "pointer": "",
-     "derive": "count", "where": {"confirmatory": true}, "format": ",d",
+    {"id": "example.runs.confirmatory", "artifact": "artifacts/example/runs.jsonl",
+     "pointer": "", "derive": "count", "where": {"confirmatory": true}, "format": ",d",
      "value": "1,042", "artifact_sha256": "<written by --regenerate>"}
   ]
 }
@@ -83,11 +84,12 @@ and banked in an artifact; the claim points at the banked number.
 
 ## 5. Mark a number in a document
 
-Put the marker immediately before the number. It does not render:
+Put the marker immediately before the number. It does not render. In this illustrative example
+(the values are not results):
 
 ```markdown
-Task variance share was <!-- claim:e1.vc.task -->0.31 (interval
-<!-- claim:e1.vc.task.lo -->0.12 to <!-- claim:e1.vc.task.hi -->0.47).
+Task variance share was <!-- claim:example.vc.task -->0.31 (interval
+<!-- claim:example.vc.task.lo -->0.12 to <!-- claim:example.vc.task.hi -->0.47).
 ```
 
 - The rendered text after the marker must start with the claim's value exactly. Signs, percent
@@ -136,16 +138,22 @@ rendered); each must make its tool fail.
 
 ## 9. Verify everything in one command
 
-`make verify` runs every offline check an outsider can run: `make reproduce`, `make claimcheck`,
-`make freshness`, `make citecheck`, `make prereg-verify`, and `make secrets-scan`. It runs each
-step even after one fails, then ends with `VERIFY: PASS`, or `VERIFY: FAIL` followed by the name
-of each step that failed. After `make setup` it needs no network and calls no model.
+`make verify` runs every offline check an outsider can run: `make reproduce`, `make crosscheck`,
+`make claimcheck`, `make freshness`, `make citecheck`, `make prereg-verify`, and
+`make secrets-scan`. It runs each step even after one fails, then ends with `VERIFY: PASS`, or
+`VERIFY: FAIL` followed by the name of each step that failed. After `make setup` it needs no
+network and calls no model.
 
 - `make reproduce` recomputes each board's E2 results (their q3 bounds included) from the
   pinned snapshots and checks the figures, the leaderboard reports, and the derived summaries
   (the noise floor, the validation summaries, the method pilots), then lists what it re-derived.
   It does not rerun the E0 coverage simulations or the E1 study; ship-check's G5 to G7 check
   their banked rows instead.
+- `make crosscheck` reruns the E0 cross-checks, which compare evalstats with reference
+  implementations (statsmodels, and lme4 called from R), and compares them with
+  `artifacts/e0/crosscheck.json`, writing nothing. If statsmodels, R, or rpy2 with lme4 is
+  missing, it prints `E0-CROSSCHECK: SKIPPED` and exits 0, so `VERIFY: PASS` then does not cover
+  the cross-checks; read its line in the output.
 - `make prereg-verify` and `make secrets-scan` read git history, so they need a clone with full
   history. In a shallow clone (`git clone --depth 1`, or a CI checkout without `fetch-depth: 0`)
   both fail and name the remedy, `git fetch --unshallow`: prereg-verify reports check (d) as one

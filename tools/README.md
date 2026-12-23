@@ -7,6 +7,14 @@ build and running its studies.
 
 ## For readers: check the results yourself
 
+`make verify` runs `make reproduce`, `make crosscheck`, `make claimcheck`, `make freshness`,
+`make citecheck`, `make prereg-verify`, and `make secrets-scan` in one command, and ends with
+`VERIFY: PASS`, or `VERIFY: FAIL` and the names of the steps that failed. `make reproduce`
+recomputes each board's E2 results, the E3 bounds included, from the pinned snapshots and checks
+the figures, the leaderboard reports, and the derived summaries, writing nothing;
+`make crosscheck` reruns the E0 cross-checks against statsmodels and R's lme4
+(docs/INTEGRITY.md, section 9). The scripts in this group:
+
 - `doctor.py` (`make doctor`): what this machine can run and which model backends are usable;
   standard library only, so it runs before `make setup`, and it names environment variables
   without printing their values.
