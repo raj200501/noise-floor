@@ -14,12 +14,14 @@ Ledger entries are JSON objects with at least ``ts`` (ISO 8601) and ``kind``
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
 import sys
 import tomllib
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -95,7 +97,12 @@ def check(caps: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[list[str
     return lines, ok
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the report; reads budget.toml, the ledgers, and CAP_SHARE, and writes nothing."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.parse_args(list(argv) if argv is not None else [])
     caps = load_caps(REPO / "budget.toml")
     share = cap_share(caps, os.environ.get("CAP_SHARE"))
     entries = [e for path in LEDGERS for e in load_ledger(path)]
@@ -106,4 +113,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

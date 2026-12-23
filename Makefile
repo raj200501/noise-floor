@@ -1,17 +1,46 @@
-# noise-floor make targets (docs/BUILD_BRIEF.md section 10.1 step 7).
-# Targets not built yet call tools/todo.py, which fails loudly and names its gate.
+# noise-floor make targets (docs/BUILD_BRIEF.md section 10.1 step 7). `make` alone prints help.
 
-UV     ?= uv
-RUN    := $(UV) run
-TOOL   := $(UV) run --no-project python
-TODO   := $(TOOL) tools/todo.py
-PKGS   := src/evalstats src/noisefloor
+UV      ?= uv
+RUN     := $(UV) run
+# demo, report, and reproduce need only the runtime dependencies (NumPy, SciPy, pandas). uv run
+# syncs inexactly: --no-dev installs no dev tools and removes none that make setup installed.
+RUN_MIN := $(UV) run --no-dev
+TOOL    := $(UV) run --no-project python
+PKGS    := src/evalstats src/noisefloor
 
-.PHONY: setup doctor test lint typecheck ci demo prereg-verify claimcheck freshness \
-        citecheck secrets-scan budget review report reproduce ship-check prepush apidoc
+.DEFAULT_GOAL := help
+.PHONY: help setup doctor test lint typecheck ci demo prereg-verify claimcheck freshness \
+        citecheck secrets-scan budget review report reproduce verify ship-check prepush apidoc
 
 # The R extra (rpy2 for lme4) is installed only where R is present.
 R_EXTRA := $(if $(shell command -v Rscript 2>/dev/null),--extra r,)
+
+help:
+	@echo "noise-floor: make <target>"
+	@echo ""
+	@echo "Use and verify:"
+	@echo "  setup          install the locked environment (with the r extra where R is present)"
+	@echo "  demo           offline demo on a synthetic fixture with planted effects"
+	@echo "  reproduce      recompute E2 from the pinned snapshots and check the derived files"
+	@echo "  verify         reproduce, claimcheck, freshness, citecheck, prereg-verify, secrets-scan"
+	@echo "  claimcheck     every number in README.md and docs/REPORT.md is a registered claim"
+	@echo "  freshness      every claimed number equals what its artifact says now"
+	@echo "  citecheck      the banked reference checks in artifacts/citecheck.json hold"
+	@echo "  prereg-verify  preregistrations are frozen, unedited, and older than their data"
+	@echo "  report         redraw docs/figures from the banked artifacts"
+	@echo ""
+	@echo "Maintainer gates:"
+	@echo "  test           pytest with coverage"
+	@echo "  lint           ruff check and ruff format --check"
+	@echo "  typecheck      mypy --strict on both packages"
+	@echo "  ci             lint, typecheck, test, demo, secrets-scan (what CI runs)"
+	@echo "  doctor         this machine's environment and usable backends"
+	@echo "  budget         usage ledgers against budget.toml: no cash, caps respected"
+	@echo "  review         validate and print the independent review"
+	@echo "  secrets-scan   credential patterns in tracked files and all of git history"
+	@echo "  ship-check     the ship gates on a fresh clone"
+	@echo "  prepush        make setup and make ci on a fresh clone of HEAD, before a push"
+	@echo "  apidoc         regenerate docs/api/evalstats.md from docstrings"
 
 setup:
 	$(UV) sync --locked $(R_EXTRA)
@@ -35,7 +64,7 @@ typecheck:
 ci: lint typecheck test demo secrets-scan
 
 demo:
-	$(RUN) python -m noisefloor.demo
+	$(RUN_MIN) python -m noisefloor.demo
 
 prereg-verify:
 	$(TOOL) tools/prereg.py verify
@@ -59,16 +88,38 @@ review:
 	$(TOOL) tools/review.py
 
 report:
-	$(RUN) python -m noisefloor.report
+	$(RUN_MIN) python -m noisefloor.report
 
 reproduce:
-	$(RUN) python -m noisefloor.reanalysis --verify
-	$(RUN) python -m noisefloor.report
-	$(RUN) python tools/noise_floor.py --check
-	$(RUN) python tools/validity_summary.py --check
-	$(RUN) python -m noisefloor.reanalysis report
+	$(RUN_MIN) python -m noisefloor.reanalysis --verify
+	$(RUN_MIN) python -m noisefloor.report
+	$(RUN_MIN) python tools/noise_floor.py --check
+	$(RUN_MIN) python tools/validity_summary.py --check
+	$(RUN_MIN) python -m noisefloor.method_pilots --check
+	$(RUN_MIN) python -m noisefloor.reanalysis report
+	@test "$$(git rev-parse --show-toplevel 2>/dev/null)" = "$(CURDIR)" || { \
+		echo "reproduce compares the rewritten figures and reports through git: it needs a clone"; \
+		exit 1; }
 	git diff --exit-code --stat -- docs/figures docs/leaderboards
-	@echo "REPRODUCE: PASS (E2 and E3 recomputed from the pinned snapshots; figures unchanged)"
+	@echo "REPRODUCE: PASS"
+	@echo "  re-derived: each board's E2 results.json (its q3 bounds included) from the pinned"
+	@echo "  snapshots; the figures and leaderboard reports; the noise-floor, validation, and"
+	@echo "  method-pilot summaries"
+	@echo "  not rerun: the E0 coverage simulations and the E1 study"
+
+# Every offline check an outsider can run, in one command. It runs every step, then reports.
+VERIFY_STEPS := reproduce claimcheck freshness citecheck prereg-verify secrets-scan
+
+verify:
+	@failed=""; \
+	for step in $(VERIFY_STEPS); do \
+		echo "== make $$step"; \
+		$(MAKE) --no-print-directory $$step || failed="$$failed $$step"; \
+	done; \
+	if [ "$$(git rev-parse --show-toplevel 2>/dev/null)" != "$(CURDIR)" ]; then \
+		echo "not a git clone: reproduce, prereg-verify, and secrets-scan need one, with full history"; \
+	fi; \
+	if [ -z "$$failed" ]; then echo "VERIFY: PASS"; else echo "VERIFY: FAIL$$failed"; exit 1; fi
 
 ship-check:
 	$(TOOL) tools/ship_check.py

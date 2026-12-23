@@ -25,6 +25,7 @@ from a fresh build; a missing source is skipped).
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -256,12 +257,19 @@ def build(repo: Path = REPO) -> dict[str, str]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="fail if a banked summary differs; write nothing"
+    )
+    args = parser.parse_args(list(argv) if argv is not None else [])
     texts = build()
     if not texts:
         print("VALIDITY-SUMMARY: nothing banked yet")
         return 0
-    if "--check" in argv:
+    if args.check:
         stale = [
             p
             for p, text in texts.items()

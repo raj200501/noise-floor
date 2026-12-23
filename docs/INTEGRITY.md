@@ -133,3 +133,29 @@ uv run pytest -q tests/test_prereg.py tests/test_claimcheck.py tests/test_freshn
 The tests include mutation cases (a fabricated number, an edited frozen prereg, an artifact
 committed before its prereg, a tampered chain, an artifact changed after the document was
 rendered); each must make its tool fail.
+
+## 9. Verify everything in one command
+
+`make verify` runs every offline check an outsider can run: `make reproduce`, `make claimcheck`,
+`make freshness`, `make citecheck`, `make prereg-verify`, and `make secrets-scan`. It runs each
+step even after one fails, then ends with `VERIFY: PASS`, or `VERIFY: FAIL` followed by the name
+of each step that failed. After `make setup` it needs no network and calls no model.
+
+- `make reproduce` recomputes each board's E2 results (their q3 bounds included) from the
+  pinned snapshots and checks the figures, the leaderboard reports, and the derived summaries
+  (the noise floor, the validation summaries, the method pilots), then lists what it re-derived.
+  It does not rerun the E0 coverage simulations or the E1 study; ship-check's G5 to G7 check
+  their banked rows instead.
+- `make prereg-verify` and `make secrets-scan` read git history, so they need a clone with full
+  history. In a shallow clone (`git clone --depth 1`, or a CI checkout without `fetch-depth: 0`)
+  both fail and name the remedy, `git fetch --unshallow`: prereg-verify reports check (d) as one
+  skipped line, and the scan ends with `SECRETS-SCAN: INCOMPLETE`. Outside git (a source
+  archive) prereg-verify cannot check commit order, the scan prints `SECRETS-SCAN: SKIPPED (not
+  a git clone)` and exits 2, and `make reproduce` fails too, because it compares the figures and
+  leaderboard reports it rewrites with the committed ones through `git diff`.
+- The secrets scan matches credential patterns in every tracked file and every blob in history,
+  and searches for the values of secret-named environment variables and of the files that
+  `*_TOKEN_FILE` variables name. It prints a pattern name and a path for each match, never a
+  value.
+- `make demo`, `make report`, and `make reproduce` run through `uv run --no-dev`: they need only
+  the runtime dependencies, and they leave installed whatever `make setup` added.

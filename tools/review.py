@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Independent review (`make review`), docs/BUILD_BRIEF.md section 10.1 step 8.
 
-Two paths:
-
-* Headless: when the Claude backend is usable (billing guard clean, `claude` CLI
-  present, review cap not used up today), run the reviewer prompt from
-  .claude/agents/reviewer.md through `claude -p --model opus` via the client
-  wrapper, which writes artifacts/review/latest.json.
-* Subagent fallback: otherwise the `reviewer` subagent writes
-  artifacts/review/latest.json itself (the main session never edits it), and this
-  script validates and prints it.
+Only the subagent path exists: the `reviewer` subagent (.claude/agents/reviewer.md)
+writes artifacts/review/latest.json itself (the main session never edits it), and
+this script validates and prints it. A headless path that would run the reviewer
+prompt through the client wrapper is not wired; without `--validate` the script
+only notes on stderr whether that backend would be usable, then validates the
+subagent's review.
 
 `--validate` only validates and prints. The last stdout line is always one of
 ``REVIEW: SHIP``, ``REVIEW: BLOCK``, ``REVIEW: STALE`` or ``REVIEW: MISSING``.

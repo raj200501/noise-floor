@@ -15,9 +15,11 @@ large as their MDE. Derived from banked results only; no new data. Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import statistics
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -80,10 +82,17 @@ def build() -> str:
     return json.dumps(out, indent=1, sort_keys=True) + "\n"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Write the artifact, or with ``--check`` compare it with a fresh build."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="fail if the banked file differs; write nothing"
+    )
+    args = parser.parse_args(list(argv) if argv is not None else [])
     text = build()
-    if "--check" in argv:
+    if args.check:
         same = OUT.exists() and OUT.read_text() == text
         print(f"NOISE-FLOOR: {'PASS' if same else 'FAIL'} {OUT.relative_to(REPO)}")
         return 0 if same else 1
